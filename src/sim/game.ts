@@ -2,8 +2,10 @@ import { ENEMIES } from '../data/enemies';
 import { RULES } from '../data/rules';
 import { TOWERS } from '../data/towers';
 import { hpScale, WAVES } from '../data/waves';
-import { isBuildable, PATH_LENGTH, positionAt } from './path';
-import type { EnemyKind, Point, TowerKind, TowerLevel } from './types';
+import { canBuild, pathLength, positionAt, SHARED_LENGTH } from './path';
+import { seeded } from './random';
+import { statsAt } from './stats';
+import type { EnemyKind, Point, Route, TowerKind, TowerLevel } from './types';
 
 const REFUND_PERCENT = 70;
 /** Seconds of game time per step. */
@@ -34,9 +36,10 @@ export interface Tower {
 export interface Enemy {
   id: number;
   kind: EnemyKind;
+  route: Route;
   hp: number;
   maxHp: number;
-  /** Tiles walked along the path. */
+  /** Tiles walked along its trail. */
   distance: number;
   /** Speed multiplier; 1 when not slowed. */
   slowFactor: number;
@@ -53,6 +56,19 @@ export type GameEvent =
   | { type: 'waveStarted' | 'waveCleared'; wave: number }
   | { type: 'won' | 'lost' };
 
+interface Target {
+  enemy: Enemy;
+  left: number;
+  at: Point;
+}
+
+const ENTRANCES: Route[][] = [['top'], ['bottom'], ['top', 'bottom']];
+
+/** Tiles still to walk; the trails differ in length, so this is what "furthest along" means. */
+function tilesLeft(enemy: Enemy): number {
+  return pathLength(enemy.route) - enemy.distance;
+}
+
 /** The rules of the game. Knows nothing about drawing, input or real time. */
 export class Game {
   gold = RULES.startGold;
@@ -65,10 +81,19 @@ export class Game {
   cleared = 0;
   /** Seconds until the next wave starts by itself. */
   countdown = 0;
+  /** Where the current wave comes from. */
+  entrances: Route[] = [];
+  /** Seconds since the current wave started. */
+  waveTime = 0;
   private nextId = 1;
-  private pending: { kind: EnemyKind; at: number }[] = [];
-  private waveTime = 0;
+  private pending: { kind: EnemyKind; route: Route; at: number }[] = [];
   private events: GameEvent[] = [];
+  private readonly random: () => number;
+
+  /** The same seed always sends the waves through the same entrances. */
+  constructor(seed = 1) {
+    this.random = seeded(seed);
+  }
 
   get over(): boolean {
     return this.phase === 'won' || this.phase === 'lost';
@@ -91,9 +116,13 @@ export class Game {
     this.waveTime = 0;
     this.countdown = 0;
     this.phase = 'wave';
+    this.entrances = ENTRANCES[Math.floor(this.random() * ENTRANCES.length)];
+    const first = this.random() < 0.5 ? 0 : 1;
     this.pending = WAVES[this.wave - 1]
       .flatMap(g => Array.from({ length: g.count }, (_, i) => ({ kind: g.kind, at: g.delay + i * g.interval })))
-      .sort((a, b) => a.at - b.at);
+      .sort((a, b) => a.at - b.at)
+      // A split wave alternates, so neither side gets a much bigger half.
+      .map((spawn, i) => ({ ...spawn, route: this.entrances[(first + i) % this.entrances.length] }));
     this.events.push({ type: 'waveStarted', wave: this.wave });
     return true;
   }
@@ -122,9 +151,9 @@ export class Game {
 
   private spawnDue(): void {
     while (this.pending.length > 0 && this.pending[0].at <= this.waveTime) {
-      const { kind } = this.pending.shift()!;
+      const { kind, route } = this.pending.shift()!;
       const hp = ENEMIES[kind].hp * hpScale(this.wave);
-      this.enemies.push({ id: this.nextId++, kind, hp, maxHp: hp, distance: 0, slowFactor: 1, slowLeft: 0 });
+      this.enemies.push({ id: this.nextId++, kind, route, hp, maxHp: hp, distance: 0, slowFactor: 1, slowLeft: 0 });
     }
     this.waveTime += STEP;
   }
@@ -134,7 +163,7 @@ export class Game {
       enemy.distance += ENEMIES[enemy.kind].speed * enemy.slowFactor * STEP;
       enemy.slowLeft = Math.max(0, enemy.slowLeft - STEP);
       if (enemy.slowLeft === 0) enemy.slowFactor = 1;
-      if (enemy.distance >= PATH_LENGTH) {
+      if (tilesLeft(enemy) <= 0) {
         const cost = ENEMIES[enemy.kind].leak;
         this.lives = Math.max(0, this.lives - cost);
         this.removeEnemy(enemy);
@@ -148,42 +177,34 @@ export class Game {
   }
 
   private fireTowers(): void {
+    if (this.enemies.length === 0) return;
+    // Closest to the cake first; the oldest goes first in a tie.
+    const targets: Target[] = this.enemies
+      .map(enemy => ({ enemy, left: tilesLeft(enemy), at: positionAt(enemy.distance, enemy.route) }))
+      .sort((a, b) => a.left - b.left || a.enemy.id - b.enemy.id);
     for (const tower of this.towers) {
       if (tower.cooldown > EPSILON) continue;
-      const stats = TOWERS[tower.kind][tower.level];
-      const target = this.findTarget(tower, stats.range);
+      const stats = statsAt(tower.kind, tower.level, tower.x, tower.y);
+      const target = targets.find(t => t.enemy.hp > 0 && within(tower, t.at, stats.range));
       if (!target) continue;
       tower.cooldown = stats.cooldown;
-      const at = positionAt(target.distance);
-      tower.aim = at;
-      this.events.push({ type: 'shot', kind: tower.kind, from: { x: tower.x, y: tower.y }, to: at });
+      tower.aim = target.at;
+      this.events.push({ type: 'shot', kind: tower.kind, from: { x: tower.x, y: tower.y }, to: target.at });
       const { splash } = stats;
-      const struck = splash
-        ? this.enemies.filter(e => within(positionAt(e.distance), at, splash))
-        : [target];
-      for (const enemy of struck) this.strike(enemy, stats);
+      const struck = splash ? targets.filter(t => t.enemy.hp > 0 && within(t.at, target.at, splash)) : [target];
+      for (const { enemy } of struck) this.strike(enemy, stats);
     }
-  }
-
-  /** The enemy furthest along the path within range; the oldest wins a tie. */
-  private findTarget(tower: Tower, range: number): Enemy | null {
-    let best: Enemy | null = null;
-    for (const enemy of this.enemies) {
-      if (!within(tower, positionAt(enemy.distance), range)) continue;
-      if (!best || enemy.distance > best.distance || (enemy.distance === best.distance && enemy.id < best.id)) {
-        best = enemy;
-      }
-    }
-    return best;
   }
 
   private strike(enemy: Enemy, stats: TowerLevel): void {
-    const { armor, bounty } = ENEMIES[enemy.kind];
+    const { armor } = ENEMIES[enemy.kind];
     const damage = stats.ignoresArmor ? stats.damage : Math.max(1, stats.damage - armor);
-    const at = positionAt(enemy.distance);
+    const at = positionAt(enemy.distance, enemy.route);
     enemy.hp -= damage;
     this.events.push({ type: 'hit', at, enemy: enemy.kind, amount: damage });
     if (enemy.hp <= 0) {
+      const early = tilesLeft(enemy) > SHARED_LENGTH;
+      const bounty = Math.round(ENEMIES[enemy.kind].bounty * (early ? RULES.earlyCatch : 1));
       this.gold += bounty;
       this.removeEnemy(enemy);
       this.events.push({ type: 'killed', at, enemy: enemy.kind, amount: bounty });
@@ -216,7 +237,7 @@ export class Game {
   /** Returns null, changing nothing, when the tile or the price rules it out. */
   build(kind: TowerKind, x: number, y: number): Tower | null {
     const { cost } = TOWERS[kind][0];
-    if (this.over || this.gold < cost || !isBuildable(x, y) || this.towerAt(x, y)) return null;
+    if (this.over || this.gold < cost || !canBuild(kind, x, y) || this.towerAt(x, y)) return null;
     this.gold -= cost;
     const tower: Tower = { id: this.nextId++, kind, x, y, level: 0, spent: cost, cooldown: 0, aim: null };
     this.towers.push(tower);

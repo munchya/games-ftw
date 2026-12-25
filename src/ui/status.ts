@@ -9,6 +9,11 @@ export interface WaveStatus {
   progress: number;
 }
 
+function entrance({ entrances }: Game): string {
+  if (entrances.length === 2) return 'from both sides';
+  return entrances[0] === 'top' ? 'from the top' : 'from the bottom';
+}
+
 /** `wave` counts from 1. */
 function contents(wave: number): string {
   return WAVES[wave - 1].map(g => `${g.count} ${ENEMY_COUNTED[g.kind][g.count === 1 ? 0 : 1]}`).join(', ');
@@ -34,7 +39,7 @@ export function waveStatus(game: Game): WaveStatus {
       const size = waveSize(game.wave);
       return {
         title: `${left} ${left === 1 ? 'bug' : 'bugs'} left`,
-        detail: contents(game.wave),
+        detail: `${contents(game.wave)}, ${entrance(game)}`,
         progress: (size - left) / size,
       };
     }

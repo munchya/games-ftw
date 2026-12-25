@@ -1,4 +1,4 @@
-import type { EnemyKind, TowerKind } from '../sim/types';
+import type { EnemyKind, TowerKind, Zone } from '../sim/types';
 
 export const TOWER_NAMES: Record<TowerKind, string> = {
   arrow: 'Toothpick Launcher',
@@ -30,3 +30,11 @@ export const ENEMY_COUNTED: Record<EnemyKind, [string, string]> = {
   swarm: ['fruit fly', 'fruit flies'],
   boss: ['rat', 'rats'],
 };
+
+export const ZONE_HINTS: Record<Zone, string> = {
+  board: 'Wooden board: +20% range',
+  stove: 'Hot stove: +25% damage',
+  water: 'Puddle: too wet to build',
+};
+
+export const MELTS = 'Ice would melt on the hot stove.';

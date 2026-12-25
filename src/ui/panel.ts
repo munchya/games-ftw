@@ -1,8 +1,10 @@
-import { TOWER_HINTS, TOWER_NAMES } from '../data/names';
+import { MELTS, TOWER_HINTS, TOWER_NAMES, ZONE_HINTS } from '../data/names';
 import { RULES } from '../data/rules';
 import { TOWER_KINDS, TOWERS } from '../data/towers';
 import { WAVES } from '../data/waves';
 import type { Game, Tower } from '../sim/game';
+import { canBuild, zoneAt } from '../sim/path';
+import { statsAt } from '../sim/stats';
 import type { Point, TowerKind, TowerLevel } from '../sim/types';
 import type { Selection } from '../view/world';
 import { type Best, loadBest, saveBest } from './best';
@@ -107,7 +109,7 @@ export class Panel {
     this.help = el(
       'div',
       'help',
-      el('p', '', 'Click a tile beside the syrup to place a tower. Drag to turn, scroll to zoom.'),
+      el('p', '', 'Click a tile to place a tower. Bugs may take either trail, and drop 50% more crumbs before the trails meet.'),
       this.best,
     );
     this.toolbar = el(
@@ -205,7 +207,7 @@ export class Panel {
       this.refreshPopup = () => {};
       this.popup.hidden = game.over || !tile;
       if (tower) this.showTower(tower);
-      else if (tile) this.showShop();
+      else if (tile) this.showShop(tile);
     }
     if (this.popup.hidden || !tile) return;
     this.refreshPopup();
@@ -236,7 +238,7 @@ export class Panel {
     return el('header', '', el('h2', '', title), el('span', 'hint', level), close);
   }
 
-  private showShop(): void {
+  private showShop(at: Point): void {
     const hint = el('p', 'hint');
     const items = TOWER_KINDS.map(kind => {
       const { cost } = TOWERS[kind][0];
@@ -257,18 +259,19 @@ export class Panel {
       item.addEventListener('pointerenter', preview(kind));
       item.addEventListener('pointerleave', preview(null));
       buy.addEventListener('focus', preview(kind));
-      return { item, buy, cost };
+      return { item, buy, cost, allowed: canBuild(kind, at.x, at.y) };
     });
-    this.popup.replaceChildren(this.header('Pick a tower'), el('ul', 'shop', ...items.map(i => i.item)), hint);
+    this.popup.replaceChildren(this.header('Pick a tower'), ...zoneNote(at), el('ul', 'shop', ...items.map(i => i.item)), hint);
     this.refreshPopup = () => {
-      for (const { buy, cost } of items) buy.disabled = this.game().gold < cost;
-      setText(hint, this.sel.preview ? TOWER_HINTS[this.sel.preview] : 'Point at one to see its range.');
+      for (const { buy, cost, allowed } of items) buy.disabled = !allowed || this.game().gold < cost;
+      const { preview } = this.sel;
+      setText(hint, !preview ? 'Point at one to see its range.' : canBuild(preview, at.x, at.y) ? TOWER_HINTS[preview] : MELTS);
     };
   }
 
   private showTower(tower: Tower): void {
-    const stats = TOWERS[tower.kind][tower.level];
-    const next = tower.level < 2 ? TOWERS[tower.kind][tower.level + 1] : null;
+    const stats = statsAt(tower.kind, tower.level, tower.x, tower.y);
+    const next = tower.level < 2 ? statsAt(tower.kind, (tower.level + 1) as 1 | 2, tower.x, tower.y) : null;
     const cost = this.game().upgradeCost(tower.id);
     const upgrade = this.popupButton(
       'primary',
@@ -282,6 +285,7 @@ export class Panel {
     );
     this.popup.replaceChildren(
       this.header(TOWER_NAMES[tower.kind], `Level ${tower.level + 1} of 3`),
+      ...zoneNote(tower),
       statTable(stats, next),
       el('div', 'actions', upgrade, sell),
     );
@@ -312,11 +316,20 @@ export class Panel {
   }
 }
 
+/** Names the tile's zone and what it does, if it has one. */
+function zoneNote({ x, y }: Point): HTMLElement[] {
+  const zone = zoneAt(x, y);
+  return zone ? [el('p', `zone on-${zone}`, ZONE_HINTS[zone])] : [];
+}
+
+/** At most one decimal, without a trailing zero. */
+const short = (value: number) => String(Number(value.toFixed(1)));
+
 /** Current numbers, with the next level's beside them. */
 function statTable(now: TowerLevel, next: TowerLevel | null): HTMLElement {
   const rows: [string, (l: TowerLevel) => string | null][] = [
-    ['Damage', l => String(l.damage)],
-    ['Range', l => String(l.range)],
+    ['Damage', l => short(l.damage)],
+    ['Range', l => String(Number(l.range.toFixed(2)))],
     ['Shots per second', l => (1 / l.cooldown).toFixed(1)],
     ['Blast size', l => (l.splash ? String(l.splash) : null)],
     ['Slows by', l => (l.slow ? `${Math.round((1 - l.slow.factor) * 100)}%` : null)],

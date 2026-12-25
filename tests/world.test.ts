@@ -43,10 +43,10 @@ test('an upgraded tower is replaced, not duplicated', () => {
 
 test('enemies stand where the game says they are', () => {
   const { world, game, models } = setup();
-  place(game, 'armored', 7);
+  place(game, 'armored', 9);
   world.sync(game, nothing, 0);
-  expect(models()[0].position.x).toBeCloseTo(4);
-  expect(models()[0].position.z).toBeCloseTo(4);
+  expect(models()[0].position.x).toBeCloseTo(6);
+  expect(models()[0].position.z).toBeCloseTo(3);
 });
 
 test('a new game starts with an empty counter', () => {
@@ -60,7 +60,7 @@ test('a new game starts with an empty counter', () => {
 
 test('upgrading right after a shot does not squash the tower', () => {
   const { world, game, models } = setup();
-  const { id } = game.build('arrow', 2, 3)!;
+  const { id } = game.build('arrow', 2, 2)!;
   game.phase = 'wave';
   place(game, 'boss', 3);
   game.step();

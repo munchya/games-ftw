@@ -1,12 +1,12 @@
 import { ENEMIES } from '../src/data/enemies';
 import { STEP, type Enemy, type Game } from '../src/sim/game';
-import type { EnemyKind } from '../src/sim/types';
+import type { EnemyKind, Route } from '../src/sim/types';
 
 let nextId = 10_000;
 
 /** Puts an enemy straight on the path, bypassing waves. */
-export function place(game: Game, kind: EnemyKind, distance: number, hp = ENEMIES[kind].hp): Enemy {
-  const enemy: Enemy = { id: nextId++, kind, hp, maxHp: hp, distance, slowFactor: 1, slowLeft: 0 };
+export function place(game: Game, kind: EnemyKind, distance: number, hp = ENEMIES[kind].hp, route: Route = 'top'): Enemy {
+  const enemy: Enemy = { id: nextId++, kind, route, hp, maxHp: hp, distance, slowFactor: 1, slowLeft: 0 };
   game.enemies.push(enemy);
   return enemy;
 }

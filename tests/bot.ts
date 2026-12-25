@@ -1,7 +1,8 @@
 import { COLS, ROWS } from '../src/data/map';
 import { TOWERS } from '../src/data/towers';
 import { Game, type Phase } from '../src/sim/game';
-import { isBuildable, isPathTile } from '../src/sim/path';
+import { canBuild, pathLength, positionAt, ROUTE_NAMES, SHARED_LENGTH } from '../src/sim/path';
+import { statsAt } from '../src/sim/stats';
 import type { Point, TowerKind } from '../src/sim/types';
 
 export interface Style {
@@ -9,33 +10,42 @@ export interface Style {
   upgradeFrom: number;
   /** Starts every wave as soon as it can, for the bonus. */
   early: boolean;
+  /** Which of its towers, by building order, go to the two trails on the left. */
+  left?: 'none' | 'half' | 'all';
 }
 
-/** Free tile with the most path tiles in base range; ties go to the lowest y, then x. */
-function bestTile(game: Game, kind: TowerKind): Point | null {
-  const { range } = TOWERS[kind][0];
-  let best: Point | null = null;
-  let bestCover = 0;
+type Focus = 'middle' | 'left';
+
+/** Tiles from best to worst by how much of the focus area a new tower covers; ties go to the lowest y, then x. */
+const ranked = new Map<string, Point[]>();
+
+function rankTiles(kind: TowerKind, focus: Focus): Point[] {
+  const trail = ROUTE_NAMES.flatMap(route => {
+    const merge = pathLength(route) - SHARED_LENGTH;
+    return Array.from({ length: pathLength(route) + 1 }, (_, d) => positionAt(d, route)).filter(
+      (_, d) => focus === 'middle' || d < merge,
+    );
+  });
+  const tiles: (Point & { cover: number })[] = [];
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
-      if (!isBuildable(x, y) || game.towerAt(x, y)) continue;
-      let cover = 0;
-      for (let py = 0; py < ROWS; py++) {
-        for (let px = 0; px < COLS; px++) {
-          if (isPathTile(px, py) && Math.hypot(px - x, py - y) <= range) cover++;
-        }
-      }
-      if (cover > bestCover) {
-        best = { x, y };
-        bestCover = cover;
-      }
+      if (!canBuild(kind, x, y)) continue;
+      const { range } = statsAt(kind, 0, x, y);
+      const cover = trail.filter(p => Math.hypot(p.x - x, p.y - y) <= range).length;
+      if (cover > 0) tiles.push({ x, y, cover });
     }
   }
-  return best;
+  return tiles.sort((a, b) => b.cover - a.cover);
+}
+
+function bestTile(game: Game, kind: TowerKind, focus: Focus): Point | undefined {
+  const key = `${kind} ${focus}`;
+  if (!ranked.has(key)) ranked.set(key, rankTiles(kind, focus));
+  return ranked.get(key)!.find(({ x, y }) => !game.towerAt(x, y));
 }
 
 /** Spends gold as soon as it can; returns whether it bought something. */
-function buy(game: Game, kinds: TowerKind[], built: number, upgradeFrom: number): 'built' | 'upgraded' | null {
+function buy(game: Game, kinds: TowerKind[], built: number, { upgradeFrom, left = 'none' }: Style): 'built' | 'upgraded' | null {
   if (game.towers.length >= upgradeFrom) {
     const options = game.towers
       .map(t => ({ id: t.id, cost: game.upgradeCost(t.id) }))
@@ -45,19 +55,22 @@ function buy(game: Game, kinds: TowerKind[], built: number, upgradeFrom: number)
   }
   const kind = kinds[built % kinds.length];
   if (game.gold < TOWERS[kind][0].cost) return null;
-  const tile = bestTile(game, kind);
+  // In blocks of one rotation, so every kind of tower gets to both places.
+  const block = Math.floor(built / kinds.length);
+  const focus = left === 'all' || (left === 'half' && block % 2 === 1) ? 'left' : 'middle';
+  const tile = bestTile(game, kind, focus);
   return tile && game.build(kind, tile.x, tile.y) ? 'built' : null;
 }
 
 /** A plain, unclever player. */
-export function playBot(kinds: TowerKind[], { upgradeFrom, early }: Style = { upgradeFrom: 8, early: false }): { cleared: number; lives: number; phase: Phase } {
-  const game = new Game();
+export function playBot(kinds: TowerKind[], style: Style = { upgradeFrom: 8, early: false }, seed = 1): { cleared: number; lives: number; phase: Phase } {
+  const game = new Game(seed);
   let built = 0;
   while (!game.over) {
-    for (let bought = kinds.length > 0 ? buy(game, kinds, built, upgradeFrom) : null; bought; bought = buy(game, kinds, built, upgradeFrom)) {
+    for (let bought = kinds.length > 0 ? buy(game, kinds, built, style) : null; bought; bought = buy(game, kinds, built, style)) {
       if (bought === 'built') built++;
     }
-    if (game.phase === 'ready' || early) game.startWave();
+    if (game.phase === 'ready' || style.early) game.startWave();
     game.step();
     game.drainEvents();
   }

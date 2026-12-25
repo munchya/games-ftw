@@ -18,7 +18,7 @@ test('build charges once', () => {
 
 test('refuses path, off-grid and unaffordable builds', () => {
   const game = new Game();
-  expect(game.build('arrow', 4, 5)).toBeNull();
+  expect(game.build('arrow', 6, 3)).toBeNull();
   expect(game.build('arrow', 20, 0)).toBeNull();
   expect(game.gold).toBe(250);
   game.gold = 89;

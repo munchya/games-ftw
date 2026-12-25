@@ -10,10 +10,12 @@ test('before wave 1 it says what is coming', () => {
 test('during a wave it counts bugs that are walking or still to come', () => {
   const game = new Game();
   game.startWave();
+  game.entrances = ['bottom'];
   run(game, 0.5);
-  expect(waveStatus(game)).toEqual({ title: '8 bugs left', detail: '8 ants', progress: 0 });
+  expect(waveStatus(game)).toEqual({ title: '8 bugs left', detail: '8 ants, from the bottom', progress: 0 });
   runUntil(game, () => game.lives === 13);
-  expect(waveStatus(game)).toEqual({ title: '1 bug left', detail: '8 ants', progress: 7 / 8 });
+  game.entrances = ['top', 'bottom'];
+  expect(waveStatus(game)).toEqual({ title: '1 bug left', detail: '8 ants, from both sides', progress: 7 / 8 });
 });
 
 test('between waves it counts down and names the next wave', () => {

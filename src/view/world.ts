@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { TOWERS } from '../data/towers';
 import type { Enemy, Game, Tower } from '../sim/game';
-import { isBuildable, PATH_LENGTH, positionAt } from '../sim/path';
-import type { EnemyKind, Point, TowerKind } from '../sim/types';
+import { canBuild, pathLength, positionAt, ROUTE_NAMES } from '../sim/path';
+import { statsAt } from '../sim/stats';
+import type { EnemyKind, Point, Route, TowerKind } from '../sim/types';
 import { BAR_HEIGHT, enemyModel, icyMaterial, material, towerModel } from './models';
 
 export interface Selection {
@@ -12,6 +13,8 @@ export interface Selection {
 }
 
 const RECOIL_SECONDS = 0.16;
+/** How long an entrance stays lit once its wave starts. */
+const ENTRANCE_SECONDS = 5;
 /** Limb swings per tile walked, small bugs scurry. */
 const STRIDE: Record<EnemyKind, number> = { normal: 16, fast: 18, armored: 13, swarm: 0, boss: 7 };
 
@@ -61,10 +64,11 @@ export class World {
   private readonly enemies = new Map<number, EnemyView>();
   private readonly marker = marker();
   private readonly range = rangeRing();
+  private readonly arrows: Record<Route, THREE.Object3D> = { top: entranceArrows('top'), bottom: entranceArrows('bottom') };
   private game: Game | null = null;
 
   constructor(scene: THREE.Scene) {
-    scene.add(this.root, this.marker, this.range);
+    scene.add(this.root, this.marker, this.range, this.arrows.top, this.arrows.bottom);
   }
 
   /** `timeSeconds` is game time, so that everything stands still while paused. */
@@ -74,6 +78,7 @@ export class World {
     this.syncTowers(game);
     this.syncEnemies(game, timeSeconds);
     this.syncSelection(game, sel);
+    this.syncArrows(game);
   }
 
   private clear(): void {
@@ -139,9 +144,9 @@ export class World {
   }
 
   private poseEnemy({ model, parts, bar }: EnemyView, enemy: Enemy, time: number): void {
-    const at = positionAt(enemy.distance);
-    const behind = positionAt(enemy.distance - 0.2);
-    const ahead = positionAt(Math.min(PATH_LENGTH, enemy.distance + 0.2));
+    const at = positionAt(enemy.distance, enemy.route);
+    const behind = positionAt(enemy.distance - 0.2, enemy.route);
+    const ahead = positionAt(Math.min(pathLength(enemy.route), enemy.distance + 0.2), enemy.route);
     model.position.set(at.x, 0.05, at.y);
     model.rotation.y = Math.atan2(ahead.x - behind.x, ahead.y - behind.y);
 
@@ -170,20 +175,34 @@ export class World {
     bar.group.position.set(at.x, BAR_HEIGHT[enemy.kind], at.y);
   }
 
+  /** Lights up the entrances the new wave comes through. */
+  private syncArrows(game: Game): void {
+    const lit = game.phase === 'wave' && game.waveTime < ENTRANCE_SECONDS;
+    for (const route of ROUTE_NAMES) {
+      const group = this.arrows[route];
+      group.visible = lit && game.entrances.includes(route);
+      if (!group.visible) continue;
+      group.children.forEach((arrow, i) => {
+        const pulse = 0.5 + 0.5 * Math.sin(game.waveTime * 9 - i * 1.1);
+        ((arrow as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.75 * pulse;
+      });
+    }
+  }
+
   private syncSelection(game: Game, { tile, preview }: Selection): void {
     this.marker.visible = tile !== null;
     this.range.visible = false;
     if (!tile) return;
-    this.marker.position.set(tile.x, 0.03, tile.y);
+    this.marker.position.set(tile.x, 0.08, tile.y);
     const tower = game.towerAt(tile.x, tile.y);
     const stats = tower
-      ? TOWERS[tower.kind][tower.level]
-      : preview && isBuildable(tile.x, tile.y)
-        ? TOWERS[preview][0]
+      ? statsAt(tower.kind, tower.level, tile.x, tile.y)
+      : preview && canBuild(preview, tile.x, tile.y)
+        ? statsAt(preview, 0, tile.x, tile.y)
         : null;
     if (!stats) return;
     this.range.visible = true;
-    this.range.position.set(tile.x, 0.07, tile.y);
+    this.range.position.set(tile.x, 0.11, tile.y);
     this.range.scale.setScalar(stats.range);
   }
 }
@@ -202,6 +221,23 @@ function marker(): THREE.Object3D {
   const frame = flat(new THREE.RingGeometry(0.6, 0.68, 4, 1, Math.PI / 4), 0xfff0c2, 0.95);
   frame.position.y = 0.01;
   group.add(frame);
+  group.visible = false;
+  return group;
+}
+
+/** Three arrowheads pointing along the start of a trail. */
+function entranceArrows(route: Route): THREE.Object3D {
+  const group = new THREE.Group();
+  const shape = new THREE.Shape([
+    new THREE.Vector2(-0.25, 0.38), new THREE.Vector2(0.02, 0.38), new THREE.Vector2(0.32, 0),
+    new THREE.Vector2(0.02, -0.38), new THREE.Vector2(-0.25, -0.38), new THREE.Vector2(0.05, 0),
+  ]);
+  for (const distance of [0.2, 0.9, 1.6]) {
+    const arrow = flat(new THREE.ShapeGeometry(shape), 0xfff3a0, 1);
+    const at = positionAt(distance, route);
+    arrow.position.set(at.x, 0.13, at.y);
+    group.add(arrow);
+  }
   group.visible = false;
   return group;
 }

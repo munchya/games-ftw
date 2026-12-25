@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { COLS, ROWS, WAYPOINTS } from '../data/map';
+import { COLS, ROUTES, ROWS } from '../data/map';
 import { RULES } from '../data/rules';
-import { PATH_LENGTH, positionAt } from '../sim/path';
+import { pathLength, positionAt, ROUTE_NAMES } from '../sim/path';
+import { zoneModels } from './zones';
 
 export interface Kitchen {
   scene: THREE.Scene;
@@ -67,23 +68,26 @@ function syrup(): THREE.Group {
     m.castShadow = false;
     group.add(m);
   };
-  for (let i = 1; i < WAYPOINTS.length; i++) {
-    const a = WAYPOINTS[i - 1];
-    const b = WAYPOINTS[i];
-    const w = Math.abs(b.x - a.x) || width;
-    const d = Math.abs(b.y - a.y) || width;
-    add(new THREE.BoxGeometry(w, height, d), (a.x + b.x) / 2, (a.y + b.y) / 2);
-    add(new THREE.CylinderGeometry(width / 2, width / 2, height, 24), a.x, a.y);
-  }
-  // Uneven edges, so it reads as a spill and not a road.
-  for (let d = 0.4, i = 0; d < PATH_LENGTH; d += 0.62, i++) {
-    const p = positionAt(d);
-    const q = positionAt(d + 0.05);
-    const side = i % 2 ? 1 : -1;
-    const r = 0.16 + ((i * 37) % 11) / 90;
-    const off = 0.27 * side;
-    const alongX = Math.abs(q.x - p.x) > Math.abs(q.y - p.y);
-    add(new THREE.CylinderGeometry(r, r, height, 16), p.x + (alongX ? 0 : off), p.y + (alongX ? off : 0));
+  for (const route of ROUTE_NAMES) {
+    const points = ROUTES[route];
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1];
+      const b = points[i];
+      const w = Math.abs(b.x - a.x) || width;
+      const d = Math.abs(b.y - a.y) || width;
+      add(new THREE.BoxGeometry(w, height, d), (a.x + b.x) / 2, (a.y + b.y) / 2);
+      add(new THREE.CylinderGeometry(width / 2, width / 2, height, 24), a.x, a.y);
+    }
+    // Uneven edges, so it reads as a spill and not a road.
+    for (let d = 0.4, i = 0; d < pathLength(route); d += 0.62, i++) {
+      const p = positionAt(d, route);
+      const q = positionAt(d + 0.05, route);
+      const side = i % 2 ? 1 : -1;
+      const r = 0.16 + ((i * 37) % 11) / 90;
+      const off = 0.27 * side;
+      const alongX = Math.abs(q.x - p.x) > Math.abs(q.y - p.y);
+      add(new THREE.CylinderGeometry(r, r, height, 16), p.x + (alongX ? 0 : off), p.y + (alongX ? off : 0));
+    }
   }
   return group;
 }
@@ -236,7 +240,7 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
   pmrem.dispose();
 
   const { group: cakeGroup, slice, cherry } = cake();
-  scene.add(counter(), syrup(), cakeGroup, backdrop(), ...lights());
+  scene.add(counter(), syrup(), ...zoneModels(), cakeGroup, backdrop(), ...lights());
   scene.add(mug(0xc94f4f, 2.5, -2.4, 0.6), plates(6, -2.3), utensils(19, -2.5), mug(0x4f7fc9, 22.4, 3.2, -0.8));
 
   const camera = new THREE.PerspectiveCamera(40, FIT_ASPECT, 0.1, 150);

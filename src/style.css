@@ -307,6 +307,23 @@ p {
   --tone: #7fb03c;
 }
 
+.zone {
+  padding: 0.25rem 0.6rem;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.on-board {
+  background: #f0d3a4;
+  color: #5a3510;
+}
+
+.on-stove {
+  background: #ffd0bd;
+  color: #8a1f00;
+}
+
 .stats {
   display: grid;
   grid-template-columns: 1fr auto;

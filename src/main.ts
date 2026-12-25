@@ -14,7 +14,8 @@ const stage = document.querySelector<HTMLElement>('#stage')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 
 function start(kitchen: Kitchen): void {
-  let game = new Game();
+  const newGame = () => new Game(Math.floor(Math.random() * 2 ** 32));
+  let game = newGame();
   const world = new World(kitchen.scene);
   const effects = new Effects(kitchen.scene, kitchen.camera, {
     calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -30,7 +31,7 @@ function start(kitchen: Kitchen): void {
 
   const panel = new Panel(stage, () => game, loop, sel, sound, {
     restart() {
-      game = new Game();
+      game = newGame();
       loop.paused = false;
       effects.clear();
       panel.select(null);

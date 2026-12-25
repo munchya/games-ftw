@@ -3,11 +3,11 @@ import { Game } from '../src/sim/game';
 import type { EnemyKind, TowerKind } from '../src/sim/types';
 import { place, run } from './helpers';
 
-/** A running wave with one tower at (2, 3), one tile below the path at distance 3. */
+/** A running wave with one tower at (2, 2), one tile below the path at distance 3. */
 function withTower(kind: TowerKind): Game {
   const game = new Game();
   game.gold = 1000;
-  game.build(kind, 2, 3);
+  game.build(kind, 2, 2);
   game.gold = 0;
   game.phase = 'wave';
   game.wave = 1;
@@ -19,7 +19,7 @@ test('targets the enemy furthest along', () => {
   const behind = place(game, 'normal', 2);
   const leader = place(game, 'normal', 3);
   game.step();
-  expect(leader.hp).toBe(33);
+  expect(leader.hp).toBe(34);
   expect(behind.hp).toBe(40);
 });
 
@@ -29,13 +29,13 @@ test('ignores enemies out of range', () => {
   const near = place(game, 'normal', 3);
   game.step();
   expect(far.hp).toBe(40);
-  expect(near.hp).toBe(33);
+  expect(near.hp).toBe(34);
 });
 
 test.each<[TowerKind, EnemyKind, number]>([
   ['arrow', 'armored', 1],
   ['frost', 'armored', 4],
-  ['sniper', 'armored', 52],
+  ['sniper', 'armored', 47],
 ])('%s does the right damage through armor', (tower, enemy, damage) => {
   const game = withTower(tower);
   const target = place(game, enemy, 3);
@@ -50,7 +50,7 @@ test('cannon splash reaches exactly one tile', () => {
   const oneTile = place(game, 'normal', 3);
   const outside = place(game, 'normal', 2.5);
   game.step();
-  expect([target.hp, beside.hp, oneTile.hp, outside.hp]).toEqual([12, 12, 12, 40]);
+  expect([target.hp, beside.hp, oneTile.hp, outside.hp]).toEqual([20, 20, 20, 40]);
 });
 
 test('frost slows its target', () => {
@@ -79,7 +79,7 @@ test('a weaker slow does not replace a stronger one', () => {
   enemy.slowFactor = 0.4;
   enemy.slowLeft = 1;
   game.step();
-  expect(enemy.hp).toBe(28);
+  expect(enemy.hp).toBe(24);
   expect(enemy.slowFactor).toBe(0.4);
   expect(enemy.slowLeft).toBeLessThan(1);
 });
@@ -87,11 +87,11 @@ test('a weaker slow does not replace a stronger one', () => {
 test('a kill pays once with two towers firing', () => {
   const game = withTower('arrow');
   game.gold = 50;
-  game.build('arrow', 3, 3);
+  game.build('arrow', 3, 2);
   place(game, 'normal', 3, 5);
   place(game, 'boss', 0);
   game.step();
-  expect(game.gold).toBe(6);
+  expect(game.gold).toBe(9);
   expect(game.drainEvents().filter(e => e.type === 'killed')).toHaveLength(1);
 });
 

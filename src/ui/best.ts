@@ -5,7 +5,7 @@ export interface Best {
 
 export type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
-const KEY = 'games-ftw.best';
+const KEY = 'games-ftw.best.two-trails';
 
 const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
 
