@@ -100,6 +100,7 @@ export class Game {
 
   /** Advances the game by STEP seconds. */
   step(): void {
+    if (this.phase === 'countdown' || this.phase === 'wave') this.reloadTowers();
     if (this.phase === 'countdown') {
       this.countdown = Math.max(0, this.countdown - STEP);
       if (this.countdown === 0) this.startWave();
@@ -142,9 +143,12 @@ export class Game {
     }
   }
 
+  private reloadTowers(): void {
+    for (const tower of this.towers) tower.cooldown = Math.max(0, tower.cooldown - STEP);
+  }
+
   private fireTowers(): void {
     for (const tower of this.towers) {
-      tower.cooldown = Math.max(0, tower.cooldown - STEP);
       if (tower.cooldown > EPSILON) continue;
       const stats = TOWERS[tower.kind][tower.level];
       const target = this.findTarget(tower, stats.range);

@@ -11,6 +11,8 @@ import type { Sound } from './sound';
 import { waveStatus } from './status';
 
 const CONFIRM_MS = 3000;
+/** Clicks this soon after a button changed its meaning were meant for the old one. */
+const SETTLE_MS = 300;
 const storage = () => window.localStorage;
 
 function bestText(best: Best | null): string {
@@ -33,15 +35,6 @@ function button(className: string, onClick: () => void, ...children: Child[]): H
     // After a mouse click, give the keyboard back so Space pauses instead of clicking again.
     if (event.detail > 0) node.blur();
     onClick();
-  });
-  return node;
-}
-
-/** For buttons that make way for others: the second half of a double click must not hit what took their place. */
-function spendButton(className: string, onClick: () => void, ...children: Child[]): HTMLButtonElement {
-  const node = button(className, () => {}, ...children);
-  node.addEventListener('click', event => {
-    if (event.detail <= 1) onClick();
   });
   return node;
 }
@@ -73,6 +66,7 @@ export class Panel {
   private contextKey = '';
   private refreshContext: () => void = () => {};
   private confirmUntil = 0;
+  private contextChanged = -Infinity;
 
   constructor(
     root: HTMLElement,
@@ -154,16 +148,32 @@ export class Panel {
     this.updateEnding(game);
   }
 
+  /** A button in the context section, which changes under the pointer after every click. */
+  private contextButton(className: string, onClick: () => void, ...children: Child[]): HTMLButtonElement {
+    return button(
+      className,
+      () => {
+        const now = performance.now();
+        if (now - this.contextChanged <= SETTLE_MS) return;
+        this.contextChanged = now;
+        onClick();
+      },
+      ...children,
+    );
+  }
+
   private togglePause(): void {
     if (!this.game().over) this.loop.paused = !this.loop.paused;
   }
 
   private askRestart(): void {
-    if (this.game().over || performance.now() < this.confirmUntil) {
+    const now = performance.now();
+    if (this.game().over || now < this.confirmUntil) {
+      if (!this.game().over && this.confirmUntil - now > CONFIRM_MS - SETTLE_MS) return;
       this.confirmUntil = 0;
       this.actions.restart();
     } else {
-      this.confirmUntil = performance.now() + CONFIRM_MS;
+      this.confirmUntil = now + CONFIRM_MS;
     }
   }
 
@@ -173,6 +183,7 @@ export class Panel {
     const key = game.over ? 'over' : tower ? `tower ${tower.id} ${tower.level}` : tile ? `tile ${tile.x} ${tile.y}` : 'none';
     if (key !== this.contextKey) {
       this.contextKey = key;
+      this.contextChanged = performance.now();
       this.sel.preview = null;
       this.refreshContext = () => {};
       if (game.over) this.context.replaceChildren();
@@ -194,7 +205,7 @@ export class Panel {
   private showShop(): void {
     const items = TOWER_KINDS.map(kind => {
       const { cost } = TOWERS[kind][0];
-      const buy = spendButton(
+      const buy = this.contextButton(
         `shop-item ${kind}`,
         () => {
           const { tile } = this.sel;
@@ -224,12 +235,12 @@ export class Panel {
     const stats = TOWERS[tower.kind][tower.level];
     const next = tower.level < 2 ? TOWERS[tower.kind][tower.level + 1] : null;
     const cost = this.game().upgradeCost(tower.id);
-    const upgrade = spendButton(
+    const upgrade = this.contextButton(
       'primary',
       () => this.game().upgrade(tower.id),
       cost === null ? 'Max level' : `Upgrade (${cost})`,
     );
-    const sell = spendButton(
+    const sell = this.contextButton(
       '',
       () => this.game().sell(tower.id),
       `Sell (+${this.game().sellValue(tower.id)})`,

@@ -1,6 +1,10 @@
 import { expect, test } from 'vitest';
 import { TOWER_KINDS } from '../src/data/towers';
-import { playBot } from './bot';
+import type { TowerKind } from '../src/sim/types';
+import { playBot, type Style } from './bot';
+
+const STYLES: Style[] = [3, 4, 6, 8, 11].flatMap(upgradeFrom => [false, true].map(early => ({ upgradeFrom, early })));
+const everyStyle = (kinds: TowerKind[]) => STYLES.map(style => playBot(kinds, style));
 
 test('doing nothing loses before wave 5', () => {
   const result = playBot([]);
@@ -15,9 +19,11 @@ test('a mix of towers wins, but not untouched', () => {
   expect(result.lives).toBeLessThanOrEqual(19);
 });
 
-test.each(TOWER_KINDS)('%s alone does worse than the mix', kind => {
-  const mix = playBot(['arrow', 'cannon', 'frost', 'sniper']);
-  const alone = playBot([kind]);
-  const score = (r: typeof mix) => r.cleared * 100 + r.lives;
-  expect(score(alone)).toBeLessThan(score(mix));
+test('a mix wins with most ways of playing', () => {
+  const wins = everyStyle(['arrow', 'cannon', 'frost', 'sniper']).filter(r => r.phase === 'won');
+  expect(wins.length).toBeGreaterThan(STYLES.length / 2);
+});
+
+test.each(TOWER_KINDS)('%s alone never wins, however it is played', kind => {
+  expect(everyStyle([kind]).filter(r => r.phase === 'won')).toEqual([]);
 });

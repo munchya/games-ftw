@@ -5,7 +5,7 @@ import { Loop } from './ui/loop';
 import { Panel } from './ui/panel';
 import { Sound } from './ui/sound';
 import { Effects } from './view/effects';
-import { isClick, tileAt } from './view/picking';
+import { ClickTracker, pickTile } from './view/picking';
 import { createKitchen, type Kitchen } from './view/scene';
 import { type Selection, World } from './view/world';
 
@@ -39,18 +39,22 @@ function start(kitchen: Kitchen): void {
 
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => sound.unlock());
 
-  let down: Point | null = null;
+  const clicks = new ClickTracker();
+  const pointer = (event: PointerEvent): Point => ({ x: event.clientX, y: event.clientY });
   canvas.addEventListener('pointerdown', event => {
-    down = event.isPrimary && event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+    if (event.isPrimary && event.button === 0) clicks.down(pointer(event));
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (event.isPrimary) clicks.move(pointer(event));
   });
   canvas.addEventListener('pointerup', event => {
-    if (!down || !event.isPrimary || !isClick(down, { x: event.clientX, y: event.clientY })) return;
-    down = null;
+    if (!event.isPrimary || !clicks.up(pointer(event))) return;
     const rect = canvas.getBoundingClientRect();
-    const tile = tileAt(
+    const tile = pickTile(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       1 - ((event.clientY - rect.top) / rect.height) * 2,
       kitchen.camera,
+      game.towers,
     );
     panel.select(tile && isBuildable(tile.x, tile.y) ? tile : null);
   });

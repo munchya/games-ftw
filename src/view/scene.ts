@@ -269,8 +269,11 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
     },
     resize(width, height) {
       renderer.setSize(width, height, false);
+      const before = homeDistance();
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      // Keeps as much of the map in view as before.
+      camera.position.sub(controls.target).multiplyScalar(homeDistance() / before).add(controls.target);
       controls.maxDistance = homeDistance() * 1.15;
       controls.update();
     },

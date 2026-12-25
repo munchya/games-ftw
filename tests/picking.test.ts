@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { expect, test } from 'vitest';
-import { isClick, tileAt } from '../src/view/picking';
+import { ClickTracker, pickTile, tileAt } from '../src/view/picking';
 
 function camera(x: number, y: number, z: number, aspect = 1.6): PerspectiveCamera {
   const cam = new PerspectiveCamera(45, aspect, 0.1, 200);
@@ -30,7 +30,34 @@ test('tileAt misses the sky and anything off the grid', () => {
   expect(tileAt(off.x, off.y, cam)).toBeNull();
 });
 
-test('a small wobble is a click, a drag is not', () => {
-  expect(isClick({ x: 10, y: 10 }, { x: 13, y: 10 })).toBe(true);
-  expect(isClick({ x: 10, y: 10 }, { x: 16, y: 10 })).toBe(false);
+test.each(views)('clicking the top of a tower picks that tower: %s', (_name, cam) => {
+  const tower = { x: 7, y: 5 };
+  for (const height of [0.2, 0.6, 0.9]) {
+    const ndc = new Vector3(tower.x, height, tower.y).project(cam);
+    expect(pickTile(ndc.x, ndc.y, cam, [{ x: 7, y: 4 }, tower])).toEqual(tower);
+  }
+});
+
+test('clicking bare counter still picks the tile', () => {
+  const cam = camera(9.5, 16, 20);
+  const ndc = new Vector3(2, 0, 9).project(cam);
+  expect(pickTile(ndc.x, ndc.y, cam, [{ x: 7, y: 5 }])).toEqual({ x: 2, y: 9 });
+});
+
+test('a small wobble is a click', () => {
+  const clicks = new ClickTracker();
+  clicks.down({ x: 10, y: 10 });
+  clicks.move({ x: 12, y: 10 });
+  expect(clicks.up({ x: 13, y: 10 })).toBe(true);
+  expect(clicks.up({ x: 13, y: 10 })).toBe(false);
+});
+
+test('a drag is not a click, even if it comes back to where it began', () => {
+  const clicks = new ClickTracker();
+  clicks.down({ x: 10, y: 10 });
+  expect(clicks.up({ x: 16, y: 10 })).toBe(false);
+  clicks.down({ x: 10, y: 10 });
+  clicks.move({ x: 160, y: 10 });
+  clicks.move({ x: 10, y: 10 });
+  expect(clicks.up({ x: 10, y: 10 })).toBe(false);
 });

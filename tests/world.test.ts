@@ -57,3 +57,15 @@ test('a new game starts with an empty counter', () => {
   world.sync(new Game(), nothing, 0.1);
   expect(models()).toHaveLength(0);
 });
+
+test('upgrading right after a shot does not squash the tower', () => {
+  const { world, game, models } = setup();
+  const { id } = game.build('arrow', 2, 3)!;
+  game.phase = 'wave';
+  place(game, 'boss', 3);
+  game.step();
+  game.upgrade(id);
+  world.sync(game, nothing, 0);
+  const tower = models().find(m => m.getObjectByName('head'))!;
+  expect(tower.getObjectByName('head')!.scale.z).toBeGreaterThanOrEqual(0.77);
+});

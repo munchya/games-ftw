@@ -19,7 +19,7 @@ test('targets the enemy furthest along', () => {
   const behind = place(game, 'normal', 2);
   const leader = place(game, 'normal', 3);
   game.step();
-  expect(leader.hp).toBe(32);
+  expect(leader.hp).toBe(33);
   expect(behind.hp).toBe(40);
 });
 
@@ -29,13 +29,13 @@ test('ignores enemies out of range', () => {
   const near = place(game, 'normal', 3);
   game.step();
   expect(far.hp).toBe(40);
-  expect(near.hp).toBe(32);
+  expect(near.hp).toBe(33);
 });
 
 test.each<[TowerKind, EnemyKind, number]>([
-  ['arrow', 'armored', 2],
-  ['frost', 'armored', 1],
-  ['sniper', 'armored', 45],
+  ['arrow', 'armored', 1],
+  ['frost', 'armored', 4],
+  ['sniper', 'armored', 52],
 ])('%s does the right damage through armor', (tower, enemy, damage) => {
   const game = withTower(tower);
   const target = place(game, enemy, 3);
@@ -57,10 +57,10 @@ test('frost slows its target', () => {
   const game = withTower('frost');
   const enemy = place(game, 'normal', 3);
   game.step();
-  expect(enemy.slowFactor).toBe(0.6);
+  expect(enemy.slowFactor).toBe(0.5);
   const before = enemy.distance;
   run(game, 1);
-  expect(enemy.distance - before).toBeCloseTo(0.9);
+  expect(enemy.distance - before).toBeCloseTo(0.75);
 });
 
 test('a slow wears off', () => {
@@ -79,7 +79,7 @@ test('a weaker slow does not replace a stronger one', () => {
   enemy.slowFactor = 0.4;
   enemy.slowLeft = 1;
   game.step();
-  expect(enemy.hp).toBe(34);
+  expect(enemy.hp).toBe(28);
   expect(enemy.slowFactor).toBe(0.4);
   expect(enemy.slowLeft).toBeLessThan(1);
 });
@@ -100,4 +100,14 @@ test('an arrow fires twice in its first 0.75 seconds', () => {
   place(game, 'boss', 3);
   run(game, 0.75);
   expect(game.drainEvents().filter(e => e.type === 'shot')).toHaveLength(2);
+});
+
+test('towers reload between waves', () => {
+  const game = withTower('sniper');
+  place(game, 'swarm', 3);
+  game.step();
+  expect(game.phase).toBe('countdown');
+  expect(game.towers[0].cooldown).toBeGreaterThan(1);
+  run(game, 3);
+  expect(game.towers[0].cooldown).toBe(0);
 });

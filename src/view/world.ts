@@ -110,7 +110,7 @@ export class World {
     view.model.position.set(tower.x, 0, tower.y);
     if (tower.aim) view.head.rotation.y = Math.atan2(tower.aim.x - tower.x, tower.aim.y - tower.y);
     const sinceShot = TOWERS[tower.kind][tower.level].cooldown - tower.cooldown;
-    const kick = tower.aim ? Math.max(0, 1 - sinceShot / RECOIL_SECONDS) : 0;
+    const kick = tower.aim && !this.game?.over ? THREE.MathUtils.clamp(1 - sinceShot / RECOIL_SECONDS, 0, 1) : 0;
     view.head.scale.set(1 + kick * 0.12, 1 + kick * 0.12, 1 - kick * 0.22);
   }
 
