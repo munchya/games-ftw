@@ -1,30 +1,32 @@
-# Tower Defense Implementation Plan
+# Midnight Kitchen Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A polished one-map tower defense game that runs in the browser: 20 waves, 20 lives, four upgradable towers.
+**Goal:** A polished 3D tower defense game in the browser: defend the last slice of cake through 20 waves with four upgradable kitchen towers.
 
-**Architecture:** A pure simulation (`src/sim`) advances in fixed 1/60 s steps and emits events. A Canvas 2D renderer, an HTML side panel and sound read its state and events and never change rules. All balance numbers live in `src/data`.
+**Architecture:** A pure simulation (`src/sim`) advances in fixed 1/60 s steps and emits events. A Three.js scene, an HTML side panel and sound read its state and events and never change rules. All balance numbers live in `src/data`.
 
-**Tech Stack:** TypeScript, Vite, Vitest, Canvas 2D, Web Audio. No runtime dependencies.
+**Tech Stack:** TypeScript, Vite, Vitest, Three.js 0.188 (`WebGLRenderer`), Web Audio.
 
 **Spec:** `docs/superpowers/specs/2026-12-25-tower-defense-design.md`
 
 ## Global Constraints
 
-- `src/sim` and `src/data` use no browser APIs (no `window`, `document`, `localStorage`, `performance`).
-- Node `^20.19.0 || >=22.12.0`. TypeScript `strict`. No runtime dependencies, image files or audio files.
+- `src/sim` and `src/data` import nothing from `three` and use no browser APIs (no `window`, `document`, `localStorage`, `performance`).
+- Node `^20.19.0 || >=22.12.0`. TypeScript `strict`. `three` is the only runtime dependency. No model, image or audio files.
 - Distances are in tiles, times in seconds. The grid is 20 x 12; tile `(x, y)` has its center at `(x, y)`.
 - 20 waves, 20 lives, sell refund 70% rounded down. A boss leak costs 5 lives, any other 1.
+- World space: tile `(x, y)` is at `x = x, z = y`; `y` is up; the counter top is `y = 0`.
+- Code uses role names (`arrow`, `normal`); players only see themed names from `src/data/names.ts`.
 - No randomness in the simulation. Effects may use `Math.random`.
-- Check current Vite and Vitest docs before writing their configuration.
+- Check current Vite, Vitest and Three.js docs before using their APIs.
 - Commit after each task, on branch `tower-defense`.
 
 ## Review Focus
 
 1. Tab hidden for minutes, then reopened: the game pauses; it does not fast-forward and kill the player. (Task 6)
-2. Window resized, or a high-density screen: clicks still land on the tile under the pointer. (Task 6)
-3. Browser storage blocked or holding garbage: the game still starts, with no best result. (Task 9)
+2. Camera rotated or zoomed, window resized: a click still picks the tile under the pointer, and dragging the camera never selects or builds. (Task 6)
+3. Browser storage blocked or holding garbage: the game still starts, with no best result. (Task 10)
 4. Boss leaks with fewer than 5 lives left: lives show 0, never negative, and the game is lost, even on wave 20. (Task 3)
 5. Rapid clicks on Build, Upgrade or Sell: never spends gold twice, overdraws, or refunds twice. (Task 2)
 
@@ -32,10 +34,11 @@
 
 | File | Responsibility |
 |---|---|
-| `src/data/{map,towers,enemies,waves}.ts` | Balance numbers and path |
+| `src/data/{map,towers,enemies,waves,names}.ts` | Balance numbers, path, themed names |
 | `src/sim/types.ts`, `src/sim/path.ts` | Shared types; path geometry |
 | `src/sim/game.ts` | `Game`: economy, waves, combat, outcome |
-| `src/ui/{loop,view,render,panel,effects,sound,best}.ts` | Timing, coordinates, drawing, controls, feedback, saving |
+| `src/view/{scene,picking,models,world,effects}.ts` | Camera and kitchen, clicks to tiles, models, game state to 3D, effects |
+| `src/ui/{loop,panel,sound,best}.ts` | Timing, controls, sound, saving |
 | `src/main.ts`, `index.html`, `src/style.css` | Wiring and page |
 | `tests/*.test.ts` | One file per module below |
 
@@ -61,12 +64,15 @@ const WAYPOINTS: Point[]; const COLS = 20; const ROWS = 12;
 const TOWERS: Record<TowerKind, [TowerLevel, TowerLevel, TowerLevel]>;
 const ENEMIES: Record<EnemyKind, EnemyStats>;
 const WAVES: SpawnGroup[][]; function hpScale(wave: number): number; // 1.13 ** (wave - 1)
+const TOWER_NAMES: Record<TowerKind, string>; const ENEMY_NAMES: Record<EnemyKind, string>;
 // path.ts
 const PATH_LENGTH: number;
 function positionAt(distance: number): Point;
 function isPathTile(x: number, y: number): boolean;
 function isBuildable(x: number, y: number): boolean; // integer, on grid, not path
 ```
+
+**Names:** Toothpick Launcher, Popcorn Popper, Ice Cube Tray, Chili Blowgun; Ant, Cockroach, Beetle, Fruit fly, Rat (in the order of the types above).
 
 **Starting numbers** (Task 5 may tune them). Levels are base / upgrade 1 / upgrade 2.
 
@@ -91,7 +97,7 @@ Waves (N normal, F fast, A armored, S swarm, B boss). Intervals: N 0.9, F 0.6, A
 
 1: 8N · 2: 12N · 3: 8N 6F · 4: 20S · 5: 10N 4A · 6: 14F · 7: 30S 6N · 8: 8A 8N · 9: 14F 20S · 10: 1B 10N · 11: 12A · 12: 20F 10N · 13: 50S · 14: 14A 10F · 15: 20N 30S · 16: 18A · 17: 30F 8A · 18: 70S 10A · 19: 20A 20F · 20: 2B 16A 20F
 
-- [ ] **Step 1: Set up** scripts `dev: vite`, `build: tsc --noEmit && vite build`, `test: vitest run`; install `vite`, `vitest`, `typescript` as dev dependencies. `npm install` exits 0.
+- [ ] **Step 1: Set up** scripts `dev: vite`, `build: tsc --noEmit && vite build`, `test: vitest run`; install `three`, and `vite`, `vitest`, `typescript`, `@types/three` as dev dependencies. `npm install` exits 0.
 - [ ] **Step 2: Write failing tests**
 
 ```ts
@@ -214,9 +220,9 @@ drainEvents(): GameEvent[]; // returns and clears
 - [ ] **Step 2: Tune** numbers in `src/data` until these pass, changing as little as possible. Update rule tests that quote a changed number. If they cannot all pass by tuning, stop and report it; do not weaken the tests.
 - [ ] **Step 3:** `npm test` passes. Commit `Balance towers and waves`, listing the changed numbers.
 
-### Task 6: The game on screen
+### Task 6: The kitchen, camera and clicking
 
-**Files:** Create `src/ui/loop.ts`, `src/ui/view.ts`, `src/ui/render.ts`, `src/main.ts`, `src/style.css`; modify `index.html`. Test: `tests/loop.test.ts`, `tests/view.test.ts`.
+**Files:** Create `src/ui/loop.ts`, `src/view/scene.ts`, `src/view/picking.ts`, `src/main.ts`, `src/style.css`; modify `index.html`. Test: `tests/loop.test.ts`, `tests/picking.test.ts`.
 
 **Interfaces, produces:**
 
@@ -224,46 +230,75 @@ drainEvents(): GameEvent[]; // returns and clears
 class Loop { paused: boolean; speed: 1 | 2;
   constructor(step: () => void);
   frame(nowMs: number): void } // real time per frame capped at 0.25 s
-interface Rect { left: number; top: number; width: number; height: number }
-function tileAt(clientX: number, clientY: number, rect: Rect): Point | null; // null off the map
-interface Selection { tile: Point | null; preview: TowerKind | null }
-function render(ctx: CanvasRenderingContext2D, game: Game, sel: Selection): void;
+function tileAt(ndcX: number, ndcY: number, camera: THREE.Camera): Point | null; // hits plane y = 0; null off the grid
+function isClick(down: Point, up: Point): boolean; // screen pixels, moved 5 or less
+interface Kitchen { scene: THREE.Scene; camera: THREE.PerspectiveCamera;
+  setLives(lives: number): void; // shrinks the cake
+  resetCamera(): void; resize(width: number, height: number): void; render(): void }
+function createKitchen(canvas: HTMLCanvasElement): Kitchen; // throws if WebGL is unavailable
 ```
 
 - [ ] **Step 1: Write failing tests**
   - `speed`: ten 100 ms frames run 60 steps at 1x and 120 at 2x (within 1); none while paused.
   - `long gap`: a 5-minute gap runs at most 15 steps at 1x.
-  - `tileAt`: at rect 960x576, (100,100) gives (2,2); at 480x288, (50,50) gives (2,2); outside gives null.
+  - `tileAt round trip`: from three camera positions, projecting tiles (0,0), (10,6) and (19,11) to the screen and back returns the same tile.
+  - `tileAt misses`: a ray at the sky and a point at world (-3, 0, 0) return null.
+  - `isClick`: a 3 px move is true, a 6 px move is false.
 - [ ] **Step 2:** `npm test` shows these failing.
-- [ ] **Step 3: Implement.** The canvas keeps a 20:12 shape, fits the window and scales its buffer by `devicePixelRatio`. Hiding the tab sets `paused`. Each tower and enemy kind differs in shape as well as color; enemies have health bars and a blue tint when slowed; the selected tile shows its tower's or preview's range.
-- [ ] **Step 4:** `npm test` passes. In `npm run dev`, temporarily starting wave 1 from the console shows 8 enemies following the path. Commit `Draw the game`.
+- [ ] **Step 3: Implement the logic.** Hiding the tab sets `paused`.
+- [ ] **Step 4: Implement the kitchen:** a counter with faint tile lines, a glossy syrup trail along the path, the cake slice at the path's end, blue moonlight with shadows and a warm fridge glow. Plates and mugs stand only outside the grid, where they cannot hide play. `OrbitControls` rotates and zooms, without panning; it stays above the counter and between a close-up and the full map. Cap the pixel ratio at 2.
+- [ ] **Step 5: Handle no WebGL:** show "This game needs 3D graphics (WebGL), which this browser has turned off." instead of a blank page.
+- [ ] **Step 6: Check in the browser:** the whole path is readable from the starting camera, at 1280x720 and 1920x1080. `npm test` passes. Commit `Add 3D kitchen`.
 
-### Task 7: Controls
+### Task 7: Towers and bugs in 3D
+
+**Files:** Create `src/view/models.ts`, `src/view/world.ts`; modify `src/main.ts`. Test: `tests/world.test.ts`.
+
+**Interfaces, produces:**
+
+```ts
+function towerModel(kind: TowerKind, level: 0 | 1 | 2): THREE.Group; // faces +z, fits one tile
+function enemyModel(kind: EnemyKind): THREE.Group;                   // faces +z
+interface Selection { tile: Point | null; preview: TowerKind | null }
+class World { constructor(scene: THREE.Scene);
+  sync(game: Game, sel: Selection, timeSeconds: number): void }
+```
+
+- [ ] **Step 1: Write failing tests** (Three.js objects work without a browser)
+  - `adds and removes`: after `sync` with 1 tower and 2 enemies the scene holds 3 models; after both enemies go, 1.
+  - `rebuilds on upgrade`: an upgraded tower still has exactly one model.
+  - `positions`: an enemy at distance 7 is at x 4, z 4.
+- [ ] **Step 2:** `npm test` shows these failing.
+- [ ] **Step 3: Implement.** Build models from basic shapes; share geometry and materials. Each kind has its own silhouette, and each upgrade visibly adds something. Towers turn to their last target; bugs face along the path with a small leg or wing motion that stops when paused. Health bars face the camera. Slowed bugs turn icy blue. The selected tile is highlighted, with a range ring for its tower or preview.
+- [ ] **Step 4: Check in the browser:** place all four towers and all five enemies from the console; each is recognizable from the starting camera. With 70 fruit flies and 20 towers, it holds about 60 frames per second on this Mac.
+- [ ] **Step 5:** `npm test` passes. Commit `Add tower and enemy models`.
+
+### Task 8: Controls
 
 **Files:** Create `src/ui/panel.ts`; modify `src/main.ts`, `src/style.css`, `index.html`.
 
 **Interfaces, produces:** `class Panel { constructor(root: HTMLElement, game: Game, loop: Loop, sel: Selection, onRestart: () => void); update(): void }`
 
 - [ ] **Step 1: Implement** the panel, using real `<button>` elements:
-  - Always shown: gold, lives, wave `n / 20`, Pause, 1x/2x, Restart, and Start wave with the early bonus (`Start wave (+30)`).
+  - Always shown: gold as `Crumbs`, lives as `Cake`, wave `n / 20`, Pause, 1x/2x, Reset camera, Restart, and Start wave with the early bonus (`Start wave (+30)`).
   - Free tile selected: four tower buttons with cost; hovering or focusing one previews its range; unaffordable ones are disabled.
   - Tower selected: name, level, damage and range, Upgrade with cost (or `Max level`), Sell with refund.
-  - Clicking a path tile or pressing Escape clears the selection. Space toggles pause.
+  - Clicking a path tile, clicking off the map or pressing Escape clears the selection. Space toggles pause.
   - Won or lost: an overlay with waves cleared, lives left and Play again.
-- [ ] **Step 2: Check in the browser:** build, upgrade and sell each tower kind; double-click each button; pause; 2x; lose a game and restart. Gold matches the prices every time and the console has no errors.
+- [ ] **Step 2: Check in the browser:** build, upgrade and sell each tower kind, including after rotating and zooming; drag the camera over free tiles; double-click each button; pause; 2x; lose a game and restart. Gold matches the prices every time and the console has no errors.
 - [ ] **Step 3:** `npm test` and `npm run build` pass. Commit `Add controls`.
 
-### Task 8: Effects and sound
+### Task 9: Effects and sound
 
-**Files:** Create `src/ui/effects.ts`, `src/ui/sound.ts`; modify `src/main.ts`, `src/ui/panel.ts`.
+**Files:** Create `src/view/effects.ts`, `src/ui/sound.ts`; modify `src/main.ts`, `src/ui/panel.ts`.
 
-**Interfaces, produces:** `class Effects { add(events: GameEvent[]): void; draw(ctx: CanvasRenderingContext2D, dtSeconds: number): void }` and `class Sound { muted: boolean; unlock(): void; play(events: GameEvent[]): void }`
+**Interfaces, produces:** `class Effects { constructor(scene: THREE.Scene, camera: THREE.Camera); add(events: GameEvent[]): void; update(dtSeconds: number): void }` and `class Sound { muted: boolean; unlock(): void; play(events: GameEvent[]): void }`
 
-- [ ] **Step 1: Implement effects:** a distinct shot trail per tower, a cannon blast ring, a burst and floating `+gold` on kills, a red edge flash on a leak, and a short shake on a boss kill or boss leak. No shake when the system asks for reduced motion. At most 300 live particles.
+- [ ] **Step 1: Implement effects:** flying toothpicks, popcorn that bursts, ice shards and a chili dart; a burst of crumbs and a floating `+n` on kills; a red edge flash on a leak, and a short shake on a boss kill or boss leak. No shake when the system asks for reduced motion. At most 300 live particles.
 - [ ] **Step 2: Implement sound** with Web Audio oscillators and noise: shots, kills, leaks, wave start, win, loss. `unlock()` runs on the first click; at most 6 sounds per frame. Add a Mute button to the panel.
 - [ ] **Step 3: Check in the browser** at 2x on a swarm wave: motion stays smooth, sound is not harsh, Mute works, no console errors. Commit `Add effects and sound`.
 
-### Task 9: Best result and finish
+### Task 10: Best result and finish
 
 **Files:** Create `src/ui/best.ts`, `README.md`; modify `src/main.ts`, `src/ui/panel.ts`. Test: `tests/best.test.ts`.
 
@@ -283,5 +318,5 @@ function saveBest(store: () => Store, result: Best): boolean; // true if it is a
   - `survives bad storage`: a throwing `store`, a throwing `getItem`, `'{oops'` and `'{"cleared":"x"}'` all load as null; a throwing `setItem` does not throw out of `saveBest`.
 - [ ] **Step 2:** `npm test` shows these failing.
 - [ ] **Step 3: Implement**, save when a game ends, and show the best result in the panel and `New best!` on the end overlay.
-- [ ] **Step 4: Write the README:** what the game is, how to play, `npm install`, `npm run dev`, `npm test`, `npm run build`.
+- [ ] **Step 4: Write the README:** what the game is, how to play, the camera controls, `npm install`, `npm run dev`, `npm test`, `npm run build`.
 - [ ] **Step 5: Final check:** `npm test` and `npm run build` pass; `npx vite preview` plays from wave 1 to an end screen, and the best result survives a reload. Commit `Save best result and add README`.
