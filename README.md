@@ -33,4 +33,4 @@ npm run build    # type check, then build into dist/
 - `src/data`: every balance number, wave and name
 - `src/sim`: the rules, with no drawing or browser code
 - `src/view`: the 3D kitchen, models and effects
-- `src/ui`: timing, board, panel, sound and saving
+- `src/ui`: timing, board, popup, sound and saving

@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { Game, STEP } from './sim/game';
 import { isBuildable } from './sim/path';
 import type { Point } from './sim/types';
@@ -35,6 +36,10 @@ function start(kitchen: Kitchen): void {
       panel.select(null);
     },
     resetCamera: kitchen.resetCamera,
+    toScreen(tile, height) {
+      const p = new Vector3(tile.x, height, tile.y).project(kitchen.camera);
+      return { x: ((p.x + 1) / 2) * stage.clientWidth, y: ((1 - p.y) / 2) * stage.clientHeight };
+    },
   });
 
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => sound.unlock());
@@ -81,8 +86,9 @@ function start(kitchen: Kitchen): void {
     }
     world.sync(game, sel, time);
     kitchen.setLives(game.lives);
-    panel.update();
     kitchen.render();
+    // After rendering, so the bubble follows this frame's camera.
+    panel.update();
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

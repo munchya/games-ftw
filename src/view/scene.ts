@@ -252,6 +252,10 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
 
   const homeDistance = () => HOME_DISTANCE * Math.max(1, FIT_ASPECT / camera.aspect);
   const resetCamera = () => {
+    // One update without damping drops any glide left from the last drag.
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = true;
     controls.target.copy(CENTER);
     camera.position.copy(CENTER).addScaledVector(HOME_DIRECTION, homeDistance());
     controls.update();

@@ -3,10 +3,11 @@ import { RULES } from '../data/rules';
 import { TOWER_KINDS, TOWERS } from '../data/towers';
 import { WAVES } from '../data/waves';
 import type { Game, Tower } from '../sim/game';
-import type { TowerKind, TowerLevel } from '../sim/types';
+import type { Point, TowerKind, TowerLevel } from '../sim/types';
 import type { Selection } from '../view/world';
 import { type Best, loadBest, saveBest } from './best';
 import type { Loop } from './loop';
+import { placePopup } from './popup';
 import type { Sound } from './sound';
 import { waveStatus } from './status';
 
@@ -43,7 +44,7 @@ function setText(node: Node, text: string): void {
   if (node.textContent !== text) node.textContent = text;
 }
 
-/** The board across the top, the side panel, and the end screen. */
+/** The board across the top, the bubble by the chosen tile, the buttons below, and the end screen. */
 export class Panel {
   private readonly crumbs = el('strong');
   private readonly cake = el('strong');
@@ -57,24 +58,32 @@ export class Panel {
   private readonly speed: HTMLButtonElement;
   private readonly mute: HTMLButtonElement;
   private readonly restart: HTMLButtonElement;
-  private readonly context = el('section', 'context');
+  private readonly toolbar: HTMLElement;
+  private readonly board: HTMLElement;
+  private readonly help: HTMLElement;
+  private readonly popup = el('section', 'popup');
   private readonly pausedNote: HTMLElement;
   private readonly ending = el('div', 'ending');
-  private readonly best = el('p', 'hint best', bestText(loadBest(storage)));
+  private readonly best = el('p', 'hint', bestText(loadBest(storage)));
 
-  /** What the context section shows; it is rebuilt only when this changes. */
-  private contextKey = '';
-  private refreshContext: () => void = () => {};
+  /** What the popup shows; it is rebuilt only when this changes. */
+  private popupKey = '';
+  private refreshPopup: () => void = () => {};
   private confirmUntil = 0;
-  private contextChanged = -Infinity;
+  private popupChanged = -Infinity;
 
   constructor(
-    root: HTMLElement,
+    private readonly root: HTMLElement,
     private readonly game: () => Game,
     private readonly loop: Loop,
     private readonly sel: Selection,
     private readonly sound: Sound,
-    private readonly actions: { restart(): void; resetCamera(): void },
+    private readonly actions: {
+      restart(): void;
+      resetCamera(): void;
+      /** Where a point `height` above a tile is on screen, in pixels from the stage's corner. */
+      toScreen(tile: Point, height: number): Point;
+    },
   ) {
     this.start = button('primary', () => this.game().startWave());
     this.pause = button('', () => this.togglePause());
@@ -86,7 +95,7 @@ export class Panel {
     });
     this.restart = button('quiet', () => this.askRestart());
 
-    const board = el(
+    this.board = el(
       'header',
       'board',
       el('div', 'stat crumbs', el('span', '', 'Crumbs'), this.crumbs),
@@ -95,18 +104,24 @@ export class Panel {
       el('div', 'status', this.statusTitle, this.statusDetail, el('div', 'progress', this.progress)),
     );
     this.pausedNote = button('paused-note', () => this.togglePause(), 'Paused. Click to carry on.');
-    root.append(board, this.pausedNote, this.ending);
-
-    const side = el(
-      'aside',
-      'side',
-      this.start,
-      el('div', 'row', this.pause, this.speed),
-      this.context,
+    this.help = el(
+      'div',
+      'help',
+      el('p', '', 'Click a tile beside the syrup to place a tower. Drag to turn, scroll to zoom.'),
       this.best,
-      el('div', 'row bottom', button('quiet', () => this.actions.resetCamera(), 'Reset camera'), this.mute, this.restart),
     );
-    root.after(side);
+    this.toolbar = el(
+      'nav',
+      'toolbar',
+      this.start,
+      this.pause,
+      this.speed,
+      button('quiet', () => this.actions.resetCamera(), 'Reset view'),
+      this.mute,
+      this.restart,
+    );
+    this.popup.setAttribute('aria-label', 'Tower');
+    root.append(this.board, this.popup, el('div', 'dock', this.help, this.pausedNote, this.toolbar), this.ending);
 
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') this.select(null);
@@ -139,23 +154,25 @@ export class Panel {
     setText(this.start, game.over ? 'Game over' : !canStart ? 'Wave under way' : bonus > 0 ? `Start wave (+${bonus})` : 'Start wave');
     this.pause.disabled = game.over;
     setText(this.pause, this.loop.paused ? 'Resume' : 'Pause');
-    setText(this.speed, this.loop.speed === 1 ? 'Speed 1x' : 'Speed 2x');
+    setText(this.speed, this.loop.speed === 1 ? '1x' : '2x');
+    this.speed.setAttribute('aria-label', `Speed ${this.loop.speed}x`);
     setText(this.mute, this.sound.muted ? 'Unmute' : 'Mute');
-    setText(this.restart, performance.now() < this.confirmUntil ? 'Sure? Click again' : 'Restart');
+    setText(this.restart, performance.now() < this.confirmUntil ? 'Sure?' : 'Restart');
+    this.help.hidden = game.wave > 0 || this.sel.tile !== null || this.loop.paused;
     this.pausedNote.hidden = !this.loop.paused || game.over;
 
-    this.updateContext(game);
+    this.updatePopup(game);
     this.updateEnding(game);
   }
 
-  /** A button in the context section, which changes under the pointer after every click. */
-  private contextButton(className: string, onClick: () => void, ...children: Child[]): HTMLButtonElement {
+  /** A button in the popup, which changes under the pointer after every click. */
+  private popupButton(className: string, onClick: () => void, ...children: Child[]): HTMLButtonElement {
     return button(
       className,
       () => {
         const now = performance.now();
-        if (now - this.contextChanged <= SETTLE_MS) return;
-        this.contextChanged = now;
+        if (now - this.popupChanged <= SETTLE_MS) return;
+        this.popupChanged = now;
         onClick();
       },
       ...children,
@@ -177,35 +194,53 @@ export class Panel {
     }
   }
 
-  private updateContext(game: Game): void {
+  private updatePopup(game: Game): void {
     const { tile } = this.sel;
     const tower = tile ? game.towerAt(tile.x, tile.y) : undefined;
     const key = game.over ? 'over' : tower ? `tower ${tower.id} ${tower.level}` : tile ? `tile ${tile.x} ${tile.y}` : 'none';
-    if (key !== this.contextKey) {
-      this.contextKey = key;
-      this.contextChanged = performance.now();
+    if (key !== this.popupKey) {
+      this.popupKey = key;
+      this.popupChanged = performance.now();
       this.sel.preview = null;
-      this.refreshContext = () => {};
-      if (game.over) this.context.replaceChildren();
-      else if (tower) this.showTower(tower);
+      this.refreshPopup = () => {};
+      this.popup.hidden = game.over || !tile;
+      if (tower) this.showTower(tower);
       else if (tile) this.showShop();
-      else this.showHelp();
     }
-    this.refreshContext();
+    if (this.popup.hidden || !tile) return;
+    this.refreshPopup();
+    this.placePopup(tile, tower !== undefined);
   }
 
-  private showHelp(): void {
-    this.context.replaceChildren(
-      el('h2', '', 'Save the cake'),
-      el('p', '', 'Click a free tile beside the syrup to put a tower there. Click a tower to upgrade or sell it.'),
-      el('p', 'hint', 'Drag to turn the view, scroll to zoom. Space pauses, Esc clears the selection.'),
+  /** Follows the tile while the camera moves. */
+  private placePopup(tile: Point, hasTower: boolean): void {
+    const { x, y, side, tail } = placePopup(
+      this.actions.toScreen(tile, hasTower ? 1.1 : 0.2),
+      this.actions.toScreen({ x: tile.x, y: tile.y + 0.5 }, 0),
+      { width: this.popup.offsetWidth, height: this.popup.offsetHeight },
+      {
+        left: 8,
+        top: this.board.offsetTop + this.board.offsetHeight + 8,
+        right: this.root.clientWidth - 8,
+        bottom: this.toolbar.getBoundingClientRect().top - this.root.getBoundingClientRect().top - 8,
+      },
     );
+    this.popup.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    this.popup.style.setProperty('--tail', `${Math.round(tail)}px`);
+    this.popup.dataset.side = side;
+  }
+
+  private header(title: string, level = ''): HTMLElement {
+    const close = button('close', () => this.select(null), '×');
+    close.setAttribute('aria-label', 'Close');
+    return el('header', '', el('h2', '', title), el('span', 'hint', level), close);
   }
 
   private showShop(): void {
+    const hint = el('p', 'hint');
     const items = TOWER_KINDS.map(kind => {
       const { cost } = TOWERS[kind][0];
-      const buy = this.contextButton(
+      const buy = this.popupButton(
         `shop-item ${kind}`,
         () => {
           const { tile } = this.sel;
@@ -213,7 +248,6 @@ export class Panel {
         },
         el('span', 'name', TOWER_NAMES[kind]),
         el('span', 'cost', String(cost)),
-        el('span', 'hint', TOWER_HINTS[kind]),
       );
       const preview = (value: TowerKind | null) => () => {
         this.sel.preview = value;
@@ -225,9 +259,10 @@ export class Panel {
       buy.addEventListener('focus', preview(kind));
       return { item, buy, cost };
     });
-    this.context.replaceChildren(el('h2', '', 'Put a tower here'), el('ul', 'shop', ...items.map(i => i.item)));
-    this.refreshContext = () => {
+    this.popup.replaceChildren(this.header('Pick a tower'), el('ul', 'shop', ...items.map(i => i.item)), hint);
+    this.refreshPopup = () => {
       for (const { buy, cost } of items) buy.disabled = this.game().gold < cost;
+      setText(hint, this.sel.preview ? TOWER_HINTS[this.sel.preview] : 'Point at one to see its range.');
     };
   }
 
@@ -235,24 +270,22 @@ export class Panel {
     const stats = TOWERS[tower.kind][tower.level];
     const next = tower.level < 2 ? TOWERS[tower.kind][tower.level + 1] : null;
     const cost = this.game().upgradeCost(tower.id);
-    const upgrade = this.contextButton(
+    const upgrade = this.popupButton(
       'primary',
       () => this.game().upgrade(tower.id),
       cost === null ? 'Max level' : `Upgrade (${cost})`,
     );
-    const sell = this.contextButton(
+    const sell = this.popupButton(
       '',
       () => this.game().sell(tower.id),
       `Sell (+${this.game().sellValue(tower.id)})`,
     );
-    this.context.replaceChildren(
-      el('h2', '', TOWER_NAMES[tower.kind]),
-      el('p', 'hint', `Level ${tower.level + 1} of 3. ${TOWER_HINTS[tower.kind]}`),
+    this.popup.replaceChildren(
+      this.header(TOWER_NAMES[tower.kind], `Level ${tower.level + 1} of 3`),
       statTable(stats, next),
-      upgrade,
-      sell,
+      el('div', 'actions', upgrade, sell),
     );
-    this.refreshContext = () => {
+    this.refreshPopup = () => {
       upgrade.disabled = cost === null || this.game().gold < cost;
     };
   }
@@ -272,6 +305,7 @@ export class Panel {
         ...(isBest ? [el('p', 'new-best', 'New best!')] : []),
         el('p', '', `Waves cleared: ${game.cleared} of ${WAVES.length}`),
         el('p', '', `Cake left: ${game.lives} of ${RULES.startLives}`),
+        ...(isBest ? [] : [el('p', 'hint', this.best.textContent ?? '')]),
         button('primary', () => this.actions.restart(), 'Play again'),
       ),
     );
