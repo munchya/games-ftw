@@ -74,6 +74,11 @@ export class Game {
     return this.phase === 'won' || this.phase === 'lost';
   }
 
+  /** Enemies of the current wave that are walking or still to come. */
+  get enemiesLeft(): number {
+    return this.pending.length + this.enemies.length;
+  }
+
   /** Gold for starting the next wave right now. */
   earlyBonus(): number {
     return this.phase === 'countdown' ? EARLY_GOLD_PER_SECOND * Math.floor(this.countdown) : 0;

@@ -1,0 +1,269 @@
+import { TOWER_HINTS, TOWER_NAMES } from '../data/names';
+import { RULES } from '../data/rules';
+import { TOWER_KINDS, TOWERS } from '../data/towers';
+import { WAVES } from '../data/waves';
+import type { Game, Tower } from '../sim/game';
+import type { TowerKind, TowerLevel } from '../sim/types';
+import type { Selection } from '../view/world';
+import type { Loop } from './loop';
+import { waveStatus } from './status';
+
+const CONFIRM_MS = 3000;
+
+type Child = Node | string;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...children: Child[]): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children);
+  return node;
+}
+
+function button(className: string, onClick: () => void, ...children: Child[]): HTMLButtonElement {
+  const node = el('button', className, ...children);
+  node.type = 'button';
+  node.addEventListener('click', event => {
+    // After a mouse click, give the keyboard back so Space pauses instead of clicking again.
+    if (event.detail > 0) node.blur();
+    onClick();
+  });
+  return node;
+}
+
+/** For buttons that make way for others: the second half of a double click must not hit what took their place. */
+function spendButton(className: string, onClick: () => void, ...children: Child[]): HTMLButtonElement {
+  const node = button(className, () => {}, ...children);
+  node.addEventListener('click', event => {
+    if (event.detail <= 1) onClick();
+  });
+  return node;
+}
+
+function setText(node: Node, text: string): void {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+/** The board across the top, the side panel, and the end screen. */
+export class Panel {
+  private readonly crumbs = el('strong');
+  private readonly cake = el('strong');
+  private readonly wave = el('strong');
+  private readonly statusTitle = el('strong');
+  private readonly statusDetail = el('span');
+  private readonly progress = el('i');
+
+  private readonly start: HTMLButtonElement;
+  private readonly pause: HTMLButtonElement;
+  private readonly speed: HTMLButtonElement;
+  private readonly restart: HTMLButtonElement;
+  private readonly context = el('section', 'context');
+  private readonly pausedNote: HTMLElement;
+  private readonly ending = el('div', 'ending');
+
+  /** What the context section shows; it is rebuilt only when this changes. */
+  private contextKey = '';
+  private refreshContext: () => void = () => {};
+  private confirmUntil = 0;
+
+  constructor(
+    root: HTMLElement,
+    private readonly game: () => Game,
+    private readonly loop: Loop,
+    private readonly sel: Selection,
+    private readonly actions: { restart(): void; resetCamera(): void },
+  ) {
+    this.start = button('primary', () => this.game().startWave());
+    this.pause = button('', () => this.togglePause());
+    this.speed = button('', () => {
+      this.loop.speed = this.loop.speed === 1 ? 2 : 1;
+    });
+    this.restart = button('quiet', () => this.askRestart());
+
+    const board = el(
+      'header',
+      'board',
+      el('div', 'stat crumbs', el('span', '', 'Crumbs'), this.crumbs),
+      el('div', 'stat cake', el('span', '', 'Cake'), this.cake),
+      el('div', 'stat', el('span', '', 'Wave'), this.wave),
+      el('div', 'status', this.statusTitle, this.statusDetail, el('div', 'progress', this.progress)),
+    );
+    this.pausedNote = button('paused-note', () => this.togglePause(), 'Paused. Click to carry on.');
+    root.append(board, this.pausedNote, this.ending);
+
+    const side = el(
+      'aside',
+      'side',
+      this.start,
+      el('div', 'row', this.pause, this.speed),
+      this.context,
+      el('div', 'row bottom', button('quiet', () => this.actions.resetCamera(), 'Reset camera'), this.restart),
+    );
+    root.after(side);
+
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') this.select(null);
+      if (event.key === ' ' && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        if (!event.repeat) this.togglePause();
+      }
+    });
+  }
+
+  select(tile: Selection['tile']): void {
+    this.sel.tile = tile;
+    this.sel.preview = null;
+  }
+
+  update(): void {
+    const game = this.game();
+    setText(this.crumbs, String(game.gold));
+    setText(this.cake, `${game.lives} / ${RULES.startLives}`);
+    this.cake.parentElement!.classList.toggle('low', game.lives <= 5);
+    setText(this.wave, `${game.wave} / ${WAVES.length}`);
+    const status = waveStatus(game);
+    setText(this.statusTitle, status.title);
+    setText(this.statusDetail, status.detail);
+    this.progress.style.width = `${status.progress * 100}%`;
+
+    const canStart = game.phase === 'ready' || game.phase === 'countdown';
+    const bonus = game.earlyBonus();
+    this.start.disabled = !canStart;
+    setText(this.start, game.over ? 'Game over' : !canStart ? 'Wave under way' : bonus > 0 ? `Start wave (+${bonus})` : 'Start wave');
+    this.pause.disabled = game.over;
+    setText(this.pause, this.loop.paused ? 'Resume' : 'Pause');
+    setText(this.speed, this.loop.speed === 1 ? 'Speed 1x' : 'Speed 2x');
+    setText(this.restart, performance.now() < this.confirmUntil ? 'Sure? Click again' : 'Restart');
+    this.pausedNote.hidden = !this.loop.paused || game.over;
+
+    this.updateContext(game);
+    this.updateEnding(game);
+  }
+
+  private togglePause(): void {
+    if (!this.game().over) this.loop.paused = !this.loop.paused;
+  }
+
+  private askRestart(): void {
+    if (this.game().over || performance.now() < this.confirmUntil) {
+      this.confirmUntil = 0;
+      this.actions.restart();
+    } else {
+      this.confirmUntil = performance.now() + CONFIRM_MS;
+    }
+  }
+
+  private updateContext(game: Game): void {
+    const { tile } = this.sel;
+    const tower = tile ? game.towerAt(tile.x, tile.y) : undefined;
+    const key = game.over ? 'over' : tower ? `tower ${tower.id} ${tower.level}` : tile ? `tile ${tile.x} ${tile.y}` : 'none';
+    if (key !== this.contextKey) {
+      this.contextKey = key;
+      this.sel.preview = null;
+      this.refreshContext = () => {};
+      if (game.over) this.context.replaceChildren();
+      else if (tower) this.showTower(tower);
+      else if (tile) this.showShop();
+      else this.showHelp();
+    }
+    this.refreshContext();
+  }
+
+  private showHelp(): void {
+    this.context.replaceChildren(
+      el('h2', '', 'Save the cake'),
+      el('p', '', 'Click a free tile beside the syrup to put a tower there. Click a tower to upgrade or sell it.'),
+      el('p', 'hint', 'Drag to turn the view, scroll to zoom. Space pauses, Esc clears the selection.'),
+    );
+  }
+
+  private showShop(): void {
+    const items = TOWER_KINDS.map(kind => {
+      const { cost } = TOWERS[kind][0];
+      const buy = spendButton(
+        `shop-item ${kind}`,
+        () => {
+          const { tile } = this.sel;
+          if (tile) this.game().build(kind, tile.x, tile.y);
+        },
+        el('span', 'name', TOWER_NAMES[kind]),
+        el('span', 'cost', String(cost)),
+        el('span', 'hint', TOWER_HINTS[kind]),
+      );
+      const preview = (value: TowerKind | null) => () => {
+        this.sel.preview = value;
+      };
+      // On the list item, because a disabled button reports no pointer events.
+      const item = el('li', '', buy);
+      item.addEventListener('pointerenter', preview(kind));
+      item.addEventListener('pointerleave', preview(null));
+      buy.addEventListener('focus', preview(kind));
+      return { item, buy, cost };
+    });
+    this.context.replaceChildren(el('h2', '', 'Put a tower here'), el('ul', 'shop', ...items.map(i => i.item)));
+    this.refreshContext = () => {
+      for (const { buy, cost } of items) buy.disabled = this.game().gold < cost;
+    };
+  }
+
+  private showTower(tower: Tower): void {
+    const stats = TOWERS[tower.kind][tower.level];
+    const next = tower.level < 2 ? TOWERS[tower.kind][tower.level + 1] : null;
+    const cost = this.game().upgradeCost(tower.id);
+    const upgrade = spendButton(
+      'primary',
+      () => this.game().upgrade(tower.id),
+      cost === null ? 'Max level' : `Upgrade (${cost})`,
+    );
+    const sell = spendButton(
+      '',
+      () => this.game().sell(tower.id),
+      `Sell (+${this.game().sellValue(tower.id)})`,
+    );
+    this.context.replaceChildren(
+      el('h2', '', TOWER_NAMES[tower.kind]),
+      el('p', 'hint', `Level ${tower.level + 1} of 3. ${TOWER_HINTS[tower.kind]}`),
+      statTable(stats, next),
+      upgrade,
+      sell,
+    );
+    this.refreshContext = () => {
+      upgrade.disabled = cost === null || this.game().gold < cost;
+    };
+  }
+
+  private updateEnding(game: Game): void {
+    if (this.ending.hidden === !game.over) return;
+    this.ending.hidden = !game.over;
+    if (!game.over) return;
+    const { title } = waveStatus(game);
+    this.ending.replaceChildren(
+      el(
+        'div',
+        'ending-card',
+        el('h1', '', title),
+        el('p', '', `Waves cleared: ${game.cleared} of ${WAVES.length}`),
+        el('p', '', `Cake left: ${game.lives} of ${RULES.startLives}`),
+        button('primary', () => this.actions.restart(), 'Play again'),
+      ),
+    );
+  }
+}
+
+/** Current numbers, with the next level's beside them. */
+function statTable(now: TowerLevel, next: TowerLevel | null): HTMLElement {
+  const rows: [string, (l: TowerLevel) => string | null][] = [
+    ['Damage', l => String(l.damage)],
+    ['Range', l => String(l.range)],
+    ['Shots per second', l => (1 / l.cooldown).toFixed(1)],
+    ['Blast size', l => (l.splash ? String(l.splash) : null)],
+    ['Slows by', l => (l.slow ? `${Math.round((1 - l.slow.factor) * 100)}%` : null)],
+  ];
+  const table = el('dl', 'stats');
+  for (const [label, read] of rows) {
+    const value = read(now);
+    if (value === null) continue;
+    const later = next && read(next);
+    table.append(el('dt', '', label), el('dd', '', value, later && later !== value ? el('em', '', ` → ${later}`) : ''));
+  }
+  return table;
+}

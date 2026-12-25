@@ -19,7 +19,7 @@ const CENTER = new THREE.Vector3(10.6, 0, 4.6);
 const HOME_DIRECTION = new THREE.Vector3(0, 1, 0.95).normalize();
 const HOME_DISTANCE = 23.5;
 /** Aspect ratio at which the home view just fits the counter's width. */
-const FIT_ASPECT = 1.6;
+const FIT_ASPECT = 1.72;
 
 function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
   const m = new THREE.Mesh(geometry, material);

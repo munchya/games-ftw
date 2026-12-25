@@ -37,3 +37,294 @@ body {
   font-size: 1.25rem;
   text-align: center;
 }
+
+[hidden] {
+  display: none !important;
+}
+
+button {
+  padding: 0.65rem 0.9rem;
+  border: 1px solid #4a5b86;
+  border-radius: 10px;
+  background: #26345a;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #334575;
+}
+
+button:focus-visible {
+  outline: 3px solid #ffc83d;
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.primary {
+  border-color: #ffb52e;
+  background: #ffb52e;
+  color: #2b1605;
+  font-weight: 700;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #ffc85c;
+}
+
+button.quiet {
+  border-color: transparent;
+  background: transparent;
+  color: #b9c5e6;
+  font-size: 0.875rem;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+.hint {
+  color: #b9c5e6;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+/* Board across the top */
+
+.board {
+  position: absolute;
+  inset: 0.75rem 0.75rem auto;
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.stat,
+.status {
+  display: grid;
+  align-content: center;
+  padding: 0.5rem 1rem;
+  border: 1px solid #3a4a75;
+  border-radius: 12px;
+  background: rgb(15 22 44 / 0.88);
+}
+
+.stat span,
+.status span {
+  color: #b9c5e6;
+  font-size: 0.8125rem;
+}
+
+.stat strong {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.crumbs strong {
+  color: #ffc83d;
+}
+
+.cake strong {
+  color: #ff9cc2;
+}
+
+.cake.low {
+  border-color: #ff5b5b;
+}
+
+.cake.low strong {
+  color: #ff6b6b;
+}
+
+.status {
+  flex: 0 1 19rem;
+  min-width: 0;
+}
+
+.status strong {
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  height: 5px;
+  margin-top: 0.35rem;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #2a3760;
+}
+
+.progress i {
+  display: block;
+  height: 100%;
+  background: #6fe06a;
+}
+
+/* Side panel */
+
+.side {
+  display: flex;
+  flex: 0 0 17.5rem;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  overflow-y: auto;
+  border-left: 1px solid #2c3a62;
+  background: #131c36;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.bottom {
+  margin-top: auto;
+}
+
+.context {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #2c3a62;
+  line-height: 1.45;
+}
+
+.context h2 {
+  font-size: 1.125rem;
+}
+
+.shop {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shop-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.15rem 0.5rem;
+  width: 100%;
+  border-left: 5px solid var(--tone);
+  text-align: left;
+}
+
+.shop-item .name {
+  font-weight: 650;
+}
+
+.shop-item .cost {
+  color: #ffc83d;
+  font-weight: 700;
+}
+
+.shop-item .hint {
+  grid-column: 1 / -1;
+}
+
+.arrow {
+  --tone: #e2574c;
+}
+
+.cannon {
+  --tone: #ffe08a;
+}
+
+.frost {
+  --tone: #74b5f2;
+}
+
+.sniper {
+  --tone: #8fbf4d;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.3rem 1rem;
+  margin: 0;
+}
+
+.stats dt {
+  color: #b9c5e6;
+}
+
+.stats dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.stats em {
+  color: #8fe58a;
+  font-style: normal;
+}
+
+/* Over the kitchen */
+
+.paused-note {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.ending {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(8 12 26 / 0.6);
+}
+
+.ending-card {
+  display: grid;
+  gap: 0.75rem;
+  padding: 2rem 2.5rem;
+  border: 1px solid #4a5b86;
+  border-radius: 16px;
+  background: #18223f;
+  text-align: center;
+}
+
+.ending-card h1 {
+  font-size: 2rem;
+}
+
+@media (max-width: 800px) {
+  body {
+    flex-direction: column;
+  }
+
+  .side {
+    flex: 0 0 45%;
+    border-top: 1px solid #2c3a62;
+    border-left: 0;
+  }
+
+  .board {
+    flex-wrap: wrap;
+  }
+
+  .stat {
+    padding: 0.3rem 0.6rem;
+  }
+
+  .stat strong {
+    font-size: 1.125rem;
+  }
+}
