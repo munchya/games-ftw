@@ -198,9 +198,18 @@ p {
   pointer-events: none;
 }
 
+.best {
+  margin-top: auto;
+  text-align: center;
+}
+
+.new-best {
+  color: #ffc83d;
+  font-weight: 700;
+}
+
 .bottom {
   grid-template-columns: 1.4fr 1fr 1fr;
-  margin-top: auto;
 }
 
 .context {

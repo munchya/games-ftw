@@ -5,11 +5,17 @@ import { WAVES } from '../data/waves';
 import type { Game, Tower } from '../sim/game';
 import type { TowerKind, TowerLevel } from '../sim/types';
 import type { Selection } from '../view/world';
+import { type Best, loadBest, saveBest } from './best';
 import type { Loop } from './loop';
 import type { Sound } from './sound';
 import { waveStatus } from './status';
 
 const CONFIRM_MS = 3000;
+const storage = () => window.localStorage;
+
+function bestText(best: Best | null): string {
+  return best ? `Best: ${best.cleared} of ${WAVES.length} waves, ${best.lives} cake left` : 'Best: none yet';
+}
 
 type Child = Node | string;
 
@@ -61,6 +67,7 @@ export class Panel {
   private readonly context = el('section', 'context');
   private readonly pausedNote: HTMLElement;
   private readonly ending = el('div', 'ending');
+  private readonly best = el('p', 'hint best', bestText(loadBest(storage)));
 
   /** What the context section shows; it is rebuilt only when this changes. */
   private contextKey = '';
@@ -102,6 +109,7 @@ export class Panel {
       this.start,
       el('div', 'row', this.pause, this.speed),
       this.context,
+      this.best,
       el('div', 'row bottom', button('quiet', () => this.actions.resetCamera(), 'Reset camera'), this.mute, this.restart),
     );
     root.after(side);
@@ -243,11 +251,14 @@ export class Panel {
     this.ending.hidden = !game.over;
     if (!game.over) return;
     const { title } = waveStatus(game);
+    const isBest = saveBest(storage, { cleared: game.cleared, lives: game.lives });
+    if (isBest) setText(this.best, bestText({ cleared: game.cleared, lives: game.lives }));
     this.ending.replaceChildren(
       el(
         'div',
         'ending-card',
         el('h1', '', title),
+        ...(isBest ? [el('p', 'new-best', 'New best!')] : []),
         el('p', '', `Waves cleared: ${game.cleared} of ${WAVES.length}`),
         el('p', '', `Cake left: ${game.lives} of ${RULES.startLives}`),
         button('primary', () => this.actions.restart(), 'Play again'),
