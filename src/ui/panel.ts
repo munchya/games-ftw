@@ -6,6 +6,7 @@ import type { Game, Tower } from '../sim/game';
 import type { TowerKind, TowerLevel } from '../sim/types';
 import type { Selection } from '../view/world';
 import type { Loop } from './loop';
+import type { Sound } from './sound';
 import { waveStatus } from './status';
 
 const CONFIRM_MS = 3000;
@@ -55,6 +56,7 @@ export class Panel {
   private readonly start: HTMLButtonElement;
   private readonly pause: HTMLButtonElement;
   private readonly speed: HTMLButtonElement;
+  private readonly mute: HTMLButtonElement;
   private readonly restart: HTMLButtonElement;
   private readonly context = el('section', 'context');
   private readonly pausedNote: HTMLElement;
@@ -70,12 +72,16 @@ export class Panel {
     private readonly game: () => Game,
     private readonly loop: Loop,
     private readonly sel: Selection,
+    private readonly sound: Sound,
     private readonly actions: { restart(): void; resetCamera(): void },
   ) {
     this.start = button('primary', () => this.game().startWave());
     this.pause = button('', () => this.togglePause());
     this.speed = button('', () => {
       this.loop.speed = this.loop.speed === 1 ? 2 : 1;
+    });
+    this.mute = button('quiet', () => {
+      this.sound.muted = !this.sound.muted;
     });
     this.restart = button('quiet', () => this.askRestart());
 
@@ -96,7 +102,7 @@ export class Panel {
       this.start,
       el('div', 'row', this.pause, this.speed),
       this.context,
-      el('div', 'row bottom', button('quiet', () => this.actions.resetCamera(), 'Reset camera'), this.restart),
+      el('div', 'row bottom', button('quiet', () => this.actions.resetCamera(), 'Reset camera'), this.mute, this.restart),
     );
     root.after(side);
 
@@ -132,6 +138,7 @@ export class Panel {
     this.pause.disabled = game.over;
     setText(this.pause, this.loop.paused ? 'Resume' : 'Pause');
     setText(this.speed, this.loop.speed === 1 ? 'Speed 1x' : 'Speed 2x');
+    setText(this.mute, this.sound.muted ? 'Unmute' : 'Mute');
     setText(this.restart, performance.now() < this.confirmUntil ? 'Sure? Click again' : 'Restart');
     this.pausedNote.hidden = !this.loop.paused || game.over;
 

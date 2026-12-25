@@ -3,6 +3,8 @@ import { isBuildable } from './sim/path';
 import type { Point } from './sim/types';
 import { Loop } from './ui/loop';
 import { Panel } from './ui/panel';
+import { Sound } from './ui/sound';
+import { Effects } from './view/effects';
 import { isClick, tileAt } from './view/picking';
 import { createKitchen, type Kitchen } from './view/scene';
 import { type Selection, World } from './view/world';
@@ -13,6 +15,11 @@ const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 function start(kitchen: Kitchen): void {
   let game = new Game();
   const world = new World(kitchen.scene);
+  const effects = new Effects(kitchen.scene, kitchen.camera, {
+    calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  });
+  const sound = new Sound();
+  const flash = document.querySelector<HTMLElement>('#flash')!;
   const sel: Selection = { tile: null, preview: null };
   let time = 0;
   const loop = new Loop(() => {
@@ -20,14 +27,17 @@ function start(kitchen: Kitchen): void {
     time += STEP;
   });
 
-  const panel = new Panel(stage, () => game, loop, sel, {
+  const panel = new Panel(stage, () => game, loop, sel, sound, {
     restart() {
       game = new Game();
       loop.paused = false;
+      effects.clear();
       panel.select(null);
     },
     resetCamera: kitchen.resetCamera,
   });
+
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => sound.unlock());
 
   let down: Point | null = null;
   canvas.addEventListener('pointerdown', event => {
@@ -53,9 +63,18 @@ function start(kitchen: Kitchen): void {
     if (document.hidden && !game.over) loop.paused = true;
   });
 
+  let last = performance.now();
   const frame = (now: number) => {
+    const elapsed = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
     loop.frame(now);
-    game.drainEvents();
+    const events = game.drainEvents();
+    effects.add(events);
+    effects.update(loop.paused ? 0 : elapsed * loop.speed);
+    sound.play(events);
+    if (events.some(e => e.type === 'leaked')) {
+      flash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
+    }
     world.sync(game, sel, time);
     kitchen.setLives(game.lives);
     panel.update();
@@ -64,7 +83,7 @@ function start(kitchen: Kitchen): void {
   };
   requestAnimationFrame(frame);
 
-  if (import.meta.env.DEV) Object.assign(window, { kitchenDebug: { get game() { return game; }, loop, kitchen, sel } });
+  if (import.meta.env.DEV) Object.assign(window, { kitchenDebug: { get game() { return game; }, loop, kitchen, sel, sound, effects } });
 }
 
 function open(): Kitchen | null {
