@@ -1,0 +1,36 @@
+import { PerspectiveCamera, Vector3 } from 'three';
+import { expect, test } from 'vitest';
+import { isClick, tileAt } from '../src/view/picking';
+
+function camera(x: number, y: number, z: number, aspect = 1.6): PerspectiveCamera {
+  const cam = new PerspectiveCamera(45, aspect, 0.1, 200);
+  cam.position.set(x, y, z);
+  cam.lookAt(9.5, 0, 5.5);
+  cam.updateMatrixWorld();
+  return cam;
+}
+
+const views: [string, PerspectiveCamera][] = [
+  ['front', camera(9.5, 16, 20)],
+  ['rotated', camera(-8, 12, -4)],
+  ['close and narrow', camera(12, 9, 14, 0.7)],
+];
+
+test.each(views)('tileAt finds the tile under the pointer: %s', (_name, cam) => {
+  for (const tile of [{ x: 0, y: 0 }, { x: 10, y: 6 }, { x: 19, y: 11 }]) {
+    const ndc = new Vector3(tile.x + 0.3, 0, tile.y - 0.3).project(cam);
+    expect(tileAt(ndc.x, ndc.y, cam)).toEqual(tile);
+  }
+});
+
+test('tileAt misses the sky and anything off the grid', () => {
+  const cam = camera(9.5, 3, 25);
+  expect(tileAt(0, 0.99, cam)).toBeNull();
+  const off = new Vector3(-3, 0, 0).project(cam);
+  expect(tileAt(off.x, off.y, cam)).toBeNull();
+});
+
+test('a small wobble is a click, a drag is not', () => {
+  expect(isClick({ x: 10, y: 10 }, { x: 13, y: 10 })).toBe(true);
+  expect(isClick({ x: 10, y: 10 }, { x: 16, y: 10 })).toBe(false);
+});
