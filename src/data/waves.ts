@@ -1,3 +1,4 @@
+import { RULES } from './rules';
 import type { EnemyKind, SpawnGroup } from '../sim/types';
 
 const INTERVAL: Record<EnemyKind, number> = {
@@ -38,5 +39,5 @@ export const WAVES: SpawnGroup[][] = [
 
 /** Enemy health multiplier for a wave, counted from 1. */
 export function hpScale(waveNumber: number): number {
-  return 1.13 ** (waveNumber - 1);
+  return RULES.hpGrowth ** (waveNumber - 1);
 }

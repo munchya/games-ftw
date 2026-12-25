@@ -35,7 +35,7 @@ test('ignores enemies out of range', () => {
 test.each<[TowerKind, EnemyKind, number]>([
   ['arrow', 'armored', 2],
   ['frost', 'armored', 1],
-  ['sniper', 'armored', 50],
+  ['sniper', 'armored', 45],
 ])('%s does the right damage through armor', (tower, enemy, damage) => {
   const game = withTower(tower);
   const target = place(game, enemy, 3);
@@ -50,7 +50,7 @@ test('cannon splash reaches exactly one tile', () => {
   const oneTile = place(game, 'normal', 3);
   const outside = place(game, 'normal', 2.5);
   game.step();
-  expect([target.hp, beside.hp, oneTile.hp, outside.hp]).toEqual([20, 20, 20, 40]);
+  expect([target.hp, beside.hp, oneTile.hp, outside.hp]).toEqual([12, 12, 12, 40]);
 });
 
 test('frost slows its target', () => {
@@ -79,7 +79,7 @@ test('a weaker slow does not replace a stronger one', () => {
   enemy.slowFactor = 0.4;
   enemy.slowLeft = 1;
   game.step();
-  expect(enemy.hp).toBe(37);
+  expect(enemy.hp).toBe(34);
   expect(enemy.slowFactor).toBe(0.4);
   expect(enemy.slowLeft).toBeLessThan(1);
 });

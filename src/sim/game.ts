@@ -1,11 +1,10 @@
 import { ENEMIES } from '../data/enemies';
+import { RULES } from '../data/rules';
 import { TOWERS } from '../data/towers';
 import { hpScale, WAVES } from '../data/waves';
 import { isBuildable, PATH_LENGTH, positionAt } from './path';
 import type { EnemyKind, Point, TowerKind, TowerLevel } from './types';
 
-export const START_GOLD = 150;
-export const START_LIVES = 20;
 const REFUND_PERCENT = 70;
 /** Seconds of game time per step. */
 export const STEP = 1 / 60;
@@ -54,8 +53,8 @@ export type GameEvent =
 
 /** The rules of the game. Knows nothing about drawing, input or real time. */
 export class Game {
-  gold = START_GOLD;
-  lives = START_LIVES;
+  gold = RULES.startGold;
+  lives = RULES.startLives;
   readonly towers: Tower[] = [];
   readonly enemies: Enemy[] = [];
   phase: Phase = 'ready';
