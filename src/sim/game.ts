@@ -27,6 +27,8 @@ export interface Tower {
   spent: number;
   /** Seconds until it can fire again. */
   cooldown: number;
+  /** Where it last fired. */
+  aim: Point | null;
 }
 
 export interface Enemy {
@@ -144,6 +146,7 @@ export class Game {
       if (!target) continue;
       tower.cooldown = stats.cooldown;
       const at = positionAt(target.distance);
+      tower.aim = at;
       this.events.push({ type: 'shot', kind: tower.kind, from: { x: tower.x, y: tower.y }, to: at });
       const { splash } = stats;
       const struck = splash
@@ -206,7 +209,7 @@ export class Game {
     const { cost } = TOWERS[kind][0];
     if (this.over || this.gold < cost || !isBuildable(x, y) || this.towerAt(x, y)) return null;
     this.gold -= cost;
-    const tower: Tower = { id: this.nextId++, kind, x, y, level: 0, spent: cost, cooldown: 0 };
+    const tower: Tower = { id: this.nextId++, kind, x, y, level: 0, spent: cost, cooldown: 0, aim: null };
     this.towers.push(tower);
     return tower;
   }

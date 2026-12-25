@@ -1,0 +1,215 @@
+import * as THREE from 'three';
+import { TOWERS } from '../data/towers';
+import type { Enemy, Game, Tower } from '../sim/game';
+import { isBuildable, PATH_LENGTH, positionAt } from '../sim/path';
+import type { EnemyKind, Point, TowerKind } from '../sim/types';
+import { BAR_HEIGHT, enemyModel, icyMaterial, material, towerModel } from './models';
+
+export interface Selection {
+  tile: Point | null;
+  /** Tower kind being considered for the selected tile. */
+  preview: TowerKind | null;
+}
+
+const RECOIL_SECONDS = 0.16;
+/** Limb swings per tile walked, small bugs scurry. */
+const STRIDE: Record<EnemyKind, number> = { normal: 16, fast: 18, armored: 13, swarm: 0, boss: 7 };
+
+interface TowerView {
+  model: THREE.Group;
+  head: THREE.Object3D;
+  kind: TowerKind;
+  level: number;
+}
+
+interface EnemyView {
+  model: THREE.Group;
+  parts: THREE.Mesh[];
+  bar: HealthBar;
+}
+
+class HealthBar {
+  private static readonly back = new THREE.SpriteMaterial({ color: 0x1a1020, depthTest: false });
+  private static readonly fills = [0xff4d4d, 0xffc23d, 0x6fe06a].map(
+    color => new THREE.SpriteMaterial({ color, depthTest: false }),
+  );
+  readonly group = new THREE.Group();
+  private readonly fill = new THREE.Sprite(HealthBar.fills[2]);
+
+  constructor(private readonly width: number) {
+    const back = new THREE.Sprite(HealthBar.back);
+    back.scale.set(width + 0.06, 0.15, 1);
+    back.renderOrder = 10;
+    this.fill.renderOrder = 11;
+    this.group.add(back, this.fill);
+  }
+
+  set(ratio: number): void {
+    this.group.visible = ratio < 1;
+    const shown = Math.max(0.02, ratio);
+    this.fill.scale.set(this.width * shown, 0.09, 1);
+    // Keeps the left end in place while the bar shortens.
+    this.fill.center.set(0.5 / shown, 0.5);
+    this.fill.material = HealthBar.fills[ratio > 0.6 ? 2 : ratio > 0.3 ? 1 : 0];
+  }
+}
+
+/** Keeps the 3D models in step with the game. */
+export class World {
+  private readonly root = new THREE.Group();
+  private readonly towers = new Map<number, TowerView>();
+  private readonly enemies = new Map<number, EnemyView>();
+  private readonly marker = marker();
+  private readonly range = rangeRing();
+  private game: Game | null = null;
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.root, this.marker, this.range);
+  }
+
+  /** `timeSeconds` is game time, so that everything stands still while paused. */
+  sync(game: Game, sel: Selection, timeSeconds: number): void {
+    if (game !== this.game) this.clear();
+    this.game = game;
+    this.syncTowers(game);
+    this.syncEnemies(game, timeSeconds);
+    this.syncSelection(game, sel);
+  }
+
+  private clear(): void {
+    this.root.clear();
+    this.towers.clear();
+    this.enemies.clear();
+  }
+
+  private syncTowers(game: Game): void {
+    const alive = new Set(game.towers.map(t => t.id));
+    for (const [id, view] of this.towers) {
+      if (alive.has(id)) continue;
+      this.root.remove(view.model);
+      this.towers.delete(id);
+    }
+    for (const tower of game.towers) this.poseTower(this.towerView(tower), tower);
+  }
+
+  private towerView(tower: Tower): TowerView {
+    const old = this.towers.get(tower.id);
+    if (old && old.level === tower.level) return old;
+    const model = towerModel(tower.kind, tower.level);
+    const view = { model, head: model.getObjectByName('head')!, kind: tower.kind, level: tower.level };
+    if (old) {
+      view.head.rotation.y = old.head.rotation.y;
+      this.root.remove(old.model);
+    }
+    this.root.add(model);
+    this.towers.set(tower.id, view);
+    return view;
+  }
+
+  private poseTower(view: TowerView, tower: Tower): void {
+    view.model.position.set(tower.x, 0, tower.y);
+    if (tower.aim) view.head.rotation.y = Math.atan2(tower.aim.x - tower.x, tower.aim.y - tower.y);
+    const sinceShot = TOWERS[tower.kind][tower.level].cooldown - tower.cooldown;
+    const kick = tower.aim ? Math.max(0, 1 - sinceShot / RECOIL_SECONDS) : 0;
+    view.head.scale.set(1 + kick * 0.12, 1 + kick * 0.12, 1 - kick * 0.22);
+  }
+
+  private syncEnemies(game: Game, time: number): void {
+    const alive = new Set(game.enemies.map(e => e.id));
+    for (const [id, view] of this.enemies) {
+      if (alive.has(id)) continue;
+      this.root.remove(view.model, view.bar.group);
+      this.enemies.delete(id);
+    }
+    for (const enemy of game.enemies) this.poseEnemy(this.enemyView(enemy), enemy, time);
+  }
+
+  private enemyView(enemy: Enemy): EnemyView {
+    const old = this.enemies.get(enemy.id);
+    if (old) return old;
+    const model = enemyModel(enemy.kind);
+    const view = {
+      model,
+      parts: model.children as THREE.Mesh[],
+      bar: new HealthBar(enemy.kind === 'boss' ? 1.6 : enemy.kind === 'swarm' ? 0.45 : 0.75),
+    };
+    this.root.add(model, view.bar.group);
+    this.enemies.set(enemy.id, view);
+    return view;
+  }
+
+  private poseEnemy({ model, parts, bar }: EnemyView, enemy: Enemy, time: number): void {
+    const at = positionAt(enemy.distance);
+    const behind = positionAt(enemy.distance - 0.2);
+    const ahead = positionAt(Math.min(PATH_LENGTH, enemy.distance + 0.2));
+    model.position.set(at.x, 0.05, at.y);
+    model.rotation.y = Math.atan2(ahead.x - behind.x, ahead.y - behind.y);
+
+    const [, limbsA, limbsB] = parts;
+    if (enemy.kind === 'swarm') {
+      const flap = Math.sin(time * 55 + enemy.id) * 0.7;
+      limbsA.rotation.z = -flap;
+      limbsB.rotation.z = flap;
+      model.position.y = 0.05 + Math.sin(time * 5 + enemy.id * 1.7) * 0.1;
+    } else {
+      const phase = enemy.distance * STRIDE[enemy.kind] + enemy.id;
+      const swing = Math.sin(phase);
+      if (enemy.kind === 'boss') {
+        limbsA.position.z = swing * 0.16;
+        limbsB.position.z = -swing * 0.16;
+      } else {
+        limbsA.rotation.y = swing * 0.22;
+        limbsB.rotation.y = -swing * 0.22;
+      }
+      model.position.y = 0.05 + Math.abs(Math.cos(phase)) * 0.03;
+    }
+
+    const wanted = enemy.slowFactor < 1 ? icyMaterial : material;
+    if (parts[0].material !== wanted) for (const p of parts) p.material = wanted;
+    bar.set(enemy.hp / enemy.maxHp);
+    bar.group.position.set(at.x, BAR_HEIGHT[enemy.kind], at.y);
+  }
+
+  private syncSelection(game: Game, { tile, preview }: Selection): void {
+    this.marker.visible = tile !== null;
+    this.range.visible = false;
+    if (!tile) return;
+    this.marker.position.set(tile.x, 0.03, tile.y);
+    const tower = game.towerAt(tile.x, tile.y);
+    const stats = tower
+      ? TOWERS[tower.kind][tower.level]
+      : preview && isBuildable(tile.x, tile.y)
+        ? TOWERS[preview][0]
+        : null;
+    if (!stats) return;
+    this.range.visible = true;
+    this.range.position.set(tile.x, 0.07, tile.y);
+    this.range.scale.setScalar(stats.range);
+  }
+}
+
+function flat(geometry: THREE.BufferGeometry, color: number, opacity: number): THREE.Mesh {
+  geometry.rotateX(-Math.PI / 2);
+  return new THREE.Mesh(
+    geometry,
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
+  );
+}
+
+function marker(): THREE.Object3D {
+  const group = new THREE.Group();
+  group.add(flat(new THREE.PlaneGeometry(0.96, 0.96), 0xfff0c2, 0.25));
+  const frame = flat(new THREE.RingGeometry(0.6, 0.68, 4, 1, Math.PI / 4), 0xfff0c2, 0.95);
+  frame.position.y = 0.01;
+  group.add(frame);
+  group.visible = false;
+  return group;
+}
+
+/** Radius 1; scaled to the range. */
+function rangeRing(): THREE.Object3D {
+  const group = new THREE.Group();
+  group.add(flat(new THREE.CircleGeometry(1, 64), 0x9fe3ff, 0.12), flat(new THREE.RingGeometry(0.975, 1, 96), 0xcdf2ff, 0.9));
+  group.visible = false;
+  return group;
+}
