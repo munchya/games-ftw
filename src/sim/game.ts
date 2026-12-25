@@ -1,10 +1,16 @@
+import { ENEMIES } from '../data/enemies';
 import { TOWERS } from '../data/towers';
-import { isBuildable } from './path';
-import type { TowerKind } from './types';
+import { hpScale, WAVES } from '../data/waves';
+import { isBuildable, PATH_LENGTH } from './path';
+import type { EnemyKind, Point, TowerKind } from './types';
 
 export const START_GOLD = 150;
 export const START_LIVES = 20;
 const REFUND_PERCENT = 70;
+/** Seconds of game time per step. */
+export const STEP = 1 / 60;
+const COUNTDOWN = 15;
+const EARLY_GOLD_PER_SECOND = 2;
 
 export interface Tower {
   id: number;
@@ -18,16 +24,135 @@ export interface Tower {
   cooldown: number;
 }
 
+export interface Enemy {
+  id: number;
+  kind: EnemyKind;
+  hp: number;
+  maxHp: number;
+  /** Tiles walked along the path. */
+  distance: number;
+  /** Speed multiplier; 1 when not slowed. */
+  slowFactor: number;
+  slowLeft: number;
+}
+
+export type Phase = 'ready' | 'countdown' | 'wave' | 'won' | 'lost';
+
+export type GameEvent =
+  | { type: 'shot'; kind: TowerKind; from: Point; to: Point }
+  /** `amount` is damage for a hit and gold for a kill. */
+  | { type: 'hit' | 'killed'; at: Point; enemy: EnemyKind; amount: number }
+  | { type: 'leaked'; cost: number }
+  | { type: 'waveStarted' | 'waveCleared'; wave: number }
+  | { type: 'won' | 'lost' };
+
+/** The rules of the game. Knows nothing about drawing, input or real time. */
 export class Game {
   gold = START_GOLD;
   lives = START_LIVES;
   readonly towers: Tower[] = [];
+  readonly enemies: Enemy[] = [];
+  phase: Phase = 'ready';
+  /** Last started wave; 0 before the first. */
+  wave = 0;
+  cleared = 0;
+  /** Seconds until the next wave starts by itself. */
+  countdown = 0;
   private nextId = 1;
+  private pending: { kind: EnemyKind; at: number }[] = [];
+  private waveTime = 0;
+  private events: GameEvent[] = [];
+
+  get over(): boolean {
+    return this.phase === 'won' || this.phase === 'lost';
+  }
+
+  /** Gold for starting the next wave right now. */
+  earlyBonus(): number {
+    return this.phase === 'countdown' ? EARLY_GOLD_PER_SECOND * Math.floor(this.countdown) : 0;
+  }
+
+  startWave(): boolean {
+    if (this.phase !== 'ready' && this.phase !== 'countdown') return false;
+    this.gold += this.earlyBonus();
+    this.wave++;
+    this.waveTime = 0;
+    this.countdown = 0;
+    this.phase = 'wave';
+    this.pending = WAVES[this.wave - 1]
+      .flatMap(g => Array.from({ length: g.count }, (_, i) => ({ kind: g.kind, at: g.delay + i * g.interval })))
+      .sort((a, b) => a.at - b.at);
+    this.events.push({ type: 'waveStarted', wave: this.wave });
+    return true;
+  }
+
+  /** Advances the game by STEP seconds. */
+  step(): void {
+    if (this.phase === 'countdown') {
+      this.countdown = Math.max(0, this.countdown - STEP);
+      if (this.countdown === 0) this.startWave();
+    }
+    if (this.phase !== 'wave') return;
+    this.spawnDue();
+    this.moveEnemies();
+    if (this.lives === 0) this.finish('lost');
+    else if (this.pending.length === 0 && this.enemies.length === 0) this.clearWave();
+  }
+
+  /** Returns what happened since the last call. */
+  drainEvents(): GameEvent[] {
+    const events = this.events;
+    this.events = [];
+    return events;
+  }
+
+  private spawnDue(): void {
+    while (this.pending.length > 0 && this.pending[0].at <= this.waveTime) {
+      const { kind } = this.pending.shift()!;
+      const hp = ENEMIES[kind].hp * hpScale(this.wave);
+      this.enemies.push({ id: this.nextId++, kind, hp, maxHp: hp, distance: 0, slowFactor: 1, slowLeft: 0 });
+    }
+    this.waveTime += STEP;
+  }
+
+  private moveEnemies(): void {
+    for (const enemy of [...this.enemies]) {
+      enemy.distance += ENEMIES[enemy.kind].speed * enemy.slowFactor * STEP;
+      enemy.slowLeft = Math.max(0, enemy.slowLeft - STEP);
+      if (enemy.slowLeft === 0) enemy.slowFactor = 1;
+      if (enemy.distance >= PATH_LENGTH) {
+        const cost = ENEMIES[enemy.kind].leak;
+        this.lives = Math.max(0, this.lives - cost);
+        this.removeEnemy(enemy);
+        this.events.push({ type: 'leaked', cost });
+      }
+    }
+  }
+
+  private removeEnemy(enemy: Enemy): void {
+    this.enemies.splice(this.enemies.indexOf(enemy), 1);
+  }
+
+  private clearWave(): void {
+    this.cleared = this.wave;
+    this.events.push({ type: 'waveCleared', wave: this.wave });
+    if (this.wave === WAVES.length) {
+      this.finish('won');
+    } else {
+      this.phase = 'countdown';
+      this.countdown = COUNTDOWN;
+    }
+  }
+
+  private finish(outcome: 'won' | 'lost'): void {
+    this.phase = outcome;
+    this.events.push({ type: outcome });
+  }
 
   /** Returns null, changing nothing, when the tile or the price rules it out. */
   build(kind: TowerKind, x: number, y: number): Tower | null {
     const { cost } = TOWERS[kind][0];
-    if (this.gold < cost || !isBuildable(x, y) || this.towerAt(x, y)) return null;
+    if (this.over || this.gold < cost || !isBuildable(x, y) || this.towerAt(x, y)) return null;
     this.gold -= cost;
     const tower: Tower = { id: this.nextId++, kind, x, y, level: 0, spent: cost, cooldown: 0 };
     this.towers.push(tower);
@@ -48,7 +173,7 @@ export class Game {
   upgrade(id: number): boolean {
     const tower = this.tower(id);
     const cost = this.upgradeCost(id);
-    if (!tower || cost === null || this.gold < cost) return false;
+    if (this.over || !tower || cost === null || this.gold < cost) return false;
     this.gold -= cost;
     tower.spent += cost;
     tower.level = (tower.level + 1) as 1 | 2;
@@ -61,7 +186,7 @@ export class Game {
 
   sell(id: number): boolean {
     const index = this.towers.findIndex(t => t.id === id);
-    if (index < 0) return false;
+    if (this.over || index < 0) return false;
     this.gold += this.sellValue(id);
     this.towers.splice(index, 1);
     return true;
