@@ -277,7 +277,7 @@ class World { constructor(scene: THREE.Scene);
 
 **Files:** Create `src/ui/panel.ts`; modify `src/main.ts`, `src/style.css`, `index.html`.
 
-**Interfaces, produces:** `class Panel { constructor(root: HTMLElement, game: Game, loop: Loop, sel: Selection, onRestart: () => void); update(): void }`
+**Interfaces, produces:** `class Panel { constructor(root: HTMLElement, game: Game, loop: Loop, sel: Selection, actions: { restart(): void; resetCamera(): void }); update(): void }`
 
 - [ ] **Step 1: Implement** the panel, using real `<button>` elements:
   - Always shown: gold as `Crumbs`, lives as `Cake`, wave `n / 20`, Pause, 1x/2x, Reset camera, Restart, and Start wave with the early bonus (`Start wave (+30)`).
