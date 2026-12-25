@@ -1,8 +1,8 @@
 import { ENEMIES } from '../data/enemies';
 import { TOWERS } from '../data/towers';
 import { hpScale, WAVES } from '../data/waves';
-import { isBuildable, PATH_LENGTH } from './path';
-import type { EnemyKind, Point, TowerKind } from './types';
+import { isBuildable, PATH_LENGTH, positionAt } from './path';
+import type { EnemyKind, Point, TowerKind, TowerLevel } from './types';
 
 export const START_GOLD = 150;
 export const START_LIVES = 20;
@@ -11,6 +11,12 @@ const REFUND_PERCENT = 70;
 export const STEP = 1 / 60;
 const COUNTDOWN = 15;
 const EARLY_GOLD_PER_SECOND = 2;
+/** Absorbs floating point drift in range and timing checks. */
+const EPSILON = 1e-9;
+
+function within(a: Point, b: Point, radius: number): boolean {
+  return Math.hypot(a.x - b.x, a.y - b.y) <= radius + EPSILON;
+}
 
 export interface Tower {
   id: number;
@@ -95,6 +101,7 @@ export class Game {
     if (this.phase !== 'wave') return;
     this.spawnDue();
     this.moveEnemies();
+    if (this.lives > 0) this.fireTowers();
     if (this.lives === 0) this.finish('lost');
     else if (this.pending.length === 0 && this.enemies.length === 0) this.clearWave();
   }
@@ -126,6 +133,52 @@ export class Game {
         this.removeEnemy(enemy);
         this.events.push({ type: 'leaked', cost });
       }
+    }
+  }
+
+  private fireTowers(): void {
+    for (const tower of this.towers) {
+      tower.cooldown = Math.max(0, tower.cooldown - STEP);
+      if (tower.cooldown > EPSILON) continue;
+      const stats = TOWERS[tower.kind][tower.level];
+      const target = this.findTarget(tower, stats.range);
+      if (!target) continue;
+      tower.cooldown = stats.cooldown;
+      const at = positionAt(target.distance);
+      this.events.push({ type: 'shot', kind: tower.kind, from: { x: tower.x, y: tower.y }, to: at });
+      const { splash } = stats;
+      const struck = splash
+        ? this.enemies.filter(e => within(positionAt(e.distance), at, splash))
+        : [target];
+      for (const enemy of struck) this.strike(enemy, stats);
+    }
+  }
+
+  /** The enemy furthest along the path within range; the oldest wins a tie. */
+  private findTarget(tower: Tower, range: number): Enemy | null {
+    let best: Enemy | null = null;
+    for (const enemy of this.enemies) {
+      if (!within(tower, positionAt(enemy.distance), range)) continue;
+      if (!best || enemy.distance > best.distance || (enemy.distance === best.distance && enemy.id < best.id)) {
+        best = enemy;
+      }
+    }
+    return best;
+  }
+
+  private strike(enemy: Enemy, stats: TowerLevel): void {
+    const { armor, bounty } = ENEMIES[enemy.kind];
+    const damage = stats.ignoresArmor ? stats.damage : Math.max(1, stats.damage - armor);
+    const at = positionAt(enemy.distance);
+    enemy.hp -= damage;
+    this.events.push({ type: 'hit', at, enemy: enemy.kind, amount: damage });
+    if (enemy.hp <= 0) {
+      this.gold += bounty;
+      this.removeEnemy(enemy);
+      this.events.push({ type: 'killed', at, enemy: enemy.kind, amount: bounty });
+    } else if (stats.slow && stats.slow.factor <= enemy.slowFactor) {
+      enemy.slowFactor = stats.slow.factor;
+      enemy.slowLeft = stats.slow.duration;
     }
   }
 
