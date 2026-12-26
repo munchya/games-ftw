@@ -7,10 +7,10 @@ import { colorFor } from '../sim/slope';
 import { distance, type Terrain } from '../sim/terrain';
 import { FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } from './world';
 
-const SNOW = new THREE.Color(0xf7faff);
-const SHADE = new THREE.Color(0xdfe9f3);
+const SNOW = new THREE.Color(0xfbfdff);
+const SHADE = new THREE.Color(0xdce8f8);
 const ROCK = new THREE.Color(0x8c8b95);
-const WOODS = new THREE.Color(0xdde7e4);
+const WOODS = new THREE.Color(0xd3e2e2);
 const between = (v: number, from: number, to: number): number => Math.min(1, Math.max(0, (v - from) / (to - from)));
 
 /** Soft random patches, 0 to 1. */

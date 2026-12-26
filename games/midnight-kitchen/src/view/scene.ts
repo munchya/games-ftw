@@ -91,25 +91,32 @@ function syrup(): THREE.Group {
   return group;
 }
 
-/** Bites per row of the slice, from the point to the crust. */
-export const BITE_ROWS = [1, 2, 4, 5, 8];
+/** Bites per row of the slice, from the point to the crust: one for every life. */
+export const BITE_ROWS = [2, 3, 4, 5, 6];
 /** One bite for every life. */
 export const BITES = BITE_ROWS.reduce((sum, count) => sum + count, 0);
+
+/** The slice is a wedge: this long from point to crust, and this wide at the crust. */
+const LENGTH = 2.25;
+const CRUST = 0.85;
+/** Where the point of the slice sits, in the slice's own coordinates. */
+const APEX = -1.25;
 
 interface CakeLayer {
   color: number;
   /** Bottom of the layer, in the slice's own coordinates. */
   y: number;
-  height: number;
+  /** How thick the layer is. */
+  depth: number;
   /** How much wider than the sponge the layer is. */
   overhang: number;
 }
 
 const CAKE_LAYERS: CakeLayer[] = [
-  { color: 0x6b3520, y: 0.02, height: 0.4, overhang: 1 },
-  { color: 0xfff1dc, y: 0.4, height: 0.16, overhang: 1.02 },
-  { color: 0x6b3520, y: 0.54, height: 0.4, overhang: 1 },
-  { color: 0xff8fb8, y: 0.92, height: 0.19, overhang: 1.05 },
+  { color: 0x6b3520, y: 0.03, depth: 0.36, overhang: 1 },
+  { color: 0xfff1dc, y: 0.42, depth: 0.1, overhang: 1.02 },
+  { color: 0x6b3520, y: 0.55, depth: 0.36, overhang: 1 },
+  { color: 0xff8fb8, y: 0.94, depth: 0.16, overhang: 1.05 },
 ];
 
 /** A cherry sitting on top of one bite. */
@@ -120,6 +127,18 @@ function cherry(): THREE.Group {
   stem.rotation.z = -0.3;
   group.add(stem);
   return group;
+}
+
+/** Point `across` of the way from the slice's middle line, `u` along it. */
+function corner(u: number, across: number): THREE.Vector2 {
+  return new THREE.Vector2(u, (across * CRUST * (u - APEX)) / LENGTH);
+}
+
+/** The same outline, grown or shrunk about its own middle. */
+function resize(points: THREE.Vector2[], scale: number): THREE.Vector2[] {
+  if (scale === 1) return points;
+  const middle = points.reduce((sum, p) => sum.add(p), new THREE.Vector2()).divideScalar(points.length);
+  return points.map(p => p.clone().sub(middle).multiplyScalar(scale).add(middle));
 }
 
 /** The slice cut into bites, listed in the order they get eaten. */
@@ -135,7 +154,6 @@ function cake(): { group: THREE.Group; bites: THREE.Group[] } {
   slice.position.y = 0.14;
   group.add(slice);
 
-  const block = new THREE.BoxGeometry(1, 1, 1);
   const tones = new Map<number, THREE.Material>();
   const tone = (color: number) => {
     let material = tones.get(color);
@@ -143,33 +161,38 @@ function cake(): { group: THREE.Group; bites: THREE.Group[] } {
     return material;
   };
 
-  // The slice is a wedge, built from rows of bites that get narrower toward the point.
-  const APEX = -1.25;
-  const LENGTH = 2.25;
-  const BAND = LENGTH / BITE_ROWS.length;
-  const HALF_WIDTH = 0.85;
-  const GAP = 0.006;
+  // Bites are fan-shaped wedges of the slice, in rows from the point to the
+  // crust, so an untouched cake is still one clean slice and a taken bite is a
+  // notch with the layers showing.
+  const band = LENGTH / BITE_ROWS.length;
   const bites: THREE.Group[] = [];
   for (const [row, count] of BITE_ROWS.entries()) {
-    const along = (row + 0.5) * BAND;
-    const width = (2 * HALF_WIDTH * along) / LENGTH;
-    const each = (width - GAP * (count - 1)) / count;
-    // The middle bite of a row goes last, so the cherry stays on until the end.
+    const near = APEX + row * band;
+    const far = near + band;
+    // The outside bites go before the middle ones, so a row looks nibbled into
+    // and the cherry stays on until the last bite.
     const order = [...Array(count).keys()].sort(
       (a, b) => Math.abs(b - (count - 1) / 2) - Math.abs(a - (count - 1) / 2),
     );
     for (const i of order) {
+      const left = -1 + (2 * i) / count;
+      const right = left + 2 / count;
+      const outline =
+        row === 0
+          ? [corner(APEX, 0), corner(far, left), corner(far, right)]
+          : [corner(near, left), corner(far, left), corner(far, right), corner(near, right)];
+      const middle = outline.reduce((sum, p) => sum.add(p), new THREE.Vector2()).divideScalar(outline.length);
+
       const bite = new THREE.Group();
-      const u = APEX + along;
-      const v = (i - (count - 1) / 2) * (each + GAP);
-      for (const { color, y, height, overhang } of CAKE_LAYERS) {
-        const piece = mesh(block, tone(color), u, y + height / 2, v);
-        // A block spans its whole row in depth and only its own slice across.
-        piece.scale.set((BAND - GAP) * overhang, height, each * overhang);
-        bite.add(piece);
+      for (const { color, y, depth, overhang } of CAKE_LAYERS) {
+        const geometry = new THREE.ExtrudeGeometry(new THREE.Shape(resize(outline, overhang)), {
+          depth, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2,
+        });
+        geometry.rotateX(-Math.PI / 2);
+        bite.add(mesh(geometry, tone(color), 0, y, 0));
       }
       if (row === BITE_ROWS.length - 1 && i === order[order.length - 1]) {
-        bite.add(cherry().translateX(u).translateZ(v));
+        bite.add(cherry().translateX(middle.x).translateZ(middle.y));
       }
       slice.add(bite);
       bites.push(bite);

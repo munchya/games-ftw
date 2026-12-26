@@ -4,7 +4,7 @@ import type { Point, Terrain } from '../sim/terrain';
 import { hitGround } from './picking';
 import { SCALE } from './world';
 
-const HOME_DISTANCE = 34;
+const HOME_DISTANCE = 42;
 const FIT_ASPECT = 1.6;
 
 export interface Stage {
@@ -33,7 +33,7 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
 
   const scene = new THREE.Scene();
   const middle = (terrain.size * SCALE) / 2;
-  const sun = new THREE.DirectionalLight(0xfff0d6, 2.5);
+  const sun = new THREE.DirectionalLight(0xfff3e0, 3.1);
   sun.position.set(middle - 45, 62, middle + 28);
   sun.target.position.set(middle, 14, middle);
   sun.castShadow = true;
@@ -41,7 +41,7 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.05;
   Object.assign(sun.shadow.camera, { left: -54, right: 54, top: 54, bottom: -54, near: 1, far: 170 });
-  scene.add(sun, sun.target, new THREE.HemisphereLight(0xe3f0ff, 0x9fb2d0, 1.35));
+  scene.add(sun, sun.target, new THREE.HemisphereLight(0xd6e8ff, 0x8fa9d6, 1.5));
 
   const camera = new THREE.PerspectiveCamera(38, FIT_ASPECT, 0.3, 400);
   const controls = new MapControls(camera, canvas);
@@ -76,7 +76,7 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
       controls.enableDamping = false;
       controls.update();
       controls.enableDamping = true;
-      const x = village.x + 650;
+      const x = village.x + 800;
       const z = village.z;
       controls.target.set(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE);
       const away = HOME_DISTANCE * Math.max(1, FIT_ASPECT / camera.aspect);

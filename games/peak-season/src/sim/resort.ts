@@ -75,6 +75,8 @@ export class Resort {
   private readonly complaints = new Map<string, { complaint: Complaint; weight: number }>();
   private nextId = 1;
   private arriving = 0;
+  /** Guests who have gone home. */
+  private left = 0;
   private liftsBuilt = 0;
   private slopesBuilt = 0;
 
@@ -221,7 +223,8 @@ export class Resort {
     guest.place = -1;
     guest.edge = null;
     const mood = Math.min(1, Math.max(0, guest.mood));
-    this.mood = this.mood === null ? mood : this.mood + (mood - this.mood) * 0.02;
+    this.mood = this.mood === null ? mood : this.mood + (mood - this.mood) * Math.max(0.02, 1 / (this.left + 1));
+    this.left++;
   }
 
   /** Picks the next lift or slope at the place the guest has reached. */

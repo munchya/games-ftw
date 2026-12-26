@@ -18,8 +18,8 @@
 - Ends join a lift or slope within 60 m. The village reaches 200 m, so the first lift is easy to connect.
 - Up to 600 skiers, each standing for 6 guests. Same seed, same game.
 - All numbers in `src/data`. No `three` or browser code in `src/sim` or `src/data`.
-- Money, seasons, saving and the other mountains are later stages. No menu card is added until the game goes online,
-  so this branch is not merged to `main` before that is decided.
+- Money, seasons, saving and the other mountains are later stages. The menu card says "Early version". Merging to
+  `main` puts the game online, so that waits for a yes.
 
 ## Review Focus
 
@@ -36,37 +36,37 @@
 `tools/fetch-terrain.mjs`, `src/data/mountains.ts`, `src/sim/terrain.ts`, `tests/terrain.test.ts`
 **Produces:** `new Terrain(heights: Float32Array, side: number, size: number)`; `.height(x, z)`, `.grade(x, z)`,
 `.inside(p)`; `decodeHeights(ArrayBuffer): Float32Array`; `Point { x; z }` in meters from the north-west corner.
-- [ ] Tests: exact at grid points, between them on the drawn triangles, clamped outside; Kopaonik spans 1000-2000 m
+- [x] Tests: exact at grid points, between them on the drawn triangles, clamped outside; Kopaonik spans 1000-2000 m
   and its village is gentler than 16%.
 
 ### Task 2: Lifts and slopes
 **Files:** `src/data/lifts.ts`, `src/data/slopes.ts`, `src/sim/lift.ts`, `src/sim/slope.ts`, tests
 **Produces:** `planLift(terrain, type, a, b): LiftPlan` (turns the ends so the lower is the bottom; `problem: string | null`),
 `cableTowers(...)`, `planSlope(terrain, points): SlopePlan` (`path`, `length`, `drop`, `steepest`, `color`, `problem`)
-- [ ] Tests: ends swap; too short, long, steep; cable clears the ground by 6 m; colors at each limit; uphill, single
+- [x] Tests: ends swap; too short, long, steep; cable clears the ground by 6 m; colors at each limit; uphill, single
   point, off map and too steep refused; repeated points ignored.
 
 ### Task 3: Network
 **Files:** `src/sim/network.ts`, `tests/network.test.ts`
 **Produces:** `buildNetwork(village, lifts, slopes): Network` with places (points merged within 60 m), edges (`ride`,
 `down`, `ski`), `usable(level): Set<edge>` and `wayHome(place, level)`; a list of plain-language problems per lift and slope.
-- [ ] Tests: lift and slope back make a loop; no way down is reported and unused; a slope ending on another continues
+- [x] Tests: lift and slope back make a loop; no way down is reported and unused; a slope ending on another continues
   down it; a black slope is not usable by beginners.
 
 ### Task 4: Guests
 **Files:** `src/data/guests.ts`, `src/sim/resort.ts`, `tests/resort.test.ts`
 **Produces:** `Resort(terrain, village, seed)`: `addLift`, `addSlope`, `remove(id)`, `step()`, `lifts`, `slopes`, `guests`,
 `rating`, `complaints`.
-- [ ] Tests: nobody comes without a loop; guests ride, ski and go home; queues never exceed lift capacity per hour;
+- [x] Tests: nobody comes without a loop; guests ride, ski and go home; queues never exceed lift capacity per hour;
   removal strands nobody; same seed repeats; variety and short queues raise the rating; never above 600.
 
 ### Task 5: Drawing the mountain
 **Files:** `index.html`, `src/style.css`, `src/view/{scene,mountain,lifts,slopes,skiers,village}.ts`
-- [ ] Terrain with rock, snow and forest; toy village; lifts with moving chairs; slopes that follow the ground; skiers.
-- [ ] Check in the browser: looks right from far and near, 50+ frames a second with 600 skiers.
+- [x] Terrain with rock, snow and forest; toy village; lifts with moving chairs; slopes that follow the ground; skiers.
+- [x] Check in the browser: looks right from far and near, 50+ frames a second with 600 skiers.
 
 ### Task 6: Tools and popups
 **Files:** `src/ui/{hud,tools,popup}.ts`, `src/main.ts`
-- [ ] Lift tool (two clicks), slope tool (clicks, colored preview, snapping, undo, finish), steepness view, popups with
+- [x] Lift tool (two clicks), slope tool (clicks, colored preview, snapping, undo, finish), steepness view, popups with
   live numbers and Remove, guest thoughts, a three-step starter guide, pause and speeds.
-- [ ] Check in the browser by building a resort with real clicks.
+- [x] Check in the browser by building a resort with real clicks.
