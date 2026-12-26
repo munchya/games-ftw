@@ -40,6 +40,8 @@ const plane = (): THREE.BufferGeometry =>
 /** Buses on the road, trains on their railway, and planes high above. */
 export class TravelView {
   readonly group = new THREE.Group();
+  /** How high planes fly. */
+  private readonly sky: number;
   private track: THREE.Group | null = null;
   private shown: PathPoint[] | null = null;
   private readonly coaches = Array.from({ length: COACHES }, (_, i) => new THREE.Mesh(coach(i === 0), toy));
@@ -52,6 +54,7 @@ export class TravelView {
     private readonly terrain: Terrain,
     private readonly resort: Resort,
   ) {
+    this.sky = Math.max(...terrain.heights) * SCALE + 9;
     this.group.add(...this.coaches, ...this.buses, this.plane);
   }
 
@@ -114,7 +117,7 @@ export class TravelView {
       mesh.visible = i < running;
       if (!mesh.visible) return;
       const climbing = i % 2 === 0;
-      const covered = (time * 70 + (i * length) / BUSES) % length;
+      const covered = (time * 52 + (i * length) / BUSES) % length;
       this.place(mesh, road, climbing ? length - covered : covered, climbing ? -1 : 1, 3.6, 1.5);
       mesh.scale.setScalar(big);
     });
@@ -124,9 +127,9 @@ export class TravelView {
     if (trains) {
       // Up to the station, a stop, and down again.
       const far = rail[rail.length - 1].at;
-      const travel = far / 95;
+      const travel = far / 72;
       const t = time % (travel * 2 + 16);
-      const front = t < travel ? far - t * 95 : t < travel + 8 ? 0 : t < travel * 2 + 8 ? (t - travel - 8) * 95 : far + 500;
+      const front = t < travel ? far - t * 72 : t < travel + 8 ? 0 : t < travel * 2 + 8 ? (t - travel - 8) * 72 : far + 500;
       this.coaches.forEach((mesh, i) => {
         const at = 14 + front + i * 23.5 * big;
         mesh.visible = at < far - 60;
@@ -137,10 +140,10 @@ export class TravelView {
 
     this.plane.visible = contracts.plane > 0;
     if (this.plane.visible) {
-      const f = (time % 48) / 14;
+      const f = (time % 60) / 18;
       this.plane.visible = f < 1;
       const across = this.terrain.size * SCALE;
-      this.plane.position.set(-20 + f * (across + 40), 33 - f * 3, across * 0.25 + f * across * 0.4);
+      this.plane.position.set(-20 + f * (across + 40), this.sky - f * 3, across * 0.25 + f * across * 0.4);
       this.plane.rotation.set(0.02, Math.atan2(across + 40, across * 0.4), 0, 'YXZ');
       this.plane.scale.setScalar(2.4);
     }

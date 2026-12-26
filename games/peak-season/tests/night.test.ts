@@ -14,9 +14,40 @@ function open(): Resort {
 /** Plays until the first night begins. */
 function dusk(resort: Resort): Night {
   const night = new Night(resort);
-  for (let i = 0; i < (WEEK * (NIGHT.every + 1)) / STEP && !night.active; i++) if (!night.step(STEP)) resort.step();
+  for (let i = 0; i < (WEEK * (NIGHT.every + 1) + NIGHT.closing) / STEP && !night.active; i++) if (!night.step(STEP)) resort.step();
   return night;
 }
+
+test('first the lifts stop, then everyone gets home, and only then the groomers go out', () => {
+  const resort = open();
+  const night = new Night(resort);
+  while (!night.closing) if (!night.step(STEP)) resort.step();
+  const before = resort.guests.length;
+  expect(before).toBeGreaterThan(20);
+  const [lift] = resort.lifts;
+  const { carried } = lift;
+  const [slope] = resort.slopes;
+  let skied = false;
+  let steps = 0;
+  while (night.closing) {
+    expect(night.groomers).toHaveLength(0);
+    skied ||= slope.skiers > 0;
+    steps++;
+    if (!night.step(STEP)) resort.step();
+  }
+  expect(skied).toBe(true);
+  // Nobody new got on, everyone is down, and nobody had to be fetched.
+  expect(lift.carried).toBe(carried);
+  expect(resort.guests).toHaveLength(0);
+  expect(steps * STEP).toBeLessThan(NIGHT.lastCall + NIGHT.closing - 1);
+  const { clock } = lift;
+  expect(night.groomers.length).toBeGreaterThan(0);
+  while (night.step(STEP));
+  expect(lift.clock).toBe(clock);
+  // In the morning they come out again.
+  for (let i = 0; i < 45 / STEP; i++) resort.step();
+  expect(resort.guests.length).toBeGreaterThan(before * 0.6);
+});
 
 test('a night comes every few weeks, and the resort waits for it to pass', () => {
   const resort = open();

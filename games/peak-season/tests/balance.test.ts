@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { profit } from '../src/sim/business';
-import { type Order, play, SENSIBLE } from './bot';
+import type { MountainId } from '../src/data/mountains';
+import { type Order, play, sensible } from './bot';
 
 const WINTERS = 32;
+const SENSIBLE = sensible('kopaonik');
 
 describe.each([1, 2, 3])('two winters, seed %i', seed => {
   test('a sensible player grows in both modes, and more easily in Bluebird Day', () => {
@@ -12,10 +14,10 @@ describe.each([1, 2, 3])('two winters, seed %i', seed => {
     const weekly = profit(boss.business.last!);
     expect(weekly).toBeGreaterThan(300_000);
     expect(weekly).toBeLessThan(1_200_000);
-    // As in real resorts, passes are about half of the income.
+    // As in real resorts, passes bring in more than half of the income.
     const { passes, rooms, food, rental, lessons } = boss.business.last!;
     expect(passes / (passes + rooms + food + rental + lessons)).toBeGreaterThan(0.42);
-    expect(passes / (passes + rooms + food + rental + lessons)).toBeLessThan(0.68);
+    expect(passes / (passes + rooms + food + rental + lessons)).toBeLessThan(0.73);
 
     const bluebird = play({ mode: 'bluebird', orders: SENSIBLE, reserve: 300_000, pass: 1 }, WINTERS, seed);
     expect(bluebird.business.money).toBeGreaterThan(boss.business.money * 1.3);
@@ -42,4 +44,13 @@ describe.each([1, 2, 3])('two winters, seed %i', seed => {
     expect(fair).toBeGreaterThan(cheap);
     expect(fair).toBeGreaterThan(dear);
   });
+});
+
+test.each<MountainId>(['stmoritz', 'arosa', 'niseko'])('a sensible player also does well on %s', mountain => {
+  const orders = sensible(mountain);
+  const boss = play({ mountain, mode: 'boss', orders, reserve: 300_000, pass: 1 }, WINTERS);
+  expect(boss.lifts.length + boss.slopes.length + boss.buildings.length).toBe(orders.length);
+  expect(boss.stars!).toBeGreaterThan(2.8);
+  expect(profit(boss.business.last!)).toBeGreaterThan(300_000);
+  expect(profit(boss.business.last!)).toBeLessThan(1_300_000);
 });

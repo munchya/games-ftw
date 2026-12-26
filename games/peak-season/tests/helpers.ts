@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { KOPAONIK, MAP_SIDE } from '../src/data/mountains';
+import { MAP_SIDE, type Mountain, type MountainId, MOUNTAINS } from '../src/data/mountains';
+import { Land, type MapFile } from '../src/sim/land';
 import { decodeHeights, Terrain } from '../src/sim/terrain';
 
 /** A map whose height comes from a formula, 5 km wide. */
@@ -13,7 +14,15 @@ export function made(height: (x: number, z: number) => number): Terrain {
 /** Climbs toward the north at the given steepness; z = 5000 is the valley. */
 export const ramp = (grade: number): Terrain => made((_x, z) => 1000 + (5000 - z) * grade);
 
-export function kopaonik(): Terrain {
-  const file = readFileSync(`${import.meta.dirname}/../src/data/terrain/kopaonik.bin`);
-  return new Terrain(decodeHeights(new Uint8Array(file).buffer), MAP_SIDE, KOPAONIK.size);
+const file = (name: string): Buffer => readFileSync(`${import.meta.dirname}/../src/data/terrain/${name}`);
+
+export function real(id: MountainId): { mountain: Mountain; terrain: Terrain; land: Land } {
+  const mountain = MOUNTAINS[id];
+  return {
+    mountain,
+    terrain: new Terrain(decodeHeights(new Uint8Array(file(`${id}.bin`)).buffer), MAP_SIDE, mountain.size),
+    land: new Land(new Uint8Array(file(`${id}-land.bin`)), mountain.size, JSON.parse(file(`${id}-map.json`).toString()) as MapFile),
+  };
 }
+
+export const kopaonik = (): Terrain => real('kopaonik').terrain;

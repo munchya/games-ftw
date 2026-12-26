@@ -2,6 +2,7 @@ import { ArrowHelper, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } 
 import { BUILDINGS, type BuildingType, VILLAGE_AREA } from '../data/buildings';
 import { LIFTS, type LiftType } from '../data/lifts';
 import { SLOPE_WIDTH, VILLAGE_JOIN, WIDTHS } from '../data/slopes';
+import type { Work } from '../sim/land';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { LiftModel } from '../view/lifts';
@@ -10,6 +11,7 @@ import { houseModel } from '../view/village';
 import { dispose, FORBIDDEN, SCALE, toy } from '../view/world';
 import { euros } from './dom';
 import { snap } from './snap';
+import { describeWork } from './words';
 
 export type Tool = LiftType | 'slope' | BuildingType;
 
@@ -21,6 +23,8 @@ export interface Hint {
 export const isBuilding = (tool: Tool | null): tool is BuildingType => tool !== null && tool in BUILDINGS;
 
 const meters = (m: number): string => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
+/** What the price includes because of the land. */
+const also = (work: Work | null): string => (describeWork(work) ? ` (${describeWork(work)})` : '');
 const tooShort = (problem: string | null) => problem?.startsWith('Too short') ?? false;
 
 /** The building tools: what the next click does, and the preview of it. */
@@ -125,12 +129,12 @@ export class Tools {
     const { where, radius, name } = BUILDINGS[type];
     if (where === 'village') this.preview.add(ringOnGround(terrain, village, VILLAGE_AREA, 0xff9f1c));
     if (!hover) return;
-    const { problem, turn } = resort.planBuilding(type, hover);
+    const { problem, turn, work } = resort.planBuilding(type, hover);
     const model = new Mesh(houseModel(type, resort.nextStyle(type)).clone(), problem ? new MeshBasicMaterial({ color: FORBIDDEN, transparent: true, opacity: 0.6 }) : toy);
     model.position.set(hover.x * SCALE, terrain.height(hover.x, hover.z) * SCALE, hover.z * SCALE);
     model.rotation.y = turn;
     this.preview.add(model, ringOnGround(terrain, hover, radius, problem ? FORBIDDEN : 0x35a853));
-    this.hint = problem ? { text: problem, bad: true } : { text: `${name}, ${euros(resort.buildingCost(type))}. Click to build.`, bad: false };
+    this.hint = problem ? { text: problem, bad: true } : { text: `${name}, ${euros(resort.buildingCost(type, work))}${also(work)}. Click to build.`, bad: false };
   }
 
   private showLine(tool: LiftType | 'slope'): void {
@@ -160,7 +164,7 @@ export class Tools {
       const finish = spot.to ? ` Click to finish at ${spot.to}.` : '';
       this.hint = bad
         ? { text: plan.problem! + '.' + here, bad: true }
-        : { text: `${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${euros(resort.slopeCost(plan))}.${here}${finish}`, bad: false };
+        : { text: `${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${euros(resort.slopeCost(plan))}${also(plan.work)}.${here}${finish}`, bad: false };
       return;
     }
     const plan = resort.planLift(tool, this.points[0], spot.at);
@@ -175,7 +179,7 @@ export class Tools {
     }
     this.hint = plan.problem
       ? { text: plan.problem, bad: true }
-      : { text: `${meters(plan.length)}, climbs ${meters(plan.rise)}, ${LIFTS[tool].capacity} people an hour, ${euros(resort.liftCost(plan))}.${joins}`, bad: false };
+      : { text: `${meters(plan.length)}, climbs ${meters(plan.rise)}, ${LIFTS[tool].capacity} people an hour, ${euros(resort.liftCost(plan))}${also(plan.work)}.${joins}`, bad: false };
   }
 
   /** An arrow on the ground pointing the way a ball would roll. */

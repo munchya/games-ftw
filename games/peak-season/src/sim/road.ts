@@ -4,18 +4,18 @@ import type { Point, Terrain } from './terrain';
 const GAP = 56;
 /** Roads avoid anything much steeper than this. */
 const EASY = 0.07;
-const known = new WeakMap<Terrain, PathPoint[]>();
+const known = new WeakMap<Terrain, { village: Point; path: PathPoint[] }>();
 
 /** The gentlest way from the village to the edge of the map. */
 export function findRoad(terrain: Terrain, village: Point): PathPoint[] {
   const found = known.get(terrain);
-  if (found) return found;
+  if (found && found.village.x === village.x && found.village.z === village.z) return found.path;
   const path = wayOut(terrain, village);
-  known.set(terrain, path);
+  known.set(terrain, { village, path });
   return path;
 }
 
-/** The gentlest way from a place to the edge of the map. `extra` makes places less attractive; 0 is normal ground. */
+/** The gentlest way from a place to the edge of the map. `extra` makes places less attractive; 0 is normal ground, below 0 is better. */
 export function wayOut(terrain: Terrain, village: Point, extra: (p: Point) => number = () => 0): PathPoint[] {
   const side = Math.floor(terrain.size / GAP) + 1;
   const height = (i: number) => terrain.height((i % side) * GAP, Math.floor(i / side) * GAP);

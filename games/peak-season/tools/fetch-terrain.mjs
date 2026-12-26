@@ -8,11 +8,7 @@
 import { writeFileSync } from 'node:fs';
 import zlib from 'node:zlib';
 
-const ZOOM = 13;
-const TILE = 256;
-const SIDE = TILE * 2;
-const OUT = 256;
-const PLACES = { kopaonik: [43.285, 20.815] };
+import { OUT, PLACES, SIDE, TILE, ZOOM } from './places.mjs';
 
 /** Decodes the 8-bit RGB or RGBA PNG files the tile service sends. */
 function decodePng(file) {
@@ -80,15 +76,13 @@ function smooth(heights, side) {
   return out;
 }
 
-for (const [name, [lat, lon]] of Object.entries(PLACES)) {
-  const tiles = 2 ** ZOOM;
-  const left = Math.round(((lon + 180) / 360) * tiles) - 1;
-  const top = Math.round(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * tiles) - 1;
+for (const [name, { left, top, size }] of Object.entries(PLACES)) {
   const heights = new Float32Array(SIDE * SIDE);
   const sources = new Set();
+  const range = from => Array.from({ length: Math.floor((from + SIDE - 1) / TILE) - Math.floor(from / TILE) + 1 }, (_, i) => Math.floor(from / TILE) + i);
   await Promise.all(
-    [0, 1, 2, 3].map(async i => {
-      const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${ZOOM}/${left + (i % 2)}/${top + (i >> 1)}.png`;
+    range(top).flatMap(ty => range(left).map(async tx => {
+      const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${ZOOM}/${tx}/${ty}.png`;
       const response = await fetch(url);
       if (!response.ok) throw new Error(`${response.status} for ${url}`);
       for (const source of (response.headers.get('x-amz-meta-x-imagery-sources') ?? 'unknown').split(',')) {
@@ -97,12 +91,13 @@ for (const [name, [lat, lon]] of Object.entries(PLACES)) {
       const { channels, out } = decodePng(Buffer.from(await response.arrayBuffer()));
       for (let y = 0; y < TILE; y++) {
         for (let x = 0; x < TILE; x++) {
+          const [col, row] = [tx * TILE + x - left, ty * TILE + y - top];
+          if (col < 0 || row < 0 || col >= SIDE || row >= SIDE) continue;
           const at = (y * TILE + x) * channels;
-          heights[(y + (i >> 1) * TILE) * SIDE + x + (i % 2) * TILE] =
-            out[at] * 256 + out[at + 1] + out[at + 2] / 256 - 32768;
+          heights[row * SIDE + col] = out[at] * 256 + out[at + 1] + out[at + 2] / 256 - 32768;
         }
       }
-    }),
+    })),
   );
   const fine = smooth(smooth(heights, SIDE), SIDE);
   const file = Buffer.alloc(OUT * OUT * 2);
@@ -115,6 +110,5 @@ for (const [name, [lat, lon]] of Object.entries(PLACES)) {
     }
   }
   writeFileSync(new URL(`../src/data/terrain/${name}.bin`, import.meta.url), file);
-  const size = (40075016.7 * Math.cos((lat * Math.PI) / 180) * 2 * (OUT - 1)) / tiles / OUT;
   console.log(name, `${Math.round(size)} m wide, sources: ${[...sources].join(', ')}`);
 }

@@ -1,4 +1,5 @@
-import { COLOR_LIMITS, COLORS, MAX_CLIMB, MIN_SLOPE_LENGTH, type SlopeColor, SLOPE_WIDTH, SUSTAINED } from '../data/slopes';
+import { COLOR_LIMITS, COLORS, MAX_CLIMB, MIN_SLOPE_LENGTH, type SlopeColor, SLOPE_WIDTH, SUSTAINED, VILLAGE_JOIN } from '../data/slopes';
+import { type Land, type Work, workAlong } from './land';
 import { distance, type Point, type Terrain } from './terrain';
 
 export interface PathPoint extends Point {
@@ -21,6 +22,8 @@ export interface SlopePlan {
   colors: (SlopeColor | null)[];
   color: SlopeColor;
   problem: string | null;
+  /** What the land needs first, on a map that knows. */
+  work: Work | null;
 }
 
 const SPACING = 20;
@@ -80,10 +83,10 @@ export function along(path: PathPoint[], at: number): Point {
   return { x: path[i].x + (path[i + 1].x - path[i].x) * f, z: path[i].z + (path[i + 1].z - path[i].z) * f };
 }
 
-export function planSlope(terrain: Terrain, clicked: Point[], width = SLOPE_WIDTH): SlopePlan {
+export function planSlope(terrain: Terrain, clicked: Point[], width = SLOPE_WIDTH, land: Land | null = null): SlopePlan {
   const points = clicked.filter((p, i) => i === 0 || distance(p, clicked[i - 1]) > 1);
   if (points.length < 2) {
-    return { points, path: [], width, length: 0, drop: 0, steepest: 0, colors: [], color: 'green', problem: 'Click further down the mountain' };
+    return { points, path: [], width, length: 0, drop: 0, steepest: 0, colors: [], color: 'green', problem: 'Click further down the mountain', work: null };
   }
   const path = smoothPath(points);
   const heights = path.map(p => terrain.height(p.x, p.z));
@@ -112,5 +115,8 @@ export function planSlope(terrain: Terrain, clicked: Point[], width = SLOPE_WIDT
   else if (climb > MAX_CLIMB) problem = 'Part of it goes uphill';
   else if (!color) problem = 'Too steep, try going around';
   else if (length < MIN_SLOPE_LENGTH) problem = `Too short: needs at least ${MIN_SLOPE_LENGTH} m`;
-  return { points, path, width, length, drop, steepest, colors: worst.map(colorFor), color: color ?? 'black', problem };
+  const work = land && workAlong(land, path, width, VILLAGE_JOIN / 2);
+  // Obstacles matter more than a start that is still too short.
+  if (work?.problem && (!problem || problem.startsWith('Too short'))) problem = work.problem;
+  return { points, path, width, length, drop, steepest, colors: worst.map(colorFor), color: color ?? 'black', problem, work };
 }

@@ -43,7 +43,10 @@ export class VillageView {
   ) {
     const { village, road } = resort;
     const random = seeded(3);
+    const { land } = resort;
     const put = (geometry: THREE.BufferGeometry, at: Point, turn: number, size = 1, room = 14) => {
+      // Real houses, roads and lakes come first.
+      if (land && (land.houseNear(at, room + 2) || land.at(at) === 'water' || (room > 2 && land.roadNear(at, room * 0.6 + 4)))) return geometry.dispose();
       const mesh = this.stand(geometry, at, turn);
       mesh.scale.setScalar(size);
       this.old.push({ mesh, at, room });
@@ -204,7 +207,7 @@ export class VillageView {
     const s = Math.min(1.8, size);
     for (let i = 0; i < CARS; i++) {
       const climbing = i % 2 === 0;
-      const covered = (time * 95 + (i * length) / CARS + ((i * 97) % 60)) % length;
+      const covered = (time * 68 + (i * length) / CARS + ((i * 97) % 60)) % length;
       const at = climbing ? length - covered : covered;
       const p = along(road, at);
       const [a, b] = [along(road, at - 12), along(road, at + 12)];

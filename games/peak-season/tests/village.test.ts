@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { BUILDINGS } from '../src/data/buildings';
-import { MODES, RESALE } from '../src/data/money';
+import { MODES, RESALE, WEEK } from '../src/data/money';
 import { Resort, type Saved, STEP } from '../src/sim/resort';
 import { ramp } from './helpers';
 
@@ -87,7 +87,7 @@ test('without food and skis guests complain, with them they are happier', () => 
   const [bare, kind] = [open(), open()];
   kind.addBuilding('restaurant', { x: 2090, z: 3120 });
   kind.addBuilding('rental', { x: 2150, z: 3120 });
-  for (const resort of [bare, kind]) run(resort, 700);
+  for (const resort of [bare, kind]) run(resort, 900);
   expect(bare.worries.map(w => w.complaint.kind)).toEqual(expect.arrayContaining(['hungry', 'rental']));
   expect(kind.stars!).toBeGreaterThan(bare.stars! + 0.2);
 });
@@ -167,7 +167,7 @@ test('nonsense in a save is refused', () => {
 
 test('each winter can be played again from its start', () => {
   const resort = open('boss', 5_000_000);
-  run(resort, 35 * 16 + 5);
+  run(resort, WEEK * 16 + 5);
   expect(resort.business.winter).toBe(2);
   resort.addBuilding('restaurant', { x: 2100, z: 3120 });
   const back = Resort.load(resort.terrain, village, 3, resort.seasonStart!);

@@ -27,7 +27,9 @@ export const CROWD = {
   /** Real guests each skier stands for. */
   each: 6,
   /** Movement runs this much faster than real life. */
-  timeScale: 9,
+  timeScale: 7,
+  /** Lifts load as if time ran this fast, so slower movement doesn't mean longer queues. */
+  loading: 9,
   /** Meters per second on foot, before the time scale. */
   walk: 2.2,
 };
@@ -45,6 +47,8 @@ export const MOOD = {
   crowdedSlope: 0.05,
   /** Fresh skis or a lesson. */
   lesson: 0.08,
+  /** A good night's sleep. */
+  rested: 0.06,
   noSkis: -0.08,
   hungry: -0.12,
   /** An accident nobody came for. */
@@ -60,10 +64,10 @@ export const NEEDS = {
   /** Part of the beginners who want a lesson. */
   lesson: 0.5,
   /** Seconds until a guest looks for food, and until they get cross. */
-  hungryAfter: 90,
-  crossAfter: 170,
+  hungryAfter: 110,
+  crossAfter: 210,
   /** Seconds a meal takes. */
-  meal: 14,
+  meal: 17,
   /** Chance of an accident on each run when ski patrol can't cover every slope. */
   accident: 0.04,
 };

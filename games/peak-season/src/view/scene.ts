@@ -11,6 +11,8 @@ export interface Stage {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   controls: MapControls;
+  /** Moves everything over to another mountain. */
+  show(terrain: Terrain, village: Point): void;
   resetCamera(): void;
   /** All from 0 to 1: how dark it is, how gray, and how thick the falling snow is. */
   setLight(dark: number, gray: number, thick: number): void;
@@ -26,7 +28,8 @@ export interface Stage {
 }
 
 /** Throws if the browser cannot create a WebGL context. */
-export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village: Point): Stage {
+export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Point): Stage {
+  let [terrain, village] = [first, home];
   // Transparent, so the page's sky shows behind the mountain.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -38,10 +41,7 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
   const scene = new THREE.Scene();
   // Mountain haze: far hills melt into the sky.
   scene.fog = new THREE.Fog(0xcfe2f4, 80, 270);
-  const middle = (terrain.size * SCALE) / 2;
   const sun = new THREE.DirectionalLight(0xfff3e0, 3.1);
-  sun.position.set(middle - 45, 62, middle + 28);
-  sun.target.position.set(middle, 14, middle);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
   sun.shadow.bias = -0.0006;
@@ -78,10 +78,23 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
     }
   };
 
+  const light = () => {
+    const middle = (terrain.size * SCALE) / 2;
+    const level = terrain.height(village.x, village.z) * SCALE;
+    sun.position.set(middle - 45, level + 45, middle + 28);
+    sun.target.position.set(middle, level - 3, middle);
+  };
+  light();
+
   return {
     scene,
     camera,
     controls,
+    show(next, where) {
+      [terrain, village] = [next, where];
+      light();
+      renderer.shadowMap.needsUpdate = true;
+    },
     resetCamera() {
       controls.enableDamping = false;
       controls.update();

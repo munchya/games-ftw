@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CROWD, type GuestKind, GUESTS } from '../data/guests';
-import type { Guest, Resort } from '../sim/resort';
+import type { Guest, LiftState, Resort } from '../sim/resort';
 import { along } from '../sim/slope';
 import type { Terrain } from '../sim/terrain';
 import type { LiftViews } from './lifts';
@@ -138,7 +138,7 @@ export class SkierViews {
         angle = Math.atan2(x - before.x, z - before.z);
       }
       const riding = guest.doing === 'riding' && edge && edge.kind !== 'ski' ? edge : null;
-      if (riding) position.copy(lifts.models.get(riding.lift.id)?.seat(guest.done, riding.kind === 'down', time) ?? position);
+      if (riding) position.copy(lifts.models.get(riding.lift.id)?.seat(guest.done, riding.kind === 'down', (riding.lift as LiftState).clock) ?? position);
       else position.set(x * SCALE, (terrain.height(x, z) + 1.8) * SCALE, z * SCALE);
       this.last.set(guest.id, { x, z, turn: angle });
       turn.setFromEuler(euler.set(pitch, angle, roll));

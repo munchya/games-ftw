@@ -6,8 +6,8 @@ import { LIFT_COSTS, RESALE } from '../data/money';
 import { WIDTHS } from '../data/slopes';
 import { WAYS } from '../data/travel';
 import { SKIES, type Sky } from '../data/weather';
-import type { Mountain } from '../data/mountains';
 import { profit } from '../sim/business';
+import { describeGround } from '../sim/land';
 import type { Night } from '../sim/night';
 import type { Complaint, Resort } from '../sim/resort';
 import type { Point } from '../sim/terrain';
@@ -17,7 +17,9 @@ import { MoneyPanel } from './money';
 import type { Sound } from './sound';
 import { ResortPanel, running } from './status';
 import type { Tool, Tools } from './tools';
+import { type Peek, PeekView } from './peek';
 import { TravelPanel } from './travel';
+import { feel } from './words';
 
 export type Selected = { lift: number } | { slope: number } | { building: number } | { guest: number } | null;
 
@@ -31,10 +33,6 @@ interface Actions {
 
 const NEWS_SECONDS = 9;
 const SKY_SIGNS: Record<Sky, string> = { sunny: '☀', cloudy: '☁', snow: '❄', storm: '❄❄', warm: '💧' };
-
-/** What a slope feels like to ski. */
-const feel = (condition: number): string =>
-  condition > 0.85 ? 'Fresh' : condition > 0.65 ? 'Good' : condition > 0.45 ? 'Full of tracks' : condition > 0.25 ? 'Bumpy' : 'Worn out';
 
 export class Hud {
   readonly node = el('div', 'hud');
@@ -77,6 +75,7 @@ export class Hud {
   private readonly pause: HTMLButtonElement;
   private readonly speed: HTMLButtonElement;
   private readonly tip = el('div', 'tip');
+  private readonly peek = new PeekView();
   private readonly popup = el('section', 'popup');
   private readonly title = el('h2');
   private readonly facts = el('dl');
@@ -89,7 +88,6 @@ export class Hud {
   private sure = false;
 
   constructor(
-    mountain: Mountain,
     private readonly resort: Resort,
     private readonly loop: Loop,
     private readonly tools: Tools,
@@ -106,7 +104,7 @@ export class Hud {
     const purse = button('', () => this.open('money'), 'purse');
     purse.setAttribute('aria-label', 'Money');
     purse.append(this.money, this.trend);
-    board.append(stat(mountain.name, this.date), stat('On the mountain', this.people), stat('Rating', this.stars), this.weatherStat(), purse);
+    board.append(stat(resort.mountain.name, this.date), stat('On the mountain', this.people), stat('Rating', this.stars), this.weatherStat(), purse);
 
     this.steps = [
       'Open Lifts and pick one. Start it in the orange circle around the village and end it higher up.',
@@ -204,7 +202,7 @@ export class Hud {
     side.append(this.guide, this.goals.chip, this.worries);
     this.node.append(
       board, side, this.news, this.drawBar, bar,
-      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.travel.node, this.goals.node, this.ground, this.tip, this.popup,
+      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.travel.node, this.goals.node, this.ground, this.tip, this.peek.node, this.popup,
     );
   }
 
@@ -261,7 +259,7 @@ export class Hud {
     if (selected && this.menu) this.menu = null;
   }
 
-  private get selectedId(): number | null {
+  get selectedId(): number | null {
     const { selected } = this;
     if (!selected || 'guest' in selected) return null;
     return 'lift' in selected ? selected.lift : 'slope' in selected ? selected.slope : selected.building;
@@ -313,11 +311,11 @@ export class Hud {
     }
   }
 
-  /** `at` is where the selected thing is on the screen, `cursor` the pointer. */
-  update(now: number, at: { x: number; y: number } | null, cursor: { x: number; y: number } | null, ground: Point | null): void {
+  /** `at` is where the selected thing is on the screen, `cursor` the pointer, `peek` what it is on. */
+  update(now: number, at: { x: number; y: number } | null, cursor: { x: number; y: number } | null, ground: Point | null, peek: Peek | null): void {
     const { resort, loop, tools } = this;
     const { business } = resort;
-    setText(this.date, `Winter ${business.winter}, week ${business.week}${this.night.active ? ' ☾' : ''}`);
+    setText(this.date, `Winter ${business.winter}, week ${business.week}${this.night.active || this.night.closing ? ' ☾' : ''}`);
     setText(this.people, `${resort.people}`);
     const { weather, terrain, village } = resort;
     const level = terrain.height(village.x, village.z);
@@ -331,7 +329,8 @@ export class Hud {
       const height = terrain.height(ground.x, ground.z);
       const above = Math.round(height - level);
       const steep = Math.round(terrain.grade(ground.x, ground.z) * 100);
-      setText(this.ground, `${Math.round(height).toLocaleString('en')} m high, ${Math.abs(above)} m ${above < 0 ? 'below' : 'above'} the village, ${steep}% steep${this.steepness ? `. ${this.extremes}` : ''}`);
+      const kind = resort.land ? describeGround(resort.land, ground) : '';
+      setText(this.ground, `${kind ? `${kind}, ` : ''}${Math.round(height).toLocaleString('en')} m high, ${Math.abs(above)} m ${above < 0 ? 'below' : 'above'} the village, ${steep}% steep${this.steepness ? `. ${this.extremes}` : ''}`);
     }
     const stars = resort.stars;
     setText(this.stars, stars === null ? 'New' : `${stars.toFixed(1)} ★`);
@@ -394,6 +393,7 @@ export class Hud {
       const y = cursor.y + 18 + offsetHeight > clientHeight - 80 ? cursor.y - offsetHeight - 14 : cursor.y + 18;
       this.tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     }
+    this.peek.update(tools.active || this.menu ? null : peek, cursor, this.node);
     this.updatePopup(at);
   }
 

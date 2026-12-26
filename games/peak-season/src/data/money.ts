@@ -41,8 +41,11 @@ export const LIFT_COSTS: Record<LiftType, { base: number; perMeter: number; perR
 };
 export const SLOPE_COST_PER_METER = 110;
 
+/** Preparing the land, in euros: for each square meter of forest or loose rock, and each road or stream to cross. */
+export const LAND_COSTS = { forest: 3, scree: 5, road: 90_000, stream: 25_000 };
+
 /** Length of a week in seconds at normal speed. */
-export const WEEK = 35;
+export const WEEK = 42;
 export const WEEKS_IN_WINTER = 16;
 /** Ski days a week for each person on the mountain: people come and go three times a day, all 7 days. */
 export const SKI_DAYS = 21;

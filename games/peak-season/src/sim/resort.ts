@@ -1,17 +1,19 @@
 import { seeded } from '../../../shared/random';
-import { CONTRACTS, PARKING, TRAIN, type Way, WAY_NAMES, WAYS } from '../data/travel';
+import { JOIN_RAIL, PARKING, TRAIN, type Way, WAY_NAMES, WAYS } from '../data/travel';
 import { NIGHT, SKIES, SNOW, WEAR } from '../data/weather';
 import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS, MOUNTAIN_REACH } from '../data/buildings';
 import { CROWD, GUEST_KINDS, type GuestKind, GUESTS, MOOD, NEEDS } from '../data/guests';
 import { LIFTS, type LiftType } from '../data/lifts';
+import { KOPAONIK, type Mountain, OLD_VILLAGE } from '../data/mountains';
 import {
-  CAMPAIGN, DAY_GUESTS, LEVELS, LIFT_COSTS, type ModeName, PRICES, RESALE, RUNNING, SERVICE, SKI_DAYS, SLOPE_COST_PER_METER, WEEK,
+  CAMPAIGN, DAY_GUESTS, LAND_COSTS, LEVELS, LIFT_COSTS, type ModeName, PRICES, RESALE, RUNNING, SERVICE, SKI_DAYS, SLOPE_COST_PER_METER, WEEK,
 } from '../data/money';
 import { SLOPE_WIDTH, WIDTHS } from '../data/slopes';
 import { type BuildingPlan, planBuilding } from './building';
 import { type Books, Business, emptyBooks, type Item, type Running } from './business';
 import { GOALS } from './goals';
 import { tonight } from './grooming';
+import { type Land, pointsOf, type Work } from './land';
 import { type LiftPlan, planLift } from './lift';
 import { buildNetwork, closest, type Edge, type Lift, type Network, type Slope } from './network';
 import { findRoad, wayOut } from './road';
@@ -58,6 +60,10 @@ export interface Guest {
   fedBy: number | null;
   /** How they came. */
   way: Way;
+  /** Where they walk to at the end of their day: the hotel, or the village square. */
+  exit?: Point;
+  /** They sleep here and come out again in the morning. */
+  stays?: boolean;
 }
 
 interface Owned {
@@ -72,6 +78,8 @@ export interface LiftState extends Lift, Owned {
   /** Part of the next place on the lift that has come around. */
   turn: number;
   carried: number;
+  /** Seconds it has run, for moving its chairs. */
+  clock: number;
 }
 
 export interface SlopeState extends Slope, Owned {
@@ -116,6 +124,8 @@ export interface Saved {
   goals?: string[];
   arrived?: Record<Way, number>;
   nightDue?: boolean;
+  /** Missing in saves from before the maps had real roads and houses. */
+  village?: Point;
   /** Everything that was going on at that moment. A resort can also be opened without it. */
   live?: Live;
   seasonStart?: Saved;
@@ -135,6 +145,8 @@ interface Live {
   lastItems: [number, Item][];
   complaints: { complaint: Complaint; weight: number }[];
   guests: SavedGuest[];
+  /** Those who sleep and come out again in the morning. */
+  asleep?: SavedGuest[];
   /** Guests waiting at each lift, in order. */
   queues: [number, number[]][];
 }
@@ -143,23 +155,29 @@ const thingOf = (edge: Edge): number => (edge.kind === 'ski' ? edge.slope.id : e
 const startAt = (edge: Edge): number => (edge.kind === 'ski' ? edge.start : 0);
 
 /** Skiers a lift can pick up every second. */
-export const perSecond = (type: LiftType): number => ((LIFTS[type].capacity / 3600) * CROWD.timeScale) / CROWD.each;
+export const perSecond = (type: LiftType): number => ((LIFTS[type].capacity / 3600) * CROWD.loading) / CROWD.each;
 
 /** Meters of slope each skier needs before it feels crowded. */
 const ROOM = 22;
 /** Typical time from the top of a lift back to its queue. */
-const DOWNHILL_SECONDS = 24;
+const DOWNHILL_SECONDS = 29;
 /** Meters of slope that wear down together. */
 const STRETCH = 25;
 /** Bumpier than this, and guests notice. */
 const BUMPY = 0.6;
 /** Complaints fade to about a third in this many seconds. */
 const MEMORY = 90;
+/** Guests get up as the lifts can take them: this part of what the village's lifts carry. */
+const WAKING = 0.75;
 /** Steps between looking at who pays for what. */
 const BILL_EVERY = 15;
 
 const clamp = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));
 const keyOf = (c: Complaint): string => `${c.kind}:${'id' in c ? c.id : 'guest' in c ? c.guest : ''}`;
+
+/** Where a saved resort's village stands. */
+export const villageOf = (mountain: Mountain, { village }: Pick<Saved, 'village'>): Point =>
+  village && Number.isFinite(village.x) && Number.isFinite(village.z) ? village : mountain.id === 'kopaonik' ? OLD_VILLAGE : mountain.village;
 
 export class Resort {
   readonly lifts: LiftState[] = [];
@@ -190,6 +208,16 @@ export class Resort {
   arrived: Record<Way, number> = { car: 0, bus: 0, train: 0, plane: 0 };
   /** Night has come: the groomers still have to go out. */
   nightDue = false;
+  /** The lifts have stopped for the day and everyone is on the way down. */
+  closing = false;
+  /** Seconds since the lifts stopped. */
+  closedFor = 0;
+  /** Skiers whose stay isn't over, in bed until the morning. */
+  private asleep: Guest[] = [];
+  private waking = 0;
+  readonly mountain: Mountain;
+  /** What lies on the mountain, or null on a map that doesn't know. */
+  readonly land: Land | null;
   /** The resort as it was when this winter began. */
   seasonStart: Saved | null = null;
   private readonly random: () => number;
@@ -207,33 +235,46 @@ export class Resort {
     readonly village: Point,
     seed = 1,
     mode: ModeName = 'bluebird',
+    place: { mountain: Mountain; land: Land } | null = null,
   ) {
+    this.mountain = place?.mountain ?? KOPAONIK;
+    this.land = place?.land ?? null;
     this.random = seeded(seed);
     this.business = new Business(mode);
-    this.weather = new Weather(mode, seed, terrain.height(village.x, village.z) + 120);
-    this.road = findRoad(terrain, village);
+    this.business.wageLevel = this.mountain.costs;
+    this.business.prices.pass = Math.round((this.business.prices.pass * this.mountain.wealth) / 2) * 2;
+    this.weather = new Weather(mode, seed, terrain.height(village.x, village.z) + 120, this.mountain);
+    const home = this.mountain.village;
+    // The real road leads to the real village; anywhere else it finds its own way.
+    this.road = this.land && home.x === village.x && home.z === village.z ? smoothPath([village, ...pointsOf(this.land.map.road).slice(1)]) : findRoad(terrain, village);
     this.network = buildNetwork(village, [], []);
     this.seasonStart = this.save(false);
   }
 
   // Building
 
-  liftCost({ type, length, rise }: Pick<LiftPlan, 'type' | 'length' | 'rise'>): number {
+  liftCost({ type, length, rise, work }: Pick<LiftPlan, 'type' | 'length' | 'rise'> & { work?: Work | null }): number {
     const { base, perMeter, perRise } = LIFT_COSTS[type];
-    return this.priced(base + perMeter * length + perRise * rise);
+    return this.priced(base + perMeter * length + perRise * rise + this.landCost(work));
+  }
+
+  /** Cutting trees, clearing rock, and crossing roads and streams, before the resort's own price level. */
+  private landCost(work?: Work | null): number {
+    return work ? work.forest * LAND_COSTS.forest + work.scree * LAND_COSTS.scree + work.roads * LAND_COSTS.road + work.streams * LAND_COSTS.stream : 0;
   }
 
   /** Steep ground takes more work. */
-  slopeCost({ length, steepest, width }: Pick<SlopePlan, 'length' | 'steepest' | 'width'>): number {
-    return this.priced(SLOPE_COST_PER_METER * length * (1 + steepest) * (width / SLOPE_WIDTH));
+  slopeCost({ length, steepest, width, work }: Pick<SlopePlan, 'length' | 'steepest' | 'width'> & { work?: Work | null }): number {
+    return this.priced(SLOPE_COST_PER_METER * length * (1 + steepest) * (width / SLOPE_WIDTH) + this.landCost(work));
   }
 
-  buildingCost(type: BuildingType): number {
-    return this.priced(BUILDINGS[type].cost);
+  buildingCost(type: BuildingType, work?: Work | null): number {
+    const joined = type === 'station' && this.mountain.railNear ? JOIN_RAIL : 1;
+    return this.priced(BUILDINGS[type].cost * joined + this.landCost(work));
   }
 
   private priced(cost: number): number {
-    return Math.round((cost * this.business.mode.costs) / 1000) * 1000;
+    return Math.round((cost * this.business.mode.costs * this.mountain.costs) / 1000) * 1000;
   }
 
   get staff(): { used: number; room: number } {
@@ -261,22 +302,29 @@ export class Resort {
   }
 
   planLift(type: LiftType, a: Point, b: Point): LiftPlan {
-    const plan = planLift(this.terrain, type, a, b);
+    const plan = planLift(this.terrain, type, a, b, this.land);
     const { staff, power } = LIFT_COSTS[type];
     return { ...plan, problem: plan.problem ?? this.refusal(this.liftCost(plan), staff, power) };
   }
 
   planSlope(points: Point[], width = SLOPE_WIDTH): SlopePlan {
-    const plan = planSlope(this.terrain, points, width);
+    const plan = planSlope(this.terrain, points, width, this.land);
     return { ...plan, problem: plan.problem ?? this.blocked(plan) ?? this.refusal(this.slopeCost(plan), 0, 0) };
   }
 
   /** A railway from the station that keeps away from what has been built. */
   private findRail(at: Point): PathPoint[] {
     const lines = [this.road.filter(p => p.at > 80), ...this.slopes.map(s => s.path)];
+    const rails = (this.land?.map.rails ?? []).map(line => smoothPath(pointsOf(line)));
     return wayOut(this.terrain, at, p => {
       const crossed = lines.some(path => closest(path, p).away < 70) ? 12 : 0;
-      return crossed + (this.buildings.some(b => distance(b.at, p) < 60) ? 12 : 0);
+      const built = this.buildings.some(b => distance(b.at, p) < 60) ? 12 : 0;
+      const { land } = this;
+      if (!land) return crossed + built;
+      // Where there is a real railway already, the new one joins it.
+      if (rails.some(path => closest(path, p).away < 45)) return crossed - 0.9;
+      const ground = land.at(p);
+      return crossed + built + (ground === 'water' ? 60 : ground === 'rock' ? 15 : 0) + (land.houseNear(p, 12) ? 12 : 0);
     });
   }
 
@@ -291,14 +339,14 @@ export class Resort {
     const { staff, power } = BUILDINGS[type];
     // Housing and power stations have to stay possible when staff or power has run out.
     const needs = type === 'housing' || type === 'power' ? [0, 0] : [staff, power];
-    return { ...plan, problem: plan.problem ?? this.refusal(this.buildingCost(type), needs[0], needs[1]) };
+    return { ...plan, problem: plan.problem ?? this.refusal(this.buildingCost(type, plan.work), needs[0], needs[1]) };
   }
 
   addLift(type: LiftType, a: Point, b: Point): LiftPlan {
     const plan = this.planLift(type, a, b);
     const price = this.liftCost(plan);
     if (!plan.problem && this.business.buy(price)) {
-      this.lifts.push({ ...plan, id: this.nextId++, name: `Lift ${++this.built.lifts}`, price, queue: [], turn: 0, carried: 0 });
+      this.lifts.push({ ...plan, id: this.nextId++, name: `Lift ${++this.built.lifts}`, price, queue: [], turn: 0, carried: 0, clock: 0 });
       this.changed();
     }
     return plan;
@@ -331,6 +379,8 @@ export class Resort {
     if (width > slope.width) {
       const problem = this.blocked({ path: slope.path, width });
       if (problem) return problem;
+      const land = this.land && planSlope(this.terrain, slope.points, width, this.land).problem;
+      if (land) return land;
     }
     const cost = this.widthCost(slope, width);
     if (!this.business.buy(cost)) return 'Not enough money';
@@ -360,7 +410,7 @@ export class Resort {
   /** Changes a bus or flight contract. Going up costs money at once, stopping is free. */
   setContract(way: 'bus' | 'plane', level: number): string | null {
     const now = this.contracts[way];
-    if (level < 0 || level > CONTRACTS[way].length || Math.abs(level - now) !== 1) return 'There is no such contract';
+    if (level < 0 || level > this.mountain.contracts[way].length || Math.abs(level - now) !== 1) return 'There is no such contract';
     if (level > now && !this.business.buy(this.contractCost(way, level))) return 'Not enough money';
     this.contracts[way] = level;
     this.changed();
@@ -368,7 +418,7 @@ export class Resort {
   }
 
   contractCost(way: 'bus' | 'plane', level: number): number {
-    return this.priced(CONTRACTS[way][level - 1].cost);
+    return this.priced(this.mountain.contracts[way][level - 1].cost / this.mountain.costs);
   }
 
   addSlope(points: Point[], width = SLOPE_WIDTH): SlopePlan {
@@ -383,7 +433,7 @@ export class Resort {
 
   addBuilding(type: BuildingType, at: Point): BuildingPlan {
     const plan = this.planBuilding(type, at);
-    const price = this.buildingCost(type);
+    const price = this.buildingCost(type, plan.work);
     if (!plan.problem && this.business.buy(price)) {
       const building: BuildingState = { id: this.nextId++, name: BUILDINGS[type].name, type, at, turn: plan.turn, style: this.nextStyle(type), price, guests: 0 };
       if (type === 'station') {
@@ -476,7 +526,7 @@ export class Resort {
 
   /** How many skiers can be here at once, by how they come. */
   get rooms(): Record<Way, number> {
-    const level = (way: 'bus' | 'plane') => CONTRACTS[way][this.contracts[way] - 1]?.room ?? 0;
+    const level = (way: 'bus' | 'plane') => this.mountain.contracts[way][this.contracts[way] - 1]?.room ?? 0;
     return {
       car: PARKING.village + this.count('parking') * PARKING.each,
       bus: level('bus'),
@@ -488,8 +538,13 @@ export class Resort {
   /** Skiers here now, by how they came. */
   get came(): Record<Way, number> {
     const came = { car: 0, bus: 0, train: 0, plane: 0 };
-    for (const { way } of this.guests) came[way]++;
+    for (const { way } of this.everyone) came[way]++;
     return came;
+  }
+
+  /** Skiers on the mountain and in bed. */
+  private get everyone(): Guest[] {
+    return this.asleep.length > 0 ? [...this.guests, ...this.asleep] : this.guests;
   }
 
   /** Skiers who would like to come but have no way to get here. */
@@ -505,7 +560,7 @@ export class Resort {
   /** A day pass price most guests find right for this resort. */
   get fairPass(): number {
     const slopes = this.slopes.filter(s => !this.network.problems.has(s.id)).length;
-    return (16 + 7 * (this.stars ?? 2.5) + 2.5 * Math.min(10, slopes)) * this.business.mode.tolerance;
+    return (16 + 7 * (this.stars ?? 2.5) + 2.5 * Math.min(10, slopes)) * this.business.mode.tolerance * this.mountain.wealth;
   }
 
   /** Skiers a hotel can attract at the moment. */
@@ -528,10 +583,11 @@ export class Resort {
     );
     const variety = Math.min(1.1, 0.68 + 0.08 * slopes);
     const comfortable = room * variety * (0.5 + 0.55 * (this.mood ?? 0.5));
-    const day = DAY_GUESTS * clamp(0.3 + 0.24 * (this.stars ?? 2.5), 0.4, 1.4);
+    const { bus, plane } = this.mountain.contracts;
+    const day = DAY_GUESTS * this.mountain.market * clamp(0.3 + 0.24 * (this.stars ?? 2.5), 0.4, 1.4);
     const staying = this.buildings.reduce((sum, b) => sum + this.bookings(b.type), 0);
     const reach =
-      (CONTRACTS.bus[this.contracts.bus - 1]?.reach ?? 0) + (CONTRACTS.plane[this.contracts.plane - 1]?.reach ?? 0) + (this.trainRuns ? TRAIN.reach : 0);
+      (bus[this.contracts.bus - 1]?.reach ?? 0) + (plane[this.contracts.plane - 1]?.reach ?? 0) + (this.trainRuns ? TRAIN.reach : 0);
     // Snow is the reason people come. In a thin winter many go elsewhere.
     const snow = clamp(0.55 + this.weather.snow / 110, 0.6, 1.12) * SKIES[this.weather.sky].draw;
     const price = clamp(2 - this.business.prices.pass / this.fairPass, 0.03, 1.4);
@@ -543,8 +599,14 @@ export class Resort {
 
   step(): void {
     if (this.business.closed) return;
-    if (this.nightDue) this.groomAll();
+    if (this.nightDue) {
+      this.groomAll();
+      this.openAgain();
+    }
+    if (!this.closing && this.lastCall) this.close();
+    if (this.closing) this.closedFor += STEP;
     this.time += STEP;
+    this.turnLifts();
     for (const entry of this.complaints.values()) entry.weight *= 1 - STEP / MEMORY;
     this.arrive();
     this.board();
@@ -552,6 +614,87 @@ export class Resort {
     this.guests = this.guests.filter(g => g.place >= 0);
     this.countGuests();
     if (++this.steps % BILL_EVERY === 0) this.bill(STEP * BILL_EVERY);
+  }
+
+  /** Chairs only move while the lift runs: always by day, and until its last guest is off in the evening. */
+  private turnLifts(): void {
+    const busy = this.closing ? new Set(this.guests.flatMap(g => (g.edge && g.edge.kind !== 'ski' && g.doing !== 'walking' ? [g.edge.lift.id] : []))) : null;
+    for (const lift of this.lifts) if (!busy || busy.has(lift.id)) lift.clock += STEP * (busy ? NIGHT.hurry.lift : 1);
+  }
+
+  /** Whether the evening before a night has come. */
+  private get lastCall(): boolean {
+    const { weeks, elapsed } = this.business;
+    return (weeks + 1) % NIGHT.every === 0 && elapsed > WEEK - NIGHT.lastCall && this.slopes.length > 0;
+  }
+
+  /** The end of the ski day: nobody gets on a lift any more, unless it is the only way home. */
+  close(): void {
+    if (this.closing) return;
+    this.closing = true;
+    this.closedFor = 0;
+    this.tell('The lifts stop for today. The last guests ski down.');
+    for (const lift of this.lifts) lift.queue = [];
+    for (const guest of this.guests) {
+      if (guest.exit || guest.doing === 'riding' || guest.doing === 'skiing') continue;
+      guest.table = null;
+      this.decide(guest);
+      if (!guest.exit) guest.thought = 'Last run of the day!';
+    }
+    this.countGuests();
+  }
+
+  /** Guests on their way home. Money and weather wait. Returns false once everyone is down. */
+  stepClosing(): boolean {
+    this.time += STEP;
+    this.closedFor += STEP;
+    this.turnLifts();
+    this.board();
+    for (const guest of this.guests) this.move(guest);
+    this.guests = this.guests.filter(g => g.place >= 0);
+    this.countGuests();
+    return this.guests.length > 0;
+  }
+
+  /** Ski patrol brings down whoever is still up there. */
+  fetchEveryone(): void {
+    for (const lift of this.lifts) lift.queue = [];
+    for (const guest of this.guests) if (guest.stays || (!guest.exit && this.wantsMore(guest))) this.sleep(guest);
+    this.guests = [];
+    this.countGuests();
+  }
+
+  /** A new day: guests who stay come out again, a few at a time. */
+  openAgain(): void {
+    this.closing = false;
+  }
+
+  private wantsMore(guest: Guest): boolean {
+    return guest.runs < guest.runsWanted && guest.mood >= MOOD.leaveBelow;
+  }
+
+  private doorOf(guest: Guest): Point {
+    return { ...(this.buildings.find(b => b.id === guest.hotel)?.at ?? this.village) };
+  }
+
+  private sleep(guest: Guest): void {
+    this.asleep.push({ ...guest, at: this.doorOf(guest), edge: null, table: null, doing: 'walking', stays: true, exit: undefined, speed: 0, done: 0, waited: 0 });
+  }
+
+  private wakeUp(): void {
+    if (this.asleep.length === 0) return;
+    const ways = GUEST_KINDS.flatMap(kind => this.network.routes[kind].from[this.network.village]);
+    const lifts = new Set(ways.flatMap(e => (e.kind === 'ride' ? [e.lift] : [])));
+    this.waking += Math.max(0.5, [...lifts].reduce((sum, l) => sum + perSecond(l.type), 0) * WAKING) * STEP;
+    if (this.waking < 1) return;
+    this.waking--;
+    const guest = this.asleep.shift()!;
+    this.guests.push(guest);
+    Object.assign(guest, { at: this.doorOf(guest), place: this.network.village, stays: false, thought: 'Good morning, mountain!' });
+    // Everyone has breakfast at home.
+    guest.hunger = Math.min(guest.hunger, this.random() * NEEDS.hungryAfter);
+    guest.mood = Math.min(1, guest.mood + MOOD.rested);
+    this.decide(guest);
   }
 
   // Snow
@@ -606,7 +749,7 @@ export class Resort {
     for (const slope of this.slopes) slope.skiers = 0;
     const serving = new Map<number, number>();
     const serve = (id: number | null | undefined) => id != null && serving.set(id, (serving.get(id) ?? 0) + 1);
-    for (const { doing, edge, hotel, rental, school, table } of this.guests) {
+    for (const { doing, edge, hotel, rental, school, table } of this.everyone) {
       if (doing === 'skiing' && edge?.kind === 'ski') (edge.slope as SlopeState).skiers++;
       serve(hotel);
       serve(rental);
@@ -620,10 +763,11 @@ export class Resort {
     const { business } = this;
     const { pass, rooms, food } = business.prices;
     const days = (CROWD.each * SKI_DAYS * seconds) / WEEK;
-    business.earn('passes', this.guests.length * days * pass);
+    // Whoever is still at breakfast has a pass already.
+    business.earn('passes', this.everyone.length * days * pass);
     const types = new Map(this.buildings.map(b => [b.id, b.type]));
-    for (const { hotel, rental, school, fedBy, way } of this.guests) {
-      const paid = days * WAYS[way].spend;
+    for (const { hotel, rental, school, fedBy, way } of this.everyone) {
+      const paid = days * WAYS[way].spend * this.mountain.wealth;
       // A bed is used once a night, not once for each visit.
       if (hotel !== null) business.earn('rooms', (paid * HOTELS[types.get(hotel)!]!.price * LEVELS[rooms].price) / 3, hotel);
       if (rental !== null) business.earn('rental', paid * PRICES.rental, rental);
@@ -640,7 +784,10 @@ export class Resort {
     if (end === 'closed') this.tell('The resort is out of money and has closed.');
     const opened = this.buildings.find(b => b.opens === business.weeks);
     if (opened) this.tell('The first train arrives! The railway is open.', 'goal');
-    if (business.weeks % NIGHT.every === 0 && this.slopes.length > 0) this.nightDue = true;
+    if (business.weeks % NIGHT.every === 0) {
+      if (this.slopes.length > 0) this.nightDue = true;
+      else this.openAgain();
+    }
     if (business.week === 1) this.weather.startWinter();
     if (business.week === 1 && end === 'fine') {
       this.seasonStart = null;
@@ -654,11 +801,13 @@ export class Resort {
   }
 
   private arrive(): void {
+    if (this.closing) return;
+    this.wakeUp();
     const { rooms, came } = this;
     const free = WAY_NAMES.map(way => Math.max(0, rooms[way] - came[way]));
-    const missing = Math.min(this.demand - this.guests.length, free.reduce((sum, n) => sum + n, 0));
+    const missing = Math.min(this.demand - this.everyone.length, free.reduce((sum, n) => sum + n, 0));
     if (missing <= 0) return;
-    this.arriving += Math.min(4, 0.3 + missing / 25) * STEP;
+    this.arriving += Math.min(3.4, 0.25 + missing / 30) * STEP;
     while (this.arriving >= 1 && this.guests.length < CROWD.max) {
       this.arriving--;
       if (!free.some(n => n > 0)) return;
@@ -753,9 +902,21 @@ export class Resort {
     else this.complaints.set(key, { complaint, weight });
   }
 
+  /** Ends a guest's day. They walk home from the village, or are gone at once if they are somewhere else. */
   private leave(guest: Guest): void {
-    guest.place = -1;
     guest.edge = null;
+    guest.table = null;
+    // Only the evening sends them home: tomorrow they go on, and make up their mind later.
+    guest.stays = this.closing && this.wantsMore(guest);
+    const door = this.doorOf(guest);
+    if (distance(guest.at, door) < 700 && guest.place === this.network.village) {
+      guest.exit = door;
+      guest.doing = 'walking';
+    } else {
+      guest.place = -1;
+      if (guest.stays) this.sleep(guest);
+    }
+    if (guest.stays) return;
     const { service, rooms, food } = this.business.prices;
     const feel =
       SERVICE[service].mood + (guest.hotel === null ? 0 : LEVELS[rooms].mood) + (guest.fedBy === null ? 0 : LEVELS[food].mood);
@@ -782,9 +943,9 @@ export class Resort {
     const { village, routes } = this.network;
     const { from, home } = routes[guest.kind];
     const options = from[guest.place];
-    const goingHome = guest.runs >= guest.runsWanted || guest.mood < MOOD.leaveBelow;
+    const goingHome = this.closing || guest.runs >= guest.runsWanted || guest.mood < MOOD.leaveBelow;
     if (guest.place === village && (goingHome || options.length === 0)) {
-      if (options.length === 0 && guest.runs === 0) {
+      if (options.length === 0 && guest.runs === 0 && !this.closing) {
         guest.mood = 0.25;
         this.complain({ kind: 'noSlopes', guest: guest.kind });
       } else if (guest.runs >= 4 && guest.seen.size < 3) {
@@ -864,6 +1025,12 @@ export class Resort {
   }
 
   private move(guest: Guest): void {
+    if (guest.exit) {
+      if (!this.walk(guest, guest.exit)) return;
+      guest.place = -1;
+      if (guest.stays) this.sleep(guest);
+      return;
+    }
     guest.hunger += STEP;
     if (guest.hunger > NEEDS.crossAfter && guest.hunger - STEP <= NEEDS.crossAfter) {
       guest.fedBy = null;
@@ -895,7 +1062,7 @@ export class Resort {
       case 'riding': {
         if (edge.kind === 'ski') return;
         const { lift } = edge;
-        guest.done += LIFTS[lift.type].speed * seconds;
+        guest.done += LIFTS[lift.type].speed * seconds * (this.closing ? NIGHT.hurry.lift : 1);
         const f = Math.min(1, guest.done / lift.length);
         const [a, b] = edge.kind === 'ride' ? [lift.bottom, lift.top] : [lift.top, lift.bottom];
         guest.at = { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f };
@@ -914,7 +1081,7 @@ export class Resort {
         const wanted = GUESTS[guest.kind].speed * clamp(0.5 + 2.2 * grade, 0.45, 1.5);
         const target = Math.min(wanted, 2.5 + (length - from) * 0.09);
         guest.speed = Math.max(1.5, guest.speed + clamp(target - guest.speed, -5 * seconds, 2.2 * seconds));
-        guest.done += guest.speed * seconds;
+        guest.done += guest.speed * seconds * (this.closing ? NIGHT.hurry.ski : 1);
         this.scrape(guest, edge.slope as SlopeState, from, edge.start + guest.done);
         const at = Math.min(edge.end, edge.start + guest.done);
         guest.at = along(path, at);
@@ -985,14 +1152,15 @@ export class Resort {
         id, staff: 0, power: cannons ? Math.round(length * SNOW.cannon.powerPerMeter) : 0, upkeep: length * RUNNING.slopePerMeter * (width / SLOPE_WIDTH),
       })),
       ...this.buildings.map(({ id, type, price }) => ({ id, staff: BUILDINGS[type].staff, power: BUILDINGS[type].power, upkeep: price * RUNNING.upkeep, transport: type === 'station' ? TRAIN.weeklyCost : 0 })),
-      ...(['bus', 'plane'] as const).map((way, i) => ({ id: -1 - i, staff: 0, power: 0, upkeep: 0, transport: CONTRACTS[way][this.contracts[way] - 1]?.weekly ?? 0 })),
+      ...(['bus', 'plane'] as const).map((way, i) => ({ id: -1 - i, staff: 0, power: 0, upkeep: 0, transport: this.mountain.contracts[way][this.contracts[way] - 1]?.weekly ?? 0 })),
     ];
     const standing = new Set(this.buildings.map(b => b.id));
     const edges = GUEST_KINDS.map(kind => this.network.routes[kind].from.flat());
-    for (const guest of this.guests) {
+    for (const guest of this.everyone) {
       for (const role of ['hotel', 'rental', 'school', 'fedBy'] as const) {
         if (guest[role] !== null && !standing.has(guest[role])) guest[role] = null;
       }
+      if (guest.exit || guest.stays) continue;
       const old = guest.edge;
       const covered = old?.kind === 'ski' ? old.start + guest.done : 0;
       const same = old && edges[GUEST_KINDS.indexOf(guest.kind)].find(e =>
@@ -1026,7 +1194,10 @@ export class Resort {
       }
     });
     guest.doing = 'walking';
-    if (nearest < 0) this.leave(guest);
+    if (nearest < 0) {
+      guest.place = -1;
+      this.leave(guest);
+    }
     else this.arriveAt(guest, nearest);
   }
 
@@ -1051,6 +1222,7 @@ export class Resort {
       goals: [...this.goals],
       arrived: { ...this.arrived },
       nightDue: this.nightDue,
+      ...(this.land ? { village: this.village } : {}),
       ...(live ? { live: this.saveLive() } : {}),
       ...(this.seasonStart ? { seasonStart: this.seasonStart } : {}),
     };
@@ -1058,6 +1230,12 @@ export class Resort {
 
   private saveLive(): Live {
     const { elapsed, now, items, lastItems } = this.business;
+    const pack = ({ edge, table, seen, ...rest }: Guest): SavedGuest => ({
+      ...rest,
+      edge: edge && { kind: edge.kind, id: thingOf(edge), start: startAt(edge), to: edge.to },
+      table: table?.id ?? null,
+      seen: [...seen],
+    });
     return {
       time: this.time,
       elapsed,
@@ -1065,20 +1243,16 @@ export class Resort {
       items: [...items],
       lastItems: [...lastItems],
       complaints: [...this.complaints.values()].map(({ complaint, weight }) => ({ complaint, weight })),
-      guests: this.guests.map(({ edge, table, seen, ...rest }) => ({
-        ...rest,
-        edge: edge && { kind: edge.kind, id: thingOf(edge), start: startAt(edge), to: edge.to },
-        table: table?.id ?? null,
-        seen: [...seen],
-      })),
+      guests: this.guests.filter(g => !g.stays).map(pack),
+      asleep: [...this.asleep, ...this.guests.filter(g => g.stays)].map(pack),
       queues: this.lifts.map(l => [l.id, l.queue.map(g => g.id)]),
     };
   }
 
   /** Rebuilds a saved resort. Throws if the data makes no sense. */
-  static load(terrain: Terrain, village: Point, seed: number, saved: Saved): Resort {
+  static load(terrain: Terrain, village: Point, seed: number, saved: Saved, place: { mountain: Mountain; land: Land } | null = null): Resort {
     if (saved.version !== 1) throw new Error('Unknown save version');
-    const resort = new Resort(terrain, village, seed, saved.mode);
+    const resort = new Resort(terrain, village, seed, saved.mode, place);
     const { business } = resort;
     Object.assign(business, structuredClone(saved.business));
     if (![business.money, business.loan, business.weeks, business.campaign, business.prices.pass, saved.left].every(Number.isFinite)) {
@@ -1091,17 +1265,17 @@ export class Resort {
     if (business.last) business.last = { ...emptyBooks(), ...business.last };
     if (saved.weather) resort.weather.restore(saved.weather);
     if (saved.contracts) {
-      for (const way of ['bus', 'plane'] as const) resort.contracts[way] = clamp(Math.floor(saved.contracts[way]) || 0, 0, CONTRACTS[way].length);
+      for (const way of ['bus', 'plane'] as const) resort.contracts[way] = clamp(Math.floor(saved.contracts[way]) || 0, 0, resort.mountain.contracts[way].length);
     }
     if (saved.rail && saved.rail.length > 1) resort.layRail(saved.rail);
     for (const goal of saved.goals ?? []) resort.goals.add(goal);
     Object.assign(resort.arrived, saved.arrived);
     resort.nightDue = saved.nightDue ?? false;
-    const ids = [...saved.lifts, ...saved.slopes, ...saved.buildings, ...(saved.live?.guests ?? [])].map(o => o.id ?? 0);
+    const ids = [...saved.lifts, ...saved.slopes, ...saved.buildings, ...(saved.live?.guests ?? []), ...(saved.live?.asleep ?? [])].map(o => o.id ?? 0);
     resort.nextId = ids.reduce((high, id) => Math.max(high, id), 0) + 1;
     for (const { type, bottom, top, id, ...rest } of saved.lifts) {
       const plan = planLift(terrain, type, bottom, top);
-      if (!plan.problem) resort.lifts.push({ ...plan, ...rest, id: id ?? resort.nextId++, queue: [], turn: 0 });
+      if (!plan.problem) resort.lifts.push({ ...plan, ...rest, id: id ?? resort.nextId++, queue: [], turn: 0, clock: 0 });
     }
     for (const { points, id, width, wear, cannons = false, made = 0, ...rest } of saved.slopes) {
       const plan = planSlope(terrain, points, clamp(width ?? SLOPE_WIDTH, WIDTHS.min, WIDTHS.max));
@@ -1133,6 +1307,7 @@ export class Resort {
       // A guest whose way can't be found has gone home.
       if (way || eats) this.guests.push({ ...rest, way: rest.way ?? 'car', edge: way ?? null, table: eats, seen: new Set(seen) });
     }
+    this.asleep = (live.asleep ?? []).map(({ seen, ...rest }) => ({ ...rest, edge: null, table: null, exit: undefined, seen: new Set(seen) }));
     const byId = new Map(this.guests.map(g => [g.id, g]));
     for (const [id, waiting] of live.queues) {
       const lift = this.lifts.find(l => l.id === id);

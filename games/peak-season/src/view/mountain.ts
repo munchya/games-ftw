@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import { seeded } from '../../../shared/random';
 import { BUILDINGS } from '../data/buildings';
 import type { Mountain } from '../data/mountains';
+import type { Land } from '../sim/land';
 import type { Resort } from '../sim/resort';
 import { colorFor } from '../sim/slope';
-import { distance, type Terrain } from '../sim/terrain';
+import { distance, type Point, type Terrain } from '../sim/terrain';
 import type { Weather } from '../sim/weather';
-import { FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } from './world';
+import { paintGround } from './paint';
+import { TownView } from './town';
+import { dispose, FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } from './world';
 
 const SNOW = new THREE.Color(0xfbfdff);
 const SHADE = new THREE.Color(0xdce8f8);
@@ -56,9 +59,18 @@ function surroundings(terrain: Terrain): (x: number, z: number) => number {
 const GRASS = new THREE.Color(0x9c9a6c);
 const EARTH = new THREE.Color(0x8b7b5e);
 
+interface Spot extends Point {
+  size: number;
+  turn: number;
+}
+
 export class MountainView {
   /** 1 shows a line every 20 m of height, and a bold one every 100 m. */
   private readonly lines = { value: 0 };
+  /** 1 marks where nothing can be built. */
+  private readonly warn = { value: 0 };
+  private readonly paint: ReturnType<typeof paintGround>;
+  private readonly town: TownView;
   /** The colors under deep snow, and how easily each spot loses its snow. */
   private readonly deep: Float32Array;
   private readonly windy: Float32Array;
@@ -68,18 +80,27 @@ export class MountainView {
   private readonly natural: THREE.BufferAttribute;
   private readonly steepness: THREE.BufferAttribute;
   private readonly trees: THREE.InstancedMesh;
-  private readonly spots: { x: number; z: number; size: number; turn: number }[] = [];
+  private readonly spots: Spot[] = [];
+  private readonly rocks: THREE.InstancedMesh;
+  private readonly crags: Spot[] = [];
 
   constructor(
     private readonly terrain: Terrain,
     mountain: Mountain,
+    ground: Land,
   ) {
     const { side, cell, heights, size } = terrain;
     const woods = patches(11, 420);
     const detail = patches(12, 130);
     const land = surroundings(terrain);
+    this.paint = paintGround(ground);
+    this.town = new TownView(terrain, ground);
     /** 0 on open ground, 1 in thick forest. */
     const forest = (x: number, z: number): number => {
+      if (terrain.inside({ x, z })) {
+        const kind = ground.at({ x, z });
+        return kind === 'forest' || kind === 'wild' ? 1 : kind === 'scrub' ? 0.12 : 0;
+      }
       const h = land(x, z);
       const tall = 1 - between(h, mountain.treeLine - 160, mountain.treeLine + 60);
       return tall * between(woods(x, z) * 0.7 + detail(x, z) * 0.3, 0.36, 0.56) * (1 - between(terrain.grade(x, z), 0.75, 1));
@@ -97,7 +118,7 @@ export class MountainView {
         const grade = terrain.grade(x, z);
         position.set([x * SCALE, heights[i] * SCALE, z * SCALE], i * 3);
         tone.copy(SNOW).lerp(SHADE, between(detail(x, z), 0.4, 0.9) * 0.5);
-        tone.lerp(WOODS, forest(x, z) * 0.8).lerp(ROCK, between(grade + (detail(x, z) - 0.5) * 0.25, 0.62, 0.95) * 0.85);
+        tone.lerp(ROCK, between(grade + (detail(x, z) - 0.5) * 0.25, 0.7, 1.05) * 0.6);
         natural.set([tone.r, tone.g, tone.b], i * 3);
         const color = colorFor(grade);
         tone.copy(SNOW).lerp(mark.set(color ? SLOPE_COLORS[color] : FORBIDDEN), 0.5);
@@ -123,28 +144,41 @@ export class MountainView {
     this.smoothEdge(this.ground, land);
     const surface = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     surface.onBeforeCompile = shader => {
-      shader.uniforms.lines = this.lines;
-      shader.vertexShader = `varying float vUp;\n${shader.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\n vUp = position.y * 100.0;');
-      shader.fragmentShader = `uniform float lines;\nvarying float vUp;\n${shader.fragmentShader}`.replace(
+      // Values that differ between mountains have to be uniforms: three.js reuses the compiled shader.
+      Object.assign(shader.uniforms, { across: { value: size * SCALE }, lines: this.lines, warn: this.warn, paint: { value: this.paint.color }, mask: { value: this.paint.mask } });
+      shader.vertexShader = `uniform float across;\nvarying float vUp;\nvarying vec2 vMap;\n${shader.vertexShader}`.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\n vUp = position.y * 100.0;\n vMap = position.xz / across;`,
+      );
+      shader.fragmentShader = `uniform float lines;\nuniform float warn;\nuniform sampler2D paint;\nuniform sampler2D mask;\nvarying float vUp;\nvarying vec2 vMap;\n${shader.fragmentShader}`
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.28, onMap.b);')
+        .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        vec3 onMap = texture2D(mask, vMap).rgb;
+        diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(paint, vMap).rgb, onMap.r);
+        float stripe = step(0.5, fract((vMap.x + vMap.y) * 110.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.1, 0.45), warn * smoothstep(0.35, 0.6, onMap.g) * (0.16 + 0.3 * stripe));
         float fine = 1.0 - min(abs(fract(vUp / 20.0 - 0.5) - 0.5) / fwidth(vUp / 20.0), 1.0);
         float bold = 1.0 - min(abs(fract(vUp / 100.0 - 0.5) - 0.5) / fwidth(vUp / 100.0) / 1.8, 1.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.2, 0.32), lines * max(fine * 0.3, bold * 0.75));`,
       );
     };
-    const ground = new THREE.Mesh(this.ground, surface);
-    ground.receiveShadow = true;
-    ground.castShadow = true;
+    const floor = new THREE.Mesh(this.ground, surface);
+    floor.receiveShadow = true;
+    floor.castShadow = true;
 
-    this.group.add(ground, this.outland(land, forest));
+    this.group.add(floor, this.town.group, this.outland(land, forest));
 
     const random = seeded(5);
-    const gap = 58;
+    const gap = 46;
     for (let z = gap; z < size - gap; z += gap) {
       for (let x = gap; x < size - gap; x += gap) {
         const spot = { x: x + (random() - 0.5) * gap, z: z + (random() - 0.5) * gap, size: 0.75 + random() * 0.6, turn: random() * 6 };
-        if (random() < forest(spot.x, spot.z) * 0.92) this.spots.push(spot);
+        const kind = ground.at(spot);
+        if ((kind === 'rock' && random() < 0.75) || (kind === 'scree' && random() < 0.18)) this.crags.push({ ...spot, size: spot.size * (kind === 'rock' ? 1 : 0.45) });
+        if (random() > forest(spot.x, spot.z) * 0.94) continue;
+        if (!ground.houseNear(spot, 14) && !ground.roadNear(spot, 12) && !ground.streamNear(spot, 8)) this.spots.push(spot);
       }
     }
     const cone = (radius: number, height: number, y: number, hex: number) =>
@@ -153,6 +187,22 @@ export class MountainView {
     this.trees = new THREE.InstancedMesh(tree, toy, this.spots.length);
     this.trees.castShadow = true;
     this.trees.frustumCulled = false;
+
+    const stone = new THREE.IcosahedronGeometry(0.15, 1);
+    const { position: corners } = stone.attributes;
+    for (let i = 0; i < corners.count; i++) {
+      // Points that belong together have to move together.
+      const push = 1 + 0.3 * Math.sin(corners.getX(i) * 47 + corners.getY(i) * 31 + corners.getZ(i) * 59);
+      corners.setXYZ(i, corners.getX(i) * push, corners.getY(i) * push * 0.75, corners.getZ(i) * push);
+    }
+    stone.computeVertexNormals();
+    const rock = painted(stone, 0x77737d);
+    // Snow lies on the flatter sides.
+    for (let i = 0; i < rock.attributes.color.count; i++) if (rock.attributes.normal.getY(i) > 0.72) rock.attributes.color.setXYZ(i, 0.93, 0.96, 1);
+    this.rocks = new THREE.InstancedMesh(rock, toy, Math.max(1, this.crags.length));
+    this.rocks.count = this.crags.length;
+    this.rocks.castShadow = this.rocks.receiveShadow = true;
+    this.rocks.frustumCulled = false;
 
     // The forest thins out past the map instead of stopping at a line.
     const outside: THREE.Matrix4[] = [];
@@ -169,7 +219,7 @@ export class MountainView {
     const others = new THREE.InstancedMesh(tree, toy, outside.length);
     outside.forEach((matrix, i) => others.setMatrixAt(i, matrix));
     others.frustumCulled = false;
-    this.group.add(this.trees, others);
+    this.group.add(this.trees, this.rocks, others);
   }
 
   /** The same light on both sides of the line where the real map ends. */
@@ -228,6 +278,7 @@ export class MountainView {
 
   /** Clears the trees from everything that has been built. */
   clearFor(resort: Resort): void {
+    this.town.sync(resort);
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -244,7 +295,7 @@ export class MountainView {
         });
         return { points: Array.from({ length: count + 1 }, (_, i) => step(i)), width: 26 };
       }),
-      { points: [resort.village], width: 150 },
+      { points: [resort.village], width: 75 },
     ];
     // Marks the ground near each line, so thousands of trees need only one lookup each.
     const cell = 20;
@@ -260,18 +311,22 @@ export class MountainView {
         }
       }
     }
-    this.spots.forEach(({ x, z, size, turn: angle }, i) => {
+    const plant = (mesh: THREE.InstancedMesh, spots: Spot[], sink: number) => {
+      spots.forEach(({ x, z, size, turn: angle }, i) => {
       const cleared = taken.has(Math.round(z / cell) * 10_000 + Math.round(x / cell));
       turn.setFromAxisAngle(up, angle);
       const s = cleared ? 0 : size;
       matrix.compose(
-        new THREE.Vector3(x * SCALE, (this.terrain.height(x, z) - 3) * SCALE, z * SCALE),
+        new THREE.Vector3(x * SCALE, (this.terrain.height(x, z) - sink) * SCALE, z * SCALE),
         turn,
         new THREE.Vector3(s, s, s),
       );
-      this.trees.setMatrixAt(i, matrix);
-    });
-    this.trees.instanceMatrix.needsUpdate = true;
+        mesh.setMatrixAt(i, matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+    plant(this.trees, this.spots, 3);
+    plant(this.rocks, this.crags, 1);
   }
 
   /** Lets grass and earth show where there is little snow. */
@@ -289,6 +344,18 @@ export class MountainView {
       array[k + 2] = this.deep[k + 2] + (ground.b - this.deep[k + 2]) * bare;
     }
     this.natural.needsUpdate = true;
+  }
+
+  /** Stripes over lakes, cliffs and wildlife areas. */
+  showBlocked(on: boolean): void {
+    this.warn.value = on ? 1 : 0;
+  }
+
+  dispose(): void {
+    this.town.dispose();
+    this.paint.color.dispose();
+    this.paint.mask.dispose();
+    dispose(this.group);
   }
 
   showLines(on: boolean): void {

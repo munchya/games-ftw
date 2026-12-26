@@ -6,19 +6,22 @@ import { LIFTS } from './data/lifts';
 import { profit } from './sim/business';
 import { along } from './sim/slope';
 import { WEEKS_IN_WINTER } from './data/money';
-import { KOPAONIK, MAP_SIDE } from './data/mountains';
-import heightsUrl from './data/terrain/kopaonik.bin?url';
+import { FILES } from './data/files';
+import { MAP_SIDE, type Mountain, type MountainId, MOUNTAINS } from './data/mountains';
+import { describeGround, Land, type MapFile, pointsOf } from './sim/land';
 import { Night } from './sim/night';
-import { Resort, STEP } from './sim/resort';
-import { decodeHeights, type Point, Terrain } from './sim/terrain';
+import { Resort, type Saved, STEP, villageOf } from './sim/resort';
+import { decodeHeights, distance, type Point, Terrain } from './sim/terrain';
 import { Hud, type Selected } from './ui/hud';
 import { closedScreen, startScreen } from './ui/screens';
-import { markPlaying, readSave, wasPlaying, writeSave } from './ui/storage';
+import { type Hovered, peekAt, villageThing } from './ui/peek';
+import { markPlaying, readMountain, readSave, wasPlaying, writeMountain, writeSave } from './ui/storage';
 import { el } from './ui/dom';
 import { Sound } from './ui/sound';
 import { Tools } from './ui/tools';
 import { GroomerViews } from './view/groomers';
 import { LiftViews } from './view/lifts';
+import { MarkView } from './view/marks';
 import { MountainView } from './view/mountain';
 import { createStage, type Stage } from './view/scene';
 import { SkierViews } from './view/skiers';
@@ -53,6 +56,10 @@ class Session {
   /** Names on the map: the highest and lowest places and the village. */
   private readonly places: { node: HTMLElement; at: Vector3 }[];
   private pointed: Point | null = null;
+  private readonly marks: MarkView;
+  /** What the mouse is on while no tool is chosen. */
+  private hovered: Hovered | null = null;
+  private looked = 0;
   private last = 0;
   private heard: { news: object | null; weeks: number; night: boolean };
   private readonly group = new Group();
@@ -78,6 +85,7 @@ class Session {
     this.skiers = new SkierViews(terrain);
     this.village = new VillageView(terrain, resort);
     this.groomers = new GroomerViews(terrain);
+    this.marks = new MarkView(resort);
     this.travel = new TravelView(terrain, resort);
     this.heard = { news: resort.news, weeks: resort.business.weeks, night: false };
     this.night = new Night(resort);
@@ -89,37 +97,46 @@ class Session {
       sound.cue('built');
       this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : slopes.some(s => s.id === id) ? { slope: id } : { building: id });
     });
-    this.hud = new Hud(KOPAONIK, resort, this.loop, this.tools, this.night, sound, { resetCamera: stage.resetCamera, leave });
-    this.group.add(this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.travel.group, this.weather.group, this.tools.preview);
+    this.hud = new Hud(resort, this.loop, this.tools, this.night, sound, { resetCamera: stage.resetCamera, leave });
+    this.group.add(this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.travel.group, this.weather.group, this.marks.group, this.tools.preview);
     stage.scene.add(this.group);
     this.places = this.name(terrain);
     this.hud.node.prepend(...this.places.map(p => p.node));
     root.append(this.hud.node);
   }
 
+  /** The most important first: names that would cover an earlier one stay hidden. */
   private name(terrain: Terrain): { node: HTMLElement; at: Vector3 }[] {
     const { heights, side, cell } = terrain;
+    const { land, village } = this.resort;
     let [high, low] = [0, 0];
     heights.forEach((h, i) => {
       if (h > heights[high]) high = i;
       if (h < heights[low]) low = i;
     });
     const spot = (i: number): Point => ({ x: (i % side) * cell, z: Math.floor(i / side) * cell });
-    const label = (text: string, p: Point) => ({
-      node: el('div', 'place', `${text} ${Math.round(terrain.height(p.x, p.z)).toLocaleString('en')} m`),
-      at: this.world(p, 25),
-    });
-    return [label('▲ Highest', spot(high)), label('▼ Lowest', spot(low)), label('Village', this.resort.village)];
+    const label = (text: string, p: Point, kind = '') => ({ node: el('div', `place ${kind}`, text), at: this.world(p, 25) });
+    const tall = (text: string, p: Point) => label(`${text} ${Math.round(terrain.height(p.x, p.z)).toLocaleString('en')} m`, p);
+    const peaks = (land?.map.peaks ?? []).map(([name, x, z]) => ({ name, x, z })).sort((a, b) => terrain.height(b.x, b.z) - terrain.height(a.x, a.z));
+    return [
+      tall('Village', village),
+      ...(peaks.some(p => distance(p, spot(high)) < 250) ? [] : [tall('▲ Highest', spot(high))]),
+      ...peaks.slice(0, 10).map(p => tall(`▲ ${p.name}`, p)),
+      tall('▼ Lowest', spot(low)),
+      ...(land?.map.lakes ?? []).slice(0, 6).map(([name, x, z]) => label(name, { x, z }, 'lake')),
+      ...pointsOf(land?.map.wild ?? []).map(p => label('Wildlife area', p, 'wild')),
+    ];
   }
 
   save(): void {
     // A closed resort is not worth coming back to; the last good week stays saved.
-    if (this.playing && !this.resort.business.closed) writeSave(storage, this.resort.save());
+    if (this.playing && !this.resort.business.closed) writeSave(storage, this.resort.mountain.id, this.resort.save());
   }
 
   end(): void {
     this.hud.node.remove();
     this.group.removeFromParent();
+    this.marks.dispose();
     // Models of buildings are shared between sessions, so only what belongs to this one goes.
     for (const part of [this.lifts.group, this.slopes.group, this.tools.preview]) dispose(part);
   }
@@ -129,7 +146,7 @@ class Session {
   }
 
   /** The guest, building, lift or slope drawn nearest to a click. */
-  private pick({ x, y }: Pixel): Selected {
+  private pick({ x, y }: Pixel, guests = true): Selected {
     const { resort, stage } = this;
     let best: Selected = null;
     let away = CLICK_REACH;
@@ -138,7 +155,7 @@ class Session {
       const d = Math.hypot(s.x - x, s.y - y) + bonus;
       if (d < away) [best, away] = [selected, d];
     };
-    for (const [id, at] of this.skiers.drawn) consider(at, { guest: id });
+    if (guests) for (const [id, at] of this.skiers.drawn) consider(at, { guest: id });
     for (const b of resort.buildings) {
       const middle = this.world(b.at, 14);
       // Buildings are big, so anywhere on them counts.
@@ -195,6 +212,14 @@ class Session {
     if (this.tools.active) this.tools.move(this.pointed);
   }
 
+  /** What a mouse resting on the map is on. */
+  private look(cursor: Pixel | null): Hovered | null {
+    if (!cursor || this.tools.active) return null;
+    const found = this.pick(cursor, false);
+    if (found && !('guest' in found)) return { id: 'lift' in found ? found.lift : 'slope' in found ? found.slope : found.building };
+    return this.pointed && villageThing(this.resort, this.pointed);
+  }
+
   key(key: string): void {
     if (key === 'Escape') this.hud.escape();
     else if (key === 'Enter') this.tools.finish();
@@ -203,7 +228,8 @@ class Session {
     else this.hud.key(key);
   }
 
-  frame(now: number, cursor: Pixel | null): void {
+  /** `mouse` is false for fingers, which can't hover. */
+  frame(now: number, cursor: Pixel | null, mouse: boolean): void {
     const { resort, stage, tools, hud, mountain } = this;
     this.loop.frame(now);
     const seconds = Math.min(0.1, (now - this.last) / 1000);
@@ -229,11 +255,12 @@ class Session {
     mountain.showSteepness(hud.steepness || lining);
     const heights = hud.steepness || lining || (tools.active !== null && tools.active in LIFTS);
     mountain.showLines(heights);
+    mountain.showBlocked(hud.steepness || tools.active !== null);
     mountain.showSnow(resort.weather);
     const far = stage.camera.position.distanceTo(stage.controls.target);
     // Drawn larger from far away, so the crowds stay visible.
     const size = Math.min(3.4, Math.max(1, far / 11));
-    this.lifts.update(resort.time);
+    this.lifts.update(resort.lifts);
     const { night } = this;
     const { dark } = night;
     const { weather } = this;
@@ -249,14 +276,28 @@ class Session {
     this.travel.update(clock, size);
     this.groomers.update(night, size);
     this.village.update(clock, size, dark);
-    // Everyone is indoors at night.
-    this.skiers.update(resort, this.lifts, resort.time, size * Math.max(0, 1 - dark * 1.4));
+    this.skiers.update(resort, this.lifts, resort.time, size);
+    if (now - this.looked > 60) {
+      this.looked = now;
+      this.hovered = this.look(mouse ? cursor : null);
+    }
+    const { hovered } = this;
+    const open = hud.selectedId;
+    const spot = hovered && 'what' in hovered ? hovered : null;
+    this.marks.show(hovered && 'id' in hovered ? hovered.id : open, spot);
+    root.classList.toggle('pointing', hovered !== null && 'id' in hovered);
     stage.render();
     const at = this.anchor();
-    hud.update(now, at && stage.toScreen(at), cursor, cursor && this.pointed);
+    // What is open already needs no second window.
+    const peek = hovered && !('id' in hovered && hovered.id === open) ? peekAt(resort, hovered) : null;
+    hud.update(now, at && stage.toScreen(at), cursor, cursor && this.pointed, peek);
+    const taken: Pixel[] = [];
+    // The goal and complaints stand in this corner.
+    const covered = (x: number, y: number) => x < 330 && y < 270;
     for (const { node, at: place } of this.places) {
       const { x, y } = stage.toScreen(place);
-      node.hidden = !heights || x < 0 || y < 60 || x > root.clientWidth || y > root.clientHeight - 70;
+      node.hidden = !heights || x < 0 || y < 60 || x > root.clientWidth || y > root.clientHeight - 70 || covered(x, y) || taken.some(t => Math.abs(t.x - x) < 130 && Math.abs(t.y - y) < 26);
+      if (!node.hidden) taken.push({ x, y });
       if (!node.hidden) node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
     }
     this.listen(far);
@@ -282,7 +323,7 @@ class Session {
       {
         wind: 0.12 + this.weather.wind * 0.3 + far / 300,
         skis: Math.min(1, skiing / 5) * close,
-        lifts: still ? 0 : lift * close,
+        lifts: still || night.closing ? 0 : lift * close,
         village: still ? 0 : near(resort.village, 600) * close * Math.min(1, resort.guests.length / 40),
         groomers: this.loop.paused ? 0 : Math.max(0, ...night.groomers.map(g => near(along(g.slope.path, g.at), 900))) * close,
       },
@@ -291,54 +332,124 @@ class Session {
   }
 }
 
-function start(stage: Stage, terrain: Terrain): void {
-  const mountain = new MountainView(terrain, KOPAONIK);
+/** A mountain that has been loaded. */
+interface Place {
+  mountain: Mountain;
+  terrain: Terrain;
+  land: Land;
+}
+
+const fetched = new Map<MountainId, Promise<Place>>();
+function fetchPlace(id: MountainId): Promise<Place> {
+  const get = async (url: string) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Mountain file: ${response.status}`);
+    return response;
+  };
+  const load = async (): Promise<Place> => {
+    const { heights, land, map } = FILES[id];
+    const [h, l, m] = await Promise.all([
+      get(heights).then(r => r.arrayBuffer()),
+      get(land).then(r => r.arrayBuffer()),
+      get(map).then(r => r.json() as Promise<MapFile>),
+    ]);
+    const mountain = MOUNTAINS[id];
+    return { mountain, terrain: new Terrain(decodeHeights(h), MAP_SIDE, mountain.size), land: new Land(new Uint8Array(l), mountain.size, m) };
+  };
+  let place = fetched.get(id);
+  if (!place) {
+    fetched.set(id, (place = load()));
+    // So the next try asks again.
+    place.catch(() => fetched.delete(id));
+  }
+  return place;
+}
+
+function start(stage: Stage, first: Place): void {
   const sound = new Sound(storage);
   for (const event of ['pointerdown', 'keydown']) document.addEventListener(event, () => sound.unlock());
-  stage.scene.add(mountain.group);
-  let session: Session;
+  let place = first;
+  let view = new MountainView(place.terrain, place.mountain, place.land);
+  stage.scene.add(view.group);
+  let session: Session | undefined;
   let overlay: HTMLElement | null = null;
 
   const show = (screen: HTMLElement | null) => {
     overlay?.remove();
     overlay = screen;
     if (screen) {
-      session.loop.paused = true;
+      if (session) session.loop.paused = true;
       root.append(screen);
     }
-    session.hud.node.inert = screen !== null;
+    if (session) session.hud.node.inert = screen !== null;
+  };
+  const begin = (resort: Resort, playing: boolean) => {
+    session?.end();
+    // Older resorts have their village somewhere else.
+    stage.show(place.terrain, resort.village);
+    session = new Session(resort, stage, view, sound, menu);
+    session.playing = playing;
   };
   const open = (resort: Resort) => {
-    session?.end();
-    session = new Session(resort, stage, mountain, sound, menu);
-    session.playing = true;
+    begin(resort, true);
     markPlaying(tab, true);
     show(null);
   };
-  const load = (saved: Parameters<typeof Resort.load>[3]): Resort | null => {
+  const fresh = (mode: Saved['mode']) => new Resort(place.terrain, place.mountain.village, newSeed(), mode, place);
+  const load = (saved: Saved | null): Resort | null => {
+    if (!saved) return null;
     try {
-      return Resort.load(terrain, KOPAONIK.village, newSeed(), saved);
+      return Resort.load(place.terrain, villageOf(place.mountain, saved), newSeed(), saved, place);
     } catch (error) {
       console.error(error);
       return null;
     }
   };
   const menu = () => {
-    session.save();
+    session?.save();
     markPlaying(tab, false);
-    const saved = readSave(storage);
+    const saves = Object.fromEntries(Object.values(MOUNTAINS).map(m => [m.id, readSave(storage, m.id)])) as Record<MountainId, Saved | null>;
     // Checked here, so Continue never leads to a broken resort.
-    const usable = saved && load(saved) ? saved : null;
+    const saved = saves[place.mountain.id];
+    if (!load(saved)) saves[place.mountain.id] = null;
     show(
-      startScreen(KOPAONIK, usable, () => open(load(usable!)!), mode => {
-        open(new Resort(terrain, KOPAONIK.village, newSeed(), mode));
+      startScreen(place.mountain, saves, travel, () => open(load(saved)!), mode => {
+        open(fresh(mode));
         stage.resetCamera();
       }),
     );
   };
+  /** Whatever is saved, or an empty mountain, shows behind the start screen. */
+  const settle = () => {
+    begin(load(readSave(storage, place.mountain.id)) ?? fresh('bluebird'), false);
+    stage.resetCamera();
+  };
+  const travel = async (id: MountainId) => {
+    const screen = overlay;
+    if (screen) screen.inert = true;
+    screen?.classList.add('busy');
+    try {
+      place = await fetchPlace(id);
+    } catch (error) {
+      console.error(error);
+      if (screen) screen.inert = false;
+      screen?.classList.remove('busy');
+      screen?.querySelector('.about')?.replaceChildren('This mountain could not be loaded. Check your connection and try again.');
+      return;
+    }
+    writeMountain(storage, id);
+    session?.end();
+    session = undefined;
+    view.dispose();
+    view = new MountainView(place.terrain, place.mountain, place.land);
+    stage.scene.add(view.group);
+    settle();
+    menu();
+  };
 
   const clicks = new ClickTracker();
   let cursor: Pixel | null = null;
+  let mouse = true;
   const local = (event: PointerEvent): Pixel => {
     const rect = canvas.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -349,71 +460,68 @@ function start(stage: Stage, terrain: Terrain): void {
   const moved = (event: PointerEvent) => {
     if (!event.isPrimary) return;
     cursor = local(event);
+    mouse = event.pointerType !== 'touch';
     clicks.move(cursor);
-    session.move(cursor);
+    session?.move(cursor);
   };
   canvas.addEventListener('pointermove', moved);
   // The first sign of the pointer after a menu closes can be this, without a move.
   canvas.addEventListener('pointerenter', moved);
   canvas.addEventListener('pointerleave', () => {
     cursor = null;
-    session.move(null);
+    session?.move(null);
   });
   canvas.addEventListener('pointerup', event => {
-    if (event.isPrimary && event.button === 0 && clicks.up(local(event))) session.click(local(event));
+    if (event.isPrimary && event.button === 0 && clicks.up(local(event))) session?.click(local(event));
   });
   document.addEventListener('keydown', event => {
     if (overlay || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target instanceof HTMLButtonElement && (event.key === 'Enter' || event.key === ' ')) return;
     if (event.key === ' ') event.preventDefault();
-    session.key(event.key);
+    session?.key(event.key);
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && !overlay) session.save();
+    if (document.hidden && !overlay) session?.save();
   });
   // Also when the page is closed or reloaded.
   window.addEventListener('pagehide', () => {
-    if (!overlay) session.save();
+    if (!overlay) session?.save();
   });
 
   new ResizeObserver(() => stage.resize(root.clientWidth, root.clientHeight)).observe(root);
   stage.resize(root.clientWidth, root.clientHeight);
-  stage.resetCamera();
-
-  // Whatever is saved, or an empty mountain, shows behind the start screen.
-  const saved = readSave(storage);
-  const usable = saved && load(saved);
-  session = new Session(usable || new Resort(terrain, KOPAONIK.village, newSeed(), 'bluebird'), stage, mountain, sound, menu);
+  settle();
   // After a reload in the middle of a game, the game simply goes on.
-  const again = usable && wasPlaying(tab) ? load(saved) : null;
+  const again = wasPlaying(tab) ? load(readSave(storage, place.mountain.id)) : null;
   if (again) open(again);
   else menu();
 
   const frame = (now: number) => {
-    session.frame(now, overlay ? null : cursor);
+    requestAnimationFrame(frame);
+    if (!session) return;
+    session.frame(now, overlay ? null : cursor, mouse);
     const { resort } = session;
     if (resort.business.closed && !overlay) {
       const back = resort.seasonStart!;
-      show(
-        closedScreen(Math.floor(back.business.weeks / WEEKS_IN_WINTER) + 1, () => open(load(back) ?? new Resort(terrain, KOPAONIK.village, newSeed(), back.mode)), menu),
-      );
+      show(closedScreen(Math.floor(back.business.weeks / WEEKS_IN_WINTER) + 1, () => open(load(back) ?? fresh(back.mode)), menu));
     }
-    requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 
   if (import.meta.env.DEV) {
-    const world = ({ x, z }: Point) => new Vector3(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE);
+    const world = ({ x, z }: Point) => new Vector3(x * SCALE, place.terrain.height(x, z) * SCALE, z * SCALE);
     Object.assign(window, {
       peakDebug: {
         stage,
         world,
         sound,
+        describeGround,
+        travel,
         get session() { return session; },
-        get resort() { return session.resort; },
-        get loop() { return session.loop; },
-        get tools() { return session.tools; },
-        get hud() { return session.hud; },
+        get resort() { return session!.resort; },
+        get loop() { return session!.loop; },
+        get tools() { return session!.tools; },
+        get hud() { return session!.hud; },
       },
     });
   }
@@ -427,18 +535,16 @@ function say(text: string): void {
 }
 
 async function open(): Promise<void> {
-  const response = await fetch(heightsUrl);
-  if (!response.ok) throw new Error(`Mountain file: ${response.status}`);
-  const terrain = new Terrain(decodeHeights(await response.arrayBuffer()), MAP_SIDE, KOPAONIK.size);
+  const place = await fetchPlace(readMountain(storage));
   let stage: Stage;
   try {
-    stage = createStage(canvas, terrain, KOPAONIK.village);
+    stage = createStage(canvas, place.terrain, place.mountain.village);
   } catch (error) {
     console.error(error);
     say('This game needs 3D graphics (WebGL), which this browser has turned off.');
     return;
   }
-  start(stage, terrain);
+  start(stage, place);
 }
 
 open().catch(error => {

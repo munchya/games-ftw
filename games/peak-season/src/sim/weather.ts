@@ -25,6 +25,8 @@ export class Weather {
     seed: number,
     /** Meters above the sea where `snow` is measured. */
     readonly level: number,
+    /** Snowfall compared with an average mountain, and how much warmer or colder it is. */
+    private readonly climate = { snow: 1, degrees: 0 },
   ) {
     this.random = seeded(seed + 77);
     this.startWinter();
@@ -32,17 +34,17 @@ export class Weather {
 
   startWinter(): void {
     const [low, high] = CLIMATE[this.mode].luck;
-    this.luck = low + this.random() * (high - low);
+    this.luck = (low + this.random() * (high - low)) * this.climate.snow;
     this.snow = SNOW.start * this.luck;
   }
 
   get cold(): boolean {
-    return SKIES[this.sky].degrees < 0;
+    return this.degreesAt(this.level) < 0;
   }
 
   /** Colder higher up: about 0.65 degrees for each 100 m. */
   degreesAt(height: number): number {
-    return SKIES[this.sky].degrees - ((height - this.level) / 100) * 0.65;
+    return SKIES[this.sky].degrees + this.climate.degrees - ((height - this.level) / 100) * 0.65;
   }
 
   /** There is more snow higher up. */

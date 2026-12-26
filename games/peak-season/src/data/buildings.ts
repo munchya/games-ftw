@@ -56,4 +56,3 @@ export const ADDS = { staff: 90, power: 3000, slopesPatrolled: 5, metersGroomed:
 export const VILLAGE_AREA = 480;
 /** Mountain buildings stand within this many meters of where lifts and slopes start, end or meet. */
 export const MOUNTAIN_REACH = 180;
-export const BUILDING_GRADE = 0.24;

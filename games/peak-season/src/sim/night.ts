@@ -19,11 +19,18 @@ interface Job extends Task {
 const ease = (f: number): number => f * f * (3 - 2 * f);
 const clamp = (v: number): number => Math.min(1, Math.max(0, v));
 
+/** How dark it gets while the last guests ski down. */
+const EVENING = 0.5;
+
 /**
- * Shows the night the groomers go out. The resort's own clock stands still meanwhile, so a night costs no time or
- * money. Without this the resort grooms everything at once.
+ * Shows the end of a day: the lifts stop, the last guests ski down, it gets dark, and the groomers go out. The resort's
+ * money and weather wait meanwhile. Without this the resort grooms everything at once.
  */
 export class Night {
+  /** Seconds the resort has waited for the last guests, or null when it isn't waiting. */
+  private evening: number | null = null;
+  /** How dark it was when the last guest got home. */
+  private from = 0;
   /** Seconds of night shown so far, for things that keep moving in the dark. */
   total = 0;
   private passed = NIGHT.seconds;
@@ -36,15 +43,33 @@ export class Night {
     return this.passed < NIGHT.seconds;
   }
 
+  /** Whether the lifts have stopped and guests are still on their way down. */
+  get closing(): boolean {
+    return this.resort.closing && !this.active;
+  }
+
   /** 0 by day, 1 in the middle of the night. */
   get dark(): number {
-    return this.active ? ease(clamp(Math.min(this.passed, NIGHT.seconds - this.passed) / NIGHT.dusk)) : 0;
+    if (this.closing) return EVENING * ease(clamp(this.resort.closedFor / NIGHT.lastCall));
+    if (!this.active) return 0;
+    const falls = this.from + (1 - this.from) * ease(clamp(this.passed / NIGHT.dusk));
+    return Math.min(falls, ease(clamp((NIGHT.seconds - this.passed) / NIGHT.dusk)));
   }
 
   /** Returns true while it is night and the resort should wait. */
   step(seconds: number): boolean {
+    const { resort } = this;
     if (!this.active) {
-      if (!this.resort.nightDue || this.resort.business.closed) return false;
+      if (this.evening === null) {
+        if (!resort.nightDue || resort.business.closed) return false;
+        this.evening = 0;
+        resort.close();
+      }
+      this.evening += seconds;
+      if (resort.stepClosing() && this.evening < NIGHT.closing) return true;
+      resort.fetchEveryone();
+      this.from = this.dark;
+      this.evening = null;
       this.begin();
     }
     this.passed += seconds;
@@ -54,6 +79,7 @@ export class Night {
       // Also whatever the last groomer didn't quite reach.
       for (const { slope, until } of this.teams.flat()) if (this.resort.slopes.includes(slope)) this.resort.groom(slope, until);
       this.resort.nightDue = false;
+      this.resort.openAgain();
     }
     return true;
   }

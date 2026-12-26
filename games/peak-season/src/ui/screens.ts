@@ -1,5 +1,5 @@
 import { type ModeName, MODES, WEEKS_IN_WINTER } from '../data/money';
-import type { Mountain } from '../data/mountains';
+import { type Mountain, type MountainId, MOUNTAINS } from '../data/mountains';
 import type { Saved } from '../sim/resort';
 import { button, el, euros } from './dom';
 
@@ -11,17 +11,31 @@ function screen(title: string, text: string): { shade: HTMLElement; box: HTMLEle
   return { shade, box };
 }
 
-/** The first screen: carry on with a saved resort, or start a new one in either mode. */
-export function startScreen(mountain: Mountain, saved: Saved | null, carryOn: () => void, start: (mode: ModeName) => void): HTMLElement {
-  const { shade, box } = screen('Peak Season', `Build your own ski resort on the real ${mountain.name} in ${mountain.country}.`);
+/** The first screen: pick a mountain, then carry on with its saved resort or start a new one in either mode. */
+export function startScreen(
+  mountain: Mountain,
+  saves: Record<MountainId, Saved | null>,
+  pick: (id: MountainId) => void,
+  carryOn: () => void,
+  start: (mode: ModeName) => void,
+): HTMLElement {
+  const { shade, box } = screen('Peak Season', 'Build your own ski resort on a real mountain.');
+  const saved = saves[mountain.id];
+  const when = ({ business: { weeks } }: Saved) => `Winter ${Math.floor(weeks / WEEKS_IN_WINTER) + 1}, week ${(weeks % WEEKS_IN_WINTER) + 1}`;
+  const mountains = el('div', 'mountains');
+  for (const m of Object.values(MOUNTAINS)) {
+    const own = saves[m.id];
+    const card = button('', () => m !== mountain && pick(m.id), 'mountain');
+    card.append(el('strong', '', m.name), el('small', '', `${m.country}, ${m.level.toLowerCase()}`));
+    if (own) card.append(el('small', 'own', when(own)));
+    card.setAttribute('aria-pressed', `${m === mountain}`);
+    mountains.append(card);
+  }
+  box.append(mountains, el('p', 'about', mountain.hint));
   if (saved) {
-    const { weeks, money } = saved.business;
     const resume = button('', carryOn, 'mode resume');
-    resume.append(
-      el('strong', '', 'Continue'),
-      el('span', '', `${MODES[saved.mode].name}, winter ${Math.floor(weeks / WEEKS_IN_WINTER) + 1}, week ${(weeks % WEEKS_IN_WINTER) + 1}, ${euros(money)}`),
-    );
-    box.append(resume, el('h2', '', 'Or start a new resort'));
+    resume.append(el('strong', '', `Continue ${mountain.name}`), el('span', '', `${MODES[saved.mode].name}, ${when(saved).toLowerCase()}, ${euros(saved.business.money)}`));
+    box.append(resume, el('h2', '', `Or start again on ${mountain.name}`));
   } else box.append(el('h2', '', 'How do you want to play?'));
   const modes = el('div', 'modes');
   const picks = (Object.keys(MODES) as ModeName[]).map(name => {
@@ -31,7 +45,7 @@ export function startScreen(mountain: Mountain, saved: Saved | null, carryOn: ()
     const pick = button('', () => {
       if (!saved || sure) return start(name);
       sure = true;
-      hintNode.textContent = 'This replaces your saved resort. Click again to start.';
+      hintNode.textContent = `This replaces your resort on ${mountain.name}. Click again to start.`;
       pick.classList.add('sure');
     }, 'mode');
     pick.append(el('strong', '', title), hintNode, el('small', '', `Start with ${euros(money)}`));

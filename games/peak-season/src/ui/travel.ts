@@ -1,6 +1,6 @@
 import type { BuildingType } from '../data/buildings';
 import { CROWD } from '../data/guests';
-import { CONTRACTS, TRAIN, type Way } from '../data/travel';
+import { TRAIN, type Way } from '../data/travel';
 import type { Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
 
@@ -77,7 +77,7 @@ export class TravelPanel {
         const wait = station ? (station.opens ?? 0) - business.weeks : 0;
         setText(
           note,
-          !station ? `A railway for ${people(TRAIN.room)} guests. Takes ${TRAIN.buildWeeks} weeks, then ${euros(TRAIN.weeklyCost)} a week.`
+          !station ? `${resort.mountain.railNear ? 'Joins the railway nearby, with room' : 'A railway'} for ${people(TRAIN.room)} guests. Takes ${TRAIN.buildWeeks} weeks, then ${euros(TRAIN.weeklyCost)} a week.`
             : wait > 0 ? `Under construction, opens in ${wait} ${wait === 1 ? 'week' : 'weeks'}.`
               : `Trains are running. ${euros(TRAIN.weeklyCost)} a week.`,
         );
@@ -85,7 +85,7 @@ export class TravelPanel {
         setText(more, `Build a station, ${euros(resort.buildingCost('station'))}`);
       } else {
         const level = resort.contracts[way];
-        const [now, next] = [CONTRACTS[way][level - 1], CONTRACTS[way][level]];
+        const [now, next] = [resort.mountain.contracts[way][level - 1], resort.mountain.contracts[way][level]];
         setText(note, now ? `${now.name}, ${euros(now.weekly)} a week.` : next.hint);
         more.hidden = !next;
         if (next) {

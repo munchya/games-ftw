@@ -37,6 +37,8 @@ export type WeekEnd = 'fine' | 'helped' | 'rescued' | 'closed';
 
 /** Money, prices, loans and the weekly books. */
 export class Business {
+  /** Wages compared with an average country. */
+  wageLevel = 1;
   money: number;
   loan = 0;
   /** What is left of the rescue loan, or null if it was never needed. */
@@ -134,7 +136,7 @@ export class Business {
   /** Runs the resort for some seconds. Returns how the week ended, or null while it is still going. */
   run(seconds: number, things: Iterable<Running>): WeekEnd | null {
     const part = seconds / WEEK;
-    const wage = RUNNING.wage * SERVICE[this.prices.service].wages;
+    const wage = RUNNING.wage * this.wageLevel * SERVICE[this.prices.service].wages;
     for (const { id, staff, power, upkeep, transport } of things) {
       this.spend('wages', staff * wage * part, id);
       this.spend('electricity', power * RUNNING.perKilowatt * part, id);

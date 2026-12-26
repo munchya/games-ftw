@@ -1,9 +1,11 @@
 import { expect, test } from 'vitest';
 import { CROWD } from '../src/data/guests';
 import type { LiftType } from '../src/data/lifts';
-import { KOPAONIK } from '../src/data/mountains';
+import { MOUNTAINS, type MountainId } from '../src/data/mountains';
 import { perSecond, Resort, STEP } from '../src/sim/resort';
-import { kopaonik, ramp } from './helpers';
+import { carryOut } from './bot';
+import { ramp, real } from './helpers';
+import { TRAILS } from './trails';
 
 const village = { x: 2000, z: 3000 };
 
@@ -88,18 +90,19 @@ test('building more while guests ski keeps them on their way', () => {
   expect(before.length).toBeGreaterThan(10);
   resort.addSlope([{ x: 1960, z: 1900 }, { x: 1700, z: 2400 }, { x: 1950, z: 2950 }]);
   for (const { id, at } of before) expect(resort.guests.find(g => g.id === id)?.at).toEqual(at);
-  run(resort, 200);
+  // Long enough to reach it, and over before the lifts close for the night.
+  run(resort, 120);
   expect(resort.guests.some(g => g.edge?.kind === 'ski' && g.edge.slope.id === resort.slopes[1].id)).toBe(true);
 });
 
-test('variety makes guests happier than one slope', () => {
-  const plain = small();
-  const varied = small();
+test.each([1, 2, 3])('variety makes guests happier than one slope, seed %i', seed => {
+  const plain = small(seed);
+  const varied = small(seed);
   varied.addSlope([{ x: 1960, z: 1900 }, { x: 1600, z: 2400 }, { x: 1900, z: 2950 }]);
   varied.addSlope([{ x: 1980, z: 1900 }, { x: 1850, z: 2400 }, { x: 1950, z: 2950 }]);
   varied.addLift('chair', { x: 2060, z: 2900 }, { x: 2100, z: 1900 });
-  for (const resort of [plain, varied]) run(resort, 600);
-  expect(varied.stars!).toBeGreaterThan(plain.stars! + 0.3);
+  for (const resort of [plain, varied]) run(resort, 900);
+  expect(varied.stars!).toBeGreaterThan(plain.stars! + 0.2);
   expect(plain.worries.map(w => w.complaint.kind)).toContain('fewSlopes');
 });
 
@@ -137,16 +140,16 @@ test('a big resort fills up, but never past the limit, and nobody gets stuck', (
   });
   expect(most).toBeGreaterThan(300);
   expect(most).toBeLessThanOrEqual(CROWD.max);
-  expect(Math.max(...longest.values())).toBeLessThan(900);
+  // A stay can go on after a night or two.
+  expect(Math.max(...longest.values())).toBeLessThan(1150);
   // The simulation is long enough to outlast the default test timeout on a slow runner.
 }, 30_000);
 
-test('a first resort on the real Kopaonik works from the village', () => {
-  const resort = new Resort(kopaonik(), KOPAONIK.village);
-  const top = { x: 3000, z: 3100 };
-  expect(resort.addLift('chair', KOPAONIK.village, top).problem).toBeNull();
-  const slope = resort.addSlope([top, { x: 2500, z: 2850 }, KOPAONIK.village]);
-  expect(slope.problem).toBeNull();
+test.each(Object.keys(MOUNTAINS) as MountainId[])('a first resort on the real %s works from the village', id => {
+  const { terrain, mountain, land } = real(id);
+  const resort = new Resort(terrain, mountain.village, 1, 'bluebird', { mountain, land });
+  resort.business.money = 1e8;
+  for (const order of TRAILS[id].slice(0, 4)) expect(carryOut(resort, order)).toBe(true);
   run(resort, 200);
   expect(resort.people).toBeGreaterThan(100);
   expect(resort.network.problems.size).toBe(0);

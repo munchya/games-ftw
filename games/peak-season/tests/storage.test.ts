@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { Resort } from '../src/sim/resort';
 import { euros } from '../src/ui/dom';
-import { readSave, type Store, writeSave } from '../src/ui/storage';
+import { readMountain, readSave, type Store, writeMountain, writeSave } from '../src/ui/storage';
 import { ramp } from './helpers';
 
 function memory(first: string | null = null): () => Store {
@@ -17,13 +17,13 @@ function memory(first: string | null = null): () => Store {
 test('writes a resort and reads it back', () => {
   const store = memory();
   const saved = new Resort(ramp(0.2), { x: 2000, z: 3000 }, 1, 'boss').save();
-  expect(writeSave(store, saved)).toBe(true);
-  expect(readSave(store)).toEqual(JSON.parse(JSON.stringify(saved)));
+  expect(writeSave(store, 'arosa', saved)).toBe(true);
+  expect(readSave(store, 'arosa')).toEqual(JSON.parse(JSON.stringify(saved)));
 });
 
 test('broken, foreign or missing data means no saved game', () => {
   for (const text of [null, '', '{', '5', '"hi"', '{"version":2}', '{"version":1}', '{"version":1,"lifts":[],"business":{}}']) {
-    expect(readSave(memory(text))).toBeNull();
+    expect(readSave(memory(text), 'kopaonik')).toBeNull();
   }
 });
 
@@ -31,8 +31,8 @@ test('blocked storage is not an error', () => {
   const blocked = () => {
     throw new Error('blocked');
   };
-  expect(readSave(blocked)).toBeNull();
-  expect(writeSave(blocked, new Resort(ramp(0.2), { x: 2000, z: 3000 }).save())).toBe(false);
+  expect(readSave(blocked, 'kopaonik')).toBeNull();
+  expect(writeSave(blocked, 'kopaonik', new Resort(ramp(0.2), { x: 2000, z: 3000 }).save())).toBe(false);
 });
 
 test('amounts are short and never read -€0', () => {
@@ -64,4 +64,18 @@ test('a saved resort goes on exactly where it was: guests, queue, rating and par
     return steps;
   };
   expect(Math.abs(until(back) - until(resort))).toBeLessThanOrEqual(15);
+});
+
+test('every mountain has its own resort, and the last one played is remembered', () => {
+  const kept = new Map<string, string>();
+  const store = () => ({ getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) });
+  expect(readMountain(store)).toBe('kopaonik');
+  const saved = new Resort(ramp(0.2), { x: 2000, z: 3000 }, 1, 'boss').save();
+  writeSave(store, 'niseko', saved);
+  writeMountain(store, 'niseko');
+  expect(readMountain(store)).toBe('niseko');
+  expect(readSave(store, 'niseko')).not.toBeNull();
+  expect(readSave(store, 'kopaonik')).toBeNull();
+  writeMountain(store, 'toString' as 'niseko');
+  expect(readMountain(store)).toBe('kopaonik');
 });

@@ -13,11 +13,11 @@ export interface SkySpec {
 }
 
 export const SKIES: Record<Sky, SkySpec> = {
-  sunny: { name: 'Sunny', degrees: -4, snow: -0.18, draw: 1.1 },
-  cloudy: { name: 'Cloudy', degrees: -5, snow: -0.1, draw: 1 },
-  snow: { name: 'Snowing', degrees: -7, snow: 1, draw: 0.97 },
-  storm: { name: 'Storm', degrees: -12, snow: 1.8, draw: 0.65 },
-  warm: { name: 'Thaw', degrees: 5, snow: -1.1, draw: 0.95 },
+  sunny: { name: 'Sunny', degrees: -4, snow: -0.15, draw: 1.1 },
+  cloudy: { name: 'Cloudy', degrees: -5, snow: -0.085, draw: 1 },
+  snow: { name: 'Snowing', degrees: -7, snow: 0.85, draw: 0.97 },
+  storm: { name: 'Storm', degrees: -12, snow: 1.5, draw: 0.65 },
+  warm: { name: 'Thaw', degrees: 5, snow: -0.92, draw: 0.95 },
 };
 
 /** How often each kind of weather comes, and how good or bad a winter can be. */
@@ -32,15 +32,22 @@ export const SNOW = {
   /** Slopes with less than this suffer. */
   enough: 25,
   /** Snow cannons: centimeters each second when it is cold, the most they pile up, and what they need. */
-  cannon: { perSecond: 0.5, most: 45, costPerMeter: 240, powerPerMeter: 0.11 },
+  cannon: { perSecond: 0.42, most: 45, costPerMeter: 240, powerPerMeter: 0.11 },
   /** Part of the usual speed at which chairlifts and gondolas load in a storm. */
   stormLifts: 0.4,
 };
 
 export const NIGHT = {
   /** Weeks between two nights that are shown. */
-  every: 3,
-  seconds: 26,
+  every: 4,
+  /** Seconds before the week ends when nobody gets on a lift any more. */
+  lastCall: 34,
+  /** Seconds after it in which the last guests can still get home before ski patrol fetches them. */
+  closing: 100,
+  /** How much faster lifts bring up the last guests, and how much faster those ski home. */
+  hurry: { lift: 3, ski: 1.35 },
+  /** Seconds the groomers work, with the evening and the morning. */
+  seconds: 30,
   /** Seconds in which it gets dark, and light again. */
   dusk: 4,
   /** Snow groomers the village has, and how many come with each garage. */
@@ -49,4 +56,4 @@ export const NIGHT = {
 };
 
 /** How much of the smooth snow each skier ruins on a slope of normal width. */
-export const WEAR = 0.028;
+export const WEAR = 0.019;

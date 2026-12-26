@@ -1,13 +1,15 @@
+import { type MountainId, MOUNTAINS } from '../data/mountains';
 import type { Saved } from '../sim/resort';
 
 export type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
-const KEY = 'peak-season.save.v1.kopaonik';
+/** Every mountain has its own saved resort. */
+const keyOf = (id: MountainId): string => `peak-season.save.v1.${id}`;
 
 /** `store` is a function because just reading `window.localStorage` can throw. */
-export function readSave(store: () => Store): Saved | null {
+export function readSave(store: () => Store, id: MountainId): Saved | null {
   try {
-    const saved = JSON.parse(store().getItem(KEY) ?? 'null') as Saved | null;
+    const saved = JSON.parse(store().getItem(keyOf(id)) ?? 'null') as Saved | null;
     return saved?.version === 1 && Array.isArray(saved.lifts) && typeof saved.business?.money === 'number' ? saved : null;
   } catch {
     return null;
@@ -35,11 +37,31 @@ export function wasPlaying(store: () => Store): boolean {
 }
 
 /** Returns whether it worked, so the player can be told. */
-export function writeSave(store: () => Store, saved: Saved): boolean {
+export function writeSave(store: () => Store, id: MountainId, saved: Saved): boolean {
   try {
-    store().setItem(KEY, JSON.stringify(saved));
+    store().setItem(keyOf(id), JSON.stringify(saved));
     return true;
   } catch {
     return false;
+  }
+}
+
+const LAST = 'peak-season.mountain';
+
+/** The mountain played last. */
+export function readMountain(store: () => Store): MountainId {
+  try {
+    const id = store().getItem(LAST);
+    return id !== null && Object.hasOwn(MOUNTAINS, id) ? (id as MountainId) : 'kopaonik';
+  } catch {
+    return 'kopaonik';
+  }
+}
+
+export function writeMountain(store: () => Store, id: MountainId): void {
+  try {
+    store().setItem(LAST, id);
+  } catch {
+    // Then the next visit starts with the first mountain.
   }
 }

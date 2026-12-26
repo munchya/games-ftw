@@ -1,4 +1,5 @@
 import { LIFTS, type LiftType, MIN_LIFT_LENGTH, MIN_LIFT_RISE } from '../data/lifts';
+import { type Land, type Work, workForLift } from './land';
 import { distance, type Point, type Terrain } from './terrain';
 
 export interface LiftPlan {
@@ -10,10 +11,11 @@ export interface LiftPlan {
   rise: number;
   /** Why it can't be built, or null. */
   problem: string | null;
+  work: Work | null;
 }
 
 /** Plans a lift between two spots; the lower one becomes the bottom. */
-export function planLift(terrain: Terrain, type: LiftType, a: Point, b: Point): LiftPlan {
+export function planLift(terrain: Terrain, type: LiftType, a: Point, b: Point, land: Land | null = null): LiftPlan {
   const climbs = terrain.height(b.x, b.z) >= terrain.height(a.x, a.z);
   const bottom = climbs ? a : b;
   const top = climbs ? b : a;
@@ -26,7 +28,8 @@ export function planLift(terrain: Terrain, type: LiftType, a: Point, b: Point): 
   else if (length > maxLength) problem = `Too long: a ${name.toLowerCase()} reaches ${maxLength} m`;
   else if (rise < MIN_LIFT_RISE) problem = 'Too flat: the top must be higher up';
   else if (rise / length > maxGrade) problem = `Too steep for a ${name.toLowerCase()}`;
-  return { type, bottom, top, length, rise, problem };
+  const work = land && workForLift(land, bottom, top, type === 'button');
+  return { type, bottom, top, length, rise, problem: problem ?? work?.problem ?? null, work };
 }
 
 export interface CablePoint extends Point {

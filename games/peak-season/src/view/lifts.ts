@@ -146,7 +146,7 @@ export class LiftViews {
     }
   }
 
-  update(time: number): void {
-    for (const model of this.models.values()) model.update(time);
+  update(lifts: readonly LiftState[]): void {
+    for (const { id, clock } of lifts) this.models.get(id)?.update(clock);
   }
 }

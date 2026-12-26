@@ -1,7 +1,7 @@
 # Peak Season
 
-A ski resort tycoon on real mountains. So far: Kopaonik, lifts, slopes, guests, buildings,
-money, weather, transport, goals and sound. Summer and three more mountains come later
+A ski resort tycoon on four real mountains: Kopaonik, St. Moritz, Arosa and Niseko. Each has its own prices, guests,
+snow, transport and saved resort. Summer comes later
 ([design](../../docs/superpowers/specs/2026-12-26-ski-resort-design.md)).
 
 ## How to play
@@ -10,6 +10,9 @@ money, weather, transport, goals and sound. Summer and three more mountains come
 - Pick **Slope** and click your way down from the top of a lift. Its steepest part gives it a color: green, blue, red or
   black. Purple is too steep. Going around makes it easier.
 - Ends snap to lifts and slopes nearby. Slopes can also join, cross or branch off each other.
+- The land is real. Lakes, cliffs, houses and wildlife areas (striped while you build) stop slopes. Chairlifts and gondolas
+  can pass over cliffs, but not over a wide lake. Forest and loose rock can be cleared, and roads and streams crossed, for
+  money: the price next to the mouse says what is included.
 - Beginners need green or blue slopes. Everyone dislikes long queues and wants variety.
 - **Buildings** go inside the large orange circle; a mountain hut or ski patrol can also stand near a lift or slope up on
   the mountain. Guests need ski rental and food. Hotels bring more guests. Staff housing and power stations let you
@@ -17,8 +20,8 @@ money, weather, transport, goals and sound. Summer and three more mountains come
 - **Money** has the ski pass price, room and food prices, service, loans, advertising and the weekly report.
 - **Resort** shows how much electricity, staff housing, beds, tables and grooming is used. A red dot means something is
   running short.
-- Skiers wear the slopes down, from smooth snow to tracks to bumps. Every three weeks night falls and the groomers smooth
-  them again. Garages bring more groomers.
+- Skiers wear the slopes down, from smooth snow to tracks to bumps. Every four weeks the lifts stop, the last guests ski
+  home, night falls and the groomers smooth them again. In the morning the guests come back. Garages bring more groomers.
 - Slopes can be 24 to 60 m wide. Choose while drawing, or click a slope later. Wide ones cost more but wear more slowly.
 - The weather changes: sun, clouds, snow, storms that slow the lifts, and thaws. Snow cannons (click a slope) help when it
   is cold but snow is thin.
@@ -26,7 +29,7 @@ money, weather, transport, goals and sound. Summer and three more mountains come
 - The yellow box shows the next goal and its reward. Click it for all of them.
 - The box at the bottom left shows the altitude at the mouse. **Heights** adds height lines (every 20 m, bold every 100 m)
   and steepness colors.
-- Click a lift, slope, building or guest to learn more, or to remove what you built for half its price.
+- Point at a building, lift or slope to see what it is. Click a lift, slope, building or guest to learn more, or to remove what you built for half its price.
 
 There are two modes. **Bluebird Day** is relaxed: lots of money, cheaper building, and you can't lose. **Mountain Boss** is a
 real business: interest on loans, demanding guests, and one rescue before the resort closes. The resort is saved in the
@@ -41,9 +44,18 @@ finishes a slope.
 - `src/sim`: the rules, in meters, with no drawing or browser code
 - `src/view`: the 3D mountain and everything on it
 - `src/ui`: tools, menus, money window, screens and saving
+- `tools/places.mjs`: where the four maps are
 - `tools/fetch-terrain.mjs`: makes the height files
+- `tools/fetch-map.mjs`: makes the files with forests, rock, lakes, streams, roads and houses
 
 ## Credits
 
-Kopaonik's heights come from EU-DEM, produced using Copernicus data and information funded by the European Union, through
-Mapzen's terrain tiles. The heights were smoothed and made smaller. This game is not connected to the real resort.
+Heights: EU-DEM for Kopaonik, St. Moritz and Arosa, produced using Copernicus data and information funded by the European
+Union, and SRTM by the US Geological Survey for Niseko, both through Mapzen's terrain tiles. They were smoothed and made
+smaller.
+
+Forests, rock, lakes, streams, roads, railways, houses and names: © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+contributors. The `-land.bin` and `-map.json` files in `src/data/terrain` are made from it and are available under the
+[Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). The wildlife areas are made up.
+
+This game is not connected to the real resorts.
