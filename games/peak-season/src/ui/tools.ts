@@ -1,12 +1,13 @@
 import { ArrowHelper, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
-import { BUILDINGS, type BuildingType, VILLAGE_AREA } from '../data/buildings';
+import { BUILDINGS, type BuildingType } from '../data/buildings';
 import { LIFTS, type LiftType } from '../data/lifts';
-import { SLOPE_WIDTH, VILLAGE_JOIN, WIDTHS } from '../data/slopes';
+import { SLOPE_WIDTH, WIDTHS } from '../data/slopes';
+import type { VillageArea } from '../sim/area';
 import type { Work } from '../sim/land';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { LiftModel } from '../view/lifts';
-import { ringOnGround, slopePreview } from '../view/slopes';
+import { borderOnGround, ringOnGround, slopePreview } from '../view/slopes';
 import { houseModel } from '../view/village';
 import { dispose, FORBIDDEN, SCALE, toy } from '../view/world';
 import { euros } from './dom';
@@ -37,6 +38,8 @@ export class Tools {
   private points: Point[] = [];
   private hover: Point | null = null;
   private stale = true;
+  /** The border of the village as it was last drawn. */
+  private edge: { area: VillageArea; mesh: Mesh } | null = null;
 
   constructor(
     private readonly resort: Resort,
@@ -116,18 +119,27 @@ export class Tools {
   update(): void {
     if (!this.stale) return;
     this.stale = false;
-    for (const child of [...this.preview.children]) dispose(child);
+    for (const child of [...this.preview.children]) dispose(child, this.edge?.mesh.geometry);
     this.hint = null;
     if (!this.active) return;
     if (isBuilding(this.active)) this.showBuilding(this.active);
     else this.showLine(this.active);
   }
 
+  private border(): Mesh {
+    const { area, terrain } = this.resort;
+    if (this.edge?.area !== area) {
+      this.edge?.mesh.geometry.dispose();
+      this.edge = { area, mesh: borderOnGround(terrain, area.outline(), 0xff9f1c) };
+    }
+    return this.edge.mesh;
+  }
+
   private showBuilding(type: BuildingType): void {
     const { resort, hover } = this;
-    const { terrain, village } = resort;
+    const { terrain } = resort;
     const { where, radius, name } = BUILDINGS[type];
-    if (where === 'village') this.preview.add(ringOnGround(terrain, village, VILLAGE_AREA, 0xff9f1c));
+    if (where === 'village') this.preview.add(this.border());
     if (!hover) return;
     const { problem, turn, work } = resort.planBuilding(type, hover);
     const model = new Mesh(houseModel(type, resort.nextStyle(type)).clone(), problem ? new MeshBasicMaterial({ color: FORBIDDEN, transparent: true, opacity: 0.6 }) : toy);
@@ -139,8 +151,8 @@ export class Tools {
 
   private showLine(tool: LiftType | 'slope'): void {
     const { resort } = this;
-    const { terrain, village } = resort;
-    this.preview.add(ringOnGround(terrain, village, VILLAGE_JOIN, 0xff9f1c));
+    const { terrain } = resort;
+    this.preview.add(this.border());
     const spot = this.hover ? snap(resort, this.hover) : null;
     if (spot) this.preview.add(this.dot(spot.at, spot.to ? 0xff9f1c : 0x1d2b4a));
     for (const p of this.points) this.preview.add(this.dot(p, 0x1d2b4a));
@@ -150,7 +162,8 @@ export class Tools {
     const last = this.points[this.points.length - 1];
     const change = last ? Math.round(height - terrain.height(last.x, last.z)) : 0;
     const here = ` Here ${Math.round(height).toLocaleString('en')} m${change ? `, ${Math.abs(change)} m ${change > 0 ? 'higher' : 'lower'} than the last point` : ''}.`;
-    const joins = spot.to ? ` Joins ${spot.to}.` : '';
+    const inside = !spot.to && resort.area.has(spot.at);
+    const joins = spot.to ? ` Joins ${spot.to}.` : inside ? ' Inside the village.' : '';
 
     if (this.points.length === 0) {
       const first = tool === 'slope' ? 'Click where the slope starts, at the top.' : 'Click one end of the lift.';
@@ -161,7 +174,7 @@ export class Tools {
       const plan = resort.planSlope([...this.points, spot.at], this.width);
       const bad = plan.problem !== null && !tooShort(plan.problem);
       if (plan.path.length > 1) this.preview.add(slopePreview(terrain, plan.path, i => (bad && plan.drop <= 0 ? null : plan.colors[i]), this.width));
-      const finish = spot.to ? ` Click to finish at ${spot.to}.` : '';
+      const finish = spot.to ? ` Click to finish at ${spot.to}.` : inside && !plan.problem ? ' Inside the village: click, then Finish slope.' : '';
       this.hint = bad
         ? { text: plan.problem! + '.' + here, bad: true }
         : { text: `${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${euros(resort.slopeCost(plan))}${also(plan.work)}.${here}${finish}`, bad: false };

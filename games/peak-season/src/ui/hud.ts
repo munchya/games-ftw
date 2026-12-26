@@ -107,7 +107,7 @@ export class Hud {
     board.append(stat(resort.mountain.name, this.date), stat('On the mountain', this.people), stat('Rating', this.stars), this.weatherStat(), purse);
 
     this.steps = [
-      'Open Lifts and pick one. Start it in the orange circle around the village and end it higher up.',
+      'Open Lifts and pick one. Start it inside the orange line around the village and end it higher up.',
       'Pick Slope. Draw from the top of the lift back down to the village.',
       'Open Buildings. Guests need a ski rental and a restaurant.',
       'Build a hotel, so more people can come. Watch what guests complain about here.',
@@ -480,7 +480,7 @@ export class Hud {
       title = GUESTS[guest.kind].name;
       const mood = guest.mood > 0.75 ? 'delighted' : guest.mood > 0.5 ? 'happy' : guest.mood > 0.3 ? 'so-so' : 'fed up';
       const hotel = resort.buildings.find(b => b.id === guest.hotel);
-      facts.push(['Mood', mood], ['Lift rides', `${guest.runs}`], ['Now', guest.doing], ['Came by', WAYS[guest.way].name.toLowerCase()], ['Stays', hotel ? `in the ${hotel.name.toLowerCase()}` : 'for the day']);
+      facts.push(['Mood', mood], ['Lift rides', `${guest.runs}`], ['Now', guest.bus ? 'on the ski bus' : guest.doing], ['Came by', WAYS[guest.way].name.toLowerCase()], ['Stays', hotel ? `in the ${hotel.name.toLowerCase()}` : 'for the day']);
       if (guest.doing === 'skiing') facts.push(['Speed', `${Math.round(guest.speed * 3.6)} km/h`]);
       note = `“${guest.thought}”`;
     }

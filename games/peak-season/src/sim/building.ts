@@ -1,5 +1,6 @@
-import { BUILDINGS, type BuildingType, MOUNTAIN_REACH, VILLAGE_AREA } from '../data/buildings';
+import { BUILDINGS, type BuildingType, MOUNTAIN_REACH } from '../data/buildings';
 import type { Mountain } from '../data/mountains';
+import type { VillageArea } from './area';
 import { type Land, type Work, workForBuilding } from './land';
 import { closest, type Lift, type Network, type Slope } from './network';
 import type { PathPoint } from './slope';
@@ -17,6 +18,7 @@ export interface BuildingPlan {
 
 interface Surroundings {
   village: Point;
+  area: VillageArea;
   mountain: Mountain;
   land: Land | null;
   lifts: readonly Lift[];
@@ -31,7 +33,7 @@ interface Surroundings {
 /** Plans a building; its front faces the village, or downhill on the mountain. */
 export function planBuilding(terrain: Terrain, type: BuildingType, at: Point, around: Surroundings): BuildingPlan {
   const { radius, where } = BUILDINGS[type];
-  const { village, lifts, slopes, buildings, network, road, rail, land, mountain } = around;
+  const { village, area, lifts, slopes, buildings, network, road, rail, land, mountain } = around;
   const d = terrain.cell;
   const downhill = Math.atan2(terrain.height(at.x - d, at.z) - terrain.height(at.x + d, at.z), terrain.height(at.x, at.z - d) - terrain.height(at.x, at.z + d));
   const turn = where === 'village' ? Math.atan2(village.x - at.x, village.z - at.z) : downhill;
@@ -39,7 +41,7 @@ export function planBuilding(terrain: Terrain, type: BuildingType, at: Point, ar
   const work = land && workForBuilding(land, at, radius);
   let problem: string | null = null;
   if (!terrain.inside(at, radius)) problem = 'That is off the map';
-  else if (where === 'village' && distance(at, village) > VILLAGE_AREA) problem = 'Too far from the village';
+  else if (where === 'village' && !area.has(at)) problem = 'Too far from the village: stay inside the orange line';
   else if (where === 'village' && distance(at, village) < radius + 34) problem = 'The village square is here';
   else if (where === 'mountain' && !network.places.some(p => p.points.some(q => distance(at, q) <= MOUNTAIN_REACH))) {
     problem = 'Put it where a lift or slope starts, ends or meets another';

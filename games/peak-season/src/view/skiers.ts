@@ -142,8 +142,8 @@ export class SkierViews {
       else position.set(x * SCALE, (terrain.height(x, z) + 1.8) * SCALE, z * SCALE);
       this.last.set(guest.id, { x, z, turn: angle });
       turn.setFromEuler(euler.set(pitch, angle, roll));
-      // Inside a cabin or a restaurant.
-      const hidden = guest.doing === 'eating' || riding?.lift.type === 'gondola';
+      // Inside a cabin, a bus or a restaurant.
+      const hidden = guest.doing === 'eating' || guest.bus || riding?.lift.type === 'gondola';
       matrix.compose(position, turn, scale.setScalar(hidden ? 0 : size));
       this.jackets.setMatrixAt(i, matrix);
       this.rests.setMatrixAt(i, matrix);

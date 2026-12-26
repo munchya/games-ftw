@@ -103,7 +103,8 @@ function findRoutes(count: number, village: number, edges: Edge[]): Routes {
   return { from, home };
 }
 
-export function buildNetwork(village: Point, lifts: Lift[], slopes: Slope[]): Network {
+/** `inVillage` tells whether a spot belongs to the village. Without it only the square counts. */
+export function buildNetwork(village: Point, lifts: Lift[], slopes: Slope[], inVillage: (p: Point) => boolean = () => false): Network {
   const points: Point[] = [village];
   const parent = [0];
   const add = (p: Point): number => {
@@ -128,6 +129,12 @@ export function buildNetwork(village: Point, lifts: Lift[], slopes: Slope[]): Ne
     for (let b = a + 1; b < ends; b++) {
       if (distance(points[a], points[b]) <= (a === 0 ? VILLAGE_JOIN : JOIN)) join(a, b);
     }
+  }
+  // Lifts that start in the village and slopes that end there belong to it, wherever that is. But not next to the top of
+  // a lift or slope: that would make the top part of the village too.
+  const high = [...stations.map(s => s.top), ...runs.map(r => r.cuts[0].node)];
+  for (const node of [...stations.map(s => s.bottom), ...runs.map(r => r.cuts[1].node)]) {
+    if (inVillage(points[node]) && !high.some(h => distance(points[h], points[node]) <= JOIN)) join(0, node);
   }
   // An end beside the middle of a slope splits that slope in two.
   const cut = (run: (typeof runs)[number], at: number): number => {
@@ -197,7 +204,7 @@ export function buildNetwork(village: Point, lifts: Lift[], slopes: Slope[]): Ne
       placeOf[bottom] === placeOf[top]
         ? 'Both ends are at the same place'
         : !reachable.has(placeOf[bottom])
-          ? 'Guests can’t get to the bottom. Start it near the village or where a slope ends.'
+          ? 'Guests can’t get to the bottom. Start it inside the orange line around the village, or where a slope ends.'
           : 'No way down from the top. Draw a slope from it.';
     problems.set(lift.id, text);
   }
@@ -206,7 +213,9 @@ export function buildNetwork(village: Point, lifts: Lift[], slopes: Slope[]): Ne
     const last = placeOf[cuts[cuts.length - 1].node];
     const text = all.home[last] || last === placeOf[0]
       ? 'Guests can’t get to the top. Start it where a lift ends.'
-      : 'It leads nowhere. End it at a lift, another slope or the village.';
+      : stations.some(s => placeOf[s.bottom] === last)
+        ? 'It ends at a lift that guests can’t get to. Start that lift inside the orange line around the village.'
+        : 'It leads nowhere. End it at a lift, another slope or the village.';
     problems.set(slope.id, text);
   }
   return { places, village: placeOf[0], routes, problems };

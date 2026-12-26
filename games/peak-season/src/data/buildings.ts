@@ -52,7 +52,11 @@ export const HOTELS: Partial<Record<BuildingType, HotelSpec>> = {
 export const BASICS = { staff: 60, power: 1500, slopesPatrolled: 2, metersGroomed: 1500 };
 export const ADDS = { staff: 90, power: 3000, slopesPatrolled: 5, metersGroomed: 6000 };
 
-/** Village buildings stand within this many meters of the village. */
+/** Everything within this many meters of the square belongs to the village. */
 export const VILLAGE_AREA = 480;
+/** So do towns of at least this many `houses`, each at most `near` meters from the next, and the land `room` meters around them. */
+export const SETTLED = { near: 100, houses: 25, room: 130 };
+/** What the player builds inside the village pushes its border this many meters away. */
+export const VILLAGE_GROWS = 200;
 /** Mountain buildings stand within this many meters of where lifts and slopes start, end or meet. */
 export const MOUNTAIN_REACH = 180;

@@ -182,7 +182,7 @@ export class VillageView {
     const snow = new THREE.Color(0xcfd6df);
     const rails = [-6, -3.5, 3.5, 6].map((offset, i) => ({ offset: () => offset, color: snow, opacity: i === 0 || i === 3 ? 0 : 0.9 }));
     const doors = [
-      ...buildings.filter(b => BUILDINGS[b.type].where === 'village').map(b => b.at),
+      ...buildings.filter(b => BUILDINGS[b.type].where === 'village' && distance(b.at, village) < 350).map(b => b.at),
       ...this.old.filter(o => o.room === 14 && o.mesh.visible && distance(o.at, village) > 40).map(o => o.at),
     ];
     for (const at of doors) {

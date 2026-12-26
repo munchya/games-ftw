@@ -124,6 +124,32 @@ export function ringOnGround(terrain: Terrain, center: Point, radius: number, he
   return new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: hex, depthTest: false }));
 }
 
+/** The border of the village, as a band on the ground. */
+export function borderOnGround(terrain: Terrain, pieces: [Point, Point][], hex: number): THREE.Mesh {
+  const HALF = 3.5;
+  const position: number[] = [];
+  const { r, g, b } = new THREE.Color(hex);
+  const color: number[] = [];
+  for (const [from, to] of pieces) {
+    const run = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+    // A bit longer than the piece, so there are no gaps at the bends.
+    const [fx, fz] = [((to.x - from.x) / run) * HALF, ((to.z - from.z) / run) * HALF];
+    const corner = (p: Point, along: number, side: number) => {
+      const [x, z] = [p.x + fx * along * 0.5 - fz * side, p.z + fz * along * 0.5 + fx * side];
+      return [x * SCALE, (terrain.height(x, z) + 3) * SCALE, z * SCALE];
+    };
+    const [a, c, d, e] = [corner(from, -1, -1), corner(from, -1, 1), corner(to, 1, -1), corner(to, 1, 1)];
+    position.push(...a, ...c, ...d, ...d, ...c, ...e);
+    for (let i = 0; i < 6; i++) color.push(r, g, b, 0.95);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ ...onGround, side: THREE.DoubleSide }));
+  mesh.renderOrder = 4;
+  return mesh;
+}
+
 const POLE_GAP = 75;
 const keyOf = (slope: SlopeState): string => `${slope.width}|${slope.cannons}`;
 

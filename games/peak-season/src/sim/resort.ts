@@ -1,7 +1,7 @@
 import { seeded } from '../../../shared/random';
 import { JOIN_RAIL, PARKING, TRAIN, type Way, WAY_NAMES, WAYS } from '../data/travel';
 import { NIGHT, SKIES, SNOW, WEAR } from '../data/weather';
-import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS, MOUNTAIN_REACH } from '../data/buildings';
+import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS, MOUNTAIN_REACH, VILLAGE_GROWS } from '../data/buildings';
 import { CROWD, GUEST_KINDS, type GuestKind, GUESTS, MOOD, NEEDS } from '../data/guests';
 import { LIFTS, type LiftType } from '../data/lifts';
 import { KOPAONIK, type Mountain, OLD_VILLAGE } from '../data/mountains';
@@ -9,6 +9,7 @@ import {
   CAMPAIGN, DAY_GUESTS, LAND_COSTS, LEVELS, LIFT_COSTS, type ModeName, PRICES, RESALE, RUNNING, SERVICE, SKI_DAYS, SLOPE_COST_PER_METER, WEEK,
 } from '../data/money';
 import { SLOPE_WIDTH, WIDTHS } from '../data/slopes';
+import { VillageArea } from './area';
 import { type BuildingPlan, planBuilding } from './building';
 import { type Books, Business, emptyBooks, type Item, type Running } from './business';
 import { GOALS } from './goals';
@@ -64,6 +65,10 @@ export interface Guest {
   exit?: Point;
   /** They sleep here and come out again in the morning. */
   stays?: boolean;
+  /** Where day guests came from, if that wasn't the square. */
+  home?: Point;
+  /** They are on the ski bus. */
+  bus?: boolean;
 }
 
 interface Owned {
@@ -188,6 +193,8 @@ export class Resort {
   readonly road: PathPoint[];
   guests: Guest[] = [];
   network: Network;
+  /** Where the village is: all its houses and what was built next to them. */
+  area: VillageArea;
   /** Average mood of the guests who left lately, or null before anyone has. */
   mood: number | null = null;
   /** Changes whenever something is built or removed. */
@@ -248,6 +255,7 @@ export class Resort {
     // The real road leads to the real village; anywhere else it finds its own way.
     this.road = this.land && home.x === village.x && home.z === village.z ? smoothPath([village, ...pointsOf(this.land.map.road).slice(1)]) : findRoad(terrain, village);
     this.network = buildNetwork(village, [], []);
+    this.area = new VillageArea(village, terrain.size, this.land);
     this.seasonStart = this.save(false);
   }
 
@@ -675,7 +683,7 @@ export class Resort {
   }
 
   private doorOf(guest: Guest): Point {
-    return { ...(this.buildings.find(b => b.id === guest.hotel)?.at ?? this.village) };
+    return { ...(this.buildings.find(b => b.id === guest.hotel)?.at ?? guest.home ?? this.village) };
   }
 
   private sleep(guest: Guest): void {
@@ -873,6 +881,13 @@ export class Resort {
     const { pass } = this.business.prices;
     if (pass > this.fairPass * 1.2) this.upset(guest, MOOD.tooExpensive, 'That ski pass cost a fortune.', { kind: 'price' });
     this.decide(guest);
+    // Day guests come straight to the part of the village where their lift is.
+    const start = !hotel && guest.edge?.kind === 'ride' ? guest.edge.lift.bottom : null;
+    if (start && distance(start, this.village) > CROWD.bus.from) {
+      const turn = this.random() * Math.PI * 2;
+      guest.home = { x: start.x + Math.cos(turn) * 70, z: start.z + Math.sin(turn) * 70 };
+      guest.at = { ...guest.home };
+    }
   }
 
   private withRoom(type: BuildingType): BuildingState | undefined {
@@ -917,7 +932,7 @@ export class Resort {
     // Only the evening sends them home: tomorrow they go on, and make up their mind later.
     guest.stays = this.closing && this.wantsMore(guest);
     const door = this.doorOf(guest);
-    if (distance(guest.at, door) < 700 && guest.place === this.network.village) {
+    if (guest.place === this.network.village) {
       guest.exit = door;
       guest.doing = 'walking';
     } else {
@@ -936,14 +951,15 @@ export class Resort {
   }
 
   /** A restaurant with a free table close to where the guest is. */
-  private restaurant(place: number): BuildingState | undefined {
+  private restaurant(place: number, from: Point): BuildingState | undefined {
     const points = this.network.places[place].points;
-    return this.buildings.find(
+    const open = this.buildings.filter(
       b =>
         b.guests < (BUILDINGS[b.type].room ?? 0) &&
         ((b.type === 'restaurant' && place === this.network.village) ||
           (b.type === 'mountainRestaurant' && points.some(p => distance(p, b.at) <= MOUNTAIN_REACH + 20))),
     );
+    return open.sort((a, b) => distance(a.at, from) - distance(b.at, from))[0];
   }
 
   /** Picks the next lift, slope or meal at the place the guest has reached. */
@@ -964,7 +980,7 @@ export class Resort {
       return;
     }
     if (!goingHome && guest.hunger > NEEDS.hungryAfter) {
-      const table = this.restaurant(guest.place);
+      const table = this.restaurant(guest.place, guest.at);
       if (table) {
         table.guests++;
         guest.table = table;
@@ -999,7 +1015,9 @@ export class Resort {
     if (edge.kind === 'ski') return 0.02 + enjoy(edge);
     if (edge.kind === 'down') return 0.02;
     const best = Math.max(0.05, ...this.network.routes[guest.kind].from[edge.to].map(enjoy));
-    const wait = this.waitSeconds(this.liftOf(edge.lift));
+    const ride = distance(guest.at, edge.lift.bottom);
+    // Lifts at the other end of the village are less tempting.
+    const wait = this.waitSeconds(this.liftOf(edge.lift)) + (ride > CROWD.bus.from ? ride / CROWD.bus.speed / CROWD.timeScale : 0);
     return best / (1 + (wait / 12) ** 2);
   }
 
@@ -1023,12 +1041,14 @@ export class Resort {
   /** Moves a guest on foot; true once they are there. */
   private walk(guest: Guest, to: Point): boolean {
     const left = distance(guest.at, to);
-    const stride = CROWD.walk * STEP * CROWD.timeScale;
+    if (left > CROWD.bus.from && this.area.has(guest.at)) guest.bus = true;
+    const stride = (guest.bus ? CROWD.bus.speed : CROWD.walk) * STEP * CROWD.timeScale;
     if (left > stride) {
       guest.at = { x: guest.at.x + ((to.x - guest.at.x) * stride) / left, z: guest.at.z + ((to.z - guest.at.z) * stride) / left };
       return false;
     }
     guest.at = { ...to };
+    guest.bus = false;
     return true;
   }
 
@@ -1153,7 +1173,12 @@ export class Resort {
   /** Reconnects everything after building, keeping guests on whatever still exists. */
   private changed(): void {
     this.version++;
-    this.network = buildNetwork(this.village, this.lifts, this.slopes);
+    const things = [
+      ...this.buildings.filter(b => BUILDINGS[b.type].where === 'village').map(b => ({ id: b.id, ...b.at })),
+      ...this.lifts.map(l => ({ id: l.id, ...l.bottom })),
+    ].sort((a, b) => a.id - b.id);
+    this.area = new VillageArea(this.village, this.terrain.size, this.land, things.map(({ x, z }) => ({ x, z, radius: VILLAGE_GROWS })));
+    this.network = buildNetwork(this.village, this.lifts, this.slopes, p => this.area.has(p));
     this.running = [
       ...this.lifts.map(({ id, type, price }) => ({ id, staff: LIFT_COSTS[type].staff, power: LIFT_COSTS[type].power, upkeep: price * RUNNING.upkeep })),
       ...this.slopes.map(({ id, length, width, cannons }) => ({

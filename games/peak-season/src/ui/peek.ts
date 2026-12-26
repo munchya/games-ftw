@@ -28,7 +28,7 @@ const people = (skiers: number): string => (skiers * CROWD.each).toLocaleString(
 
 export function peekAt(resort: Resort, hovered: Hovered): Peek | null {
   if ('what' in hovered) {
-    if (hovered.what === 'square') return { title: 'Village square', text: 'Day guests arrive and go home here. Lifts and slopes that end nearby are joined to it.', facts: [], more: false };
+    if (hovered.what === 'square') return { title: 'Village square', text: 'Day guests arrive and go home here. Lifts and slopes nearby are joined to it.', facts: [], more: false };
     if (hovered.what === 'church') return { title: 'Church', text: 'It has stood here for a long time, and it stays.', facts: [], more: false };
     return { title: 'Village house', text: 'People live here, so you can’t build on it.', facts: [], more: false };
   }
