@@ -56,7 +56,7 @@ export class Sound {
   play(events: GameEvent[]): void {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     for (const event of audible(events)) {
-      const key = event.type === 'shot' ? `shot ${event.kind}` : event.type;
+      const key = event.type === 'shot' ? `shot ${event.shot.kind}` : event.type;
       const now = this.ctx.currentTime;
       if (now - (this.lastPlayed.get(key) ?? -1) < MIN_GAP_SECONDS) continue;
       this.lastPlayed.set(key, now);
@@ -67,7 +67,7 @@ export class Sound {
   private playOne(event: GameEvent): void {
     switch (event.type) {
       case 'shot':
-        return this.shot(event.kind);
+        return this.shot(event.shot.kind);
       case 'killed':
         if (event.enemy === 'boss') return this.tune([392, 523, 659, 784], 0.09);
         this.tone({ from: 520, to: 190, seconds: 0.09, gain: 0.22, wave: 'square' });
@@ -94,6 +94,7 @@ export class Sound {
       case 'sold':
         return this.tune([880, 660], 0.06);
       case 'hit':
+      case 'landed':
         return;
     }
   }

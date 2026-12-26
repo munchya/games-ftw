@@ -25,3 +25,12 @@ export const TOWERS: Record<TowerKind, [TowerLevel, TowerLevel, TowerLevel]> = {
     { cost: 180, damage: 149, cooldown: 2.16, range: 6, ignoresArmor: true },
   ],
 };
+
+/** Seconds a shot is in the air, by the tiles it has to cover. */
+export const FLIGHT: Record<TowerKind, (tiles: number) => number> = {
+  arrow: tiles => Math.max(0.06, tiles / 18),
+  // Lobbed, so near and far take the same time.
+  cannon: () => 0.3,
+  frost: tiles => Math.max(0.09, tiles / 17),
+  sniper: tiles => Math.max(0.05, tiles / 38),
+};

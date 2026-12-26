@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { TOWERS } from '../src/data/towers';
 import { Game } from '../src/sim/game';
 import { statsAt } from '../src/sim/stats';
-import { place } from './helpers';
+import { place, volley } from './helpers';
 
 test('plain tiles leave a tower as it is', () => {
   expect(statsAt('sniper', 1, 0, 0)).toEqual(TOWERS.sniper[1]);
@@ -26,7 +26,7 @@ test('a tower on the stove really hits harder', () => {
   game.phase = 'wave';
   game.build('sniper', 15, 3);
   const target = place(game, 'boss', 27);
-  game.step();
+  volley(game);
   expect(target.maxHp - target.hp).toBeCloseTo(TOWERS.sniper[0].damage * 1.25);
 });
 

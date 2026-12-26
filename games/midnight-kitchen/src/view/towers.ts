@@ -101,6 +101,9 @@ function chiliParts(length: number, radius: number, glow = 0): Part[] {
   ];
 }
 
+/** The chili the blowgun fires. */
+export const chiliGeometry = () => cached('sniper chili', () => bake(chiliParts(0.36, 0.068, 0.25)));
+
 /** Wood, then steel, then gold with a lit ring, so a level can be read from afar. */
 function plinth(kind: TowerKind, level: Level): Part[] {
   const tone = TONES[kind];
@@ -419,7 +422,7 @@ function chiliBlowgun(level: Level): Built {
     if (level === 2) parts.push(...[-1, 1].flatMap(side => chiliParts(0.34, 0.05).map((c): Part => ({ ...c, at: [side * 0.15, -0.03, -0.1 + (c.at?.[2] ?? 0)] }))));
     return bake(parts);
   });
-  const ammo = solid('ammo', cached('sniper chili', () => bake(chiliParts(0.36, 0.068, 0.25))));
+  const ammo = solid('ammo', chiliGeometry());
   const ember = lamp(cached(`sniper ember ${level}`, () => ring(0.105 + level * 0.012, 0.016, 28)), 0xff5a18);
   ember.mesh.position.z = 0.2 + long / 2 + 0.085;
   const gun = group('gun', solid('body', body), ammo, ember.mesh);

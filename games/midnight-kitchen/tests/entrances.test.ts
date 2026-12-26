@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { Game } from '../src/sim/game';
 import type { Route } from '../src/sim/types';
-import { place, run } from './helpers';
+import { place, run, volley } from './helpers';
 
 /** The entrances of the first `count` waves, without playing them. */
 function rolls(seed: number, count = 20): Route[][] {
@@ -48,7 +48,7 @@ test('towers aim at the bug closest to the cake, whichever trail it is on', () =
   game.build('sniper', 11, 7);
   const bottom = place(game, 'normal', 18, 100, 'bottom');
   const top = place(game, 'normal', 15.5, 100, 'top');
-  game.step();
+  volley(game);
   expect(top.hp).toBeLessThan(100);
   expect(bottom.hp).toBe(100);
 });
@@ -63,7 +63,7 @@ test.each([
   game.build('sniper', 11, 7);
   game.gold = 0;
   place(game, 'normal', distance, 1);
-  game.step();
+  volley(game);
   expect(game.gold).toBe(gold);
   expect(game.drainEvents()).toContainEqual(expect.objectContaining({ type: 'killed', amount: gold }));
 });

@@ -1,6 +1,7 @@
 import { ENEMIES } from '../src/data/enemies';
-import { STEP, type Enemy, type Game } from '../src/sim/game';
-import type { EnemyKind, Route } from '../src/sim/types';
+import { TOWERS } from '../src/data/towers';
+import { STEP, type Enemy, type Game, type Shot } from '../src/sim/game';
+import type { EnemyKind, Point, Route, TowerKind } from '../src/sim/types';
 
 let nextId = 10_000;
 
@@ -21,4 +22,16 @@ export function runUntil(game: Game, done: () => boolean, maxSeconds = 600): voi
     game.step();
   }
   throw new Error('condition never met');
+}
+
+/** Lets the towers fire once and waits until everything has landed. */
+export function volley(game: Game): void {
+  game.step();
+  runUntil(game, () => game.shots.length === 0, 1);
+}
+
+/** A shot on its way, without a game around it. */
+export function shotAt(kind: TowerKind, from: Point, to: Point, level: 0 | 1 | 2 = 2): Shot {
+  const target: Enemy = { id: nextId++, kind: 'normal', route: 'top', hp: 1, maxHp: 1, distance: 0, slowFactor: 1, slowLeft: 0, frozenLeft: 0 };
+  return { kind, level, from, to, age: 0, flight: 0.2, target, stats: TOWERS[kind][level] };
 }

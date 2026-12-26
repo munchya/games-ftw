@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import { CAKE } from '../data/map';
 import { POWERS } from '../data/powers';
-import { TOWERS } from '../data/towers';
-import type { GameEvent } from '../sim/game';
+import type { GameEvent, Shot } from '../sim/game';
 import type { AimedPower, EnemyKind, Point, TowerKind } from '../sim/types';
 import { bake, cached, hdr, iceMaterial, material } from './bake';
 import { Chunks, Glows } from './particles';
 import { kettle, SPOUT_HEIGHT } from './kettle';
-import { muzzle, popcornGeometry } from './towers';
+import { chiliGeometry, muzzle, popcornGeometry } from './towers';
 
 const SHAKE_SECONDS = 0.35;
 const SHAKE_SIZE = 0.16;
@@ -16,6 +15,8 @@ const LIGHTS = 3;
 /** Shots landing this close together in time and tiles share their light. */
 const CROWD_SECONDS = 0.3;
 const CROWD_TILES = 1.1;
+/** Height on a bug that shots go for. */
+const HIT_HEIGHT = 0.28;
 
 /** Something that lives for a while; `t` runs from 0 to 1. */
 interface Timed {
@@ -23,8 +24,7 @@ interface Timed {
   age: number;
   life: number;
   move(t: number, dt: number): void;
-  /** `finished` is false when it was cut short. */
-  done?(finished: boolean): void;
+  done?(): void;
 }
 
 interface Options {
@@ -34,7 +34,16 @@ interface Options {
   label?: (text: string) => THREE.Sprite;
 }
 
-type Shot = Extract<GameEvent, { type: 'shot' }>;
+/** What is drawn for a shot in the air. The game says where it is and when it lands. */
+interface Flying {
+  object: THREE.Object3D;
+  start: THREE.Vector3;
+  /** Height of the lob. */
+  arc: number;
+  /** `t` runs from 0 to 1 on the way. */
+  also?(t: number, dt: number): void;
+  land(end: THREE.Vector3): void;
+}
 
 const BUG_COLORS: Record<EnemyKind, number> = {
   normal: 0x8a4a7e,
@@ -177,6 +186,7 @@ const scatter = (out: number, up: number, least = 0.3) => {
 /** Short-lived feedback. Never changes the game. */
 export class Effects {
   private timed: Timed[] = [];
+  private readonly flying = new Map<Shot, Flying>();
   private shake = 0;
   private shots = 0;
   /** Where shots just landed, to keep a pile-up from turning into one white blot. */
@@ -207,7 +217,10 @@ export class Effects {
     for (const event of events) {
       switch (event.type) {
         case 'shot':
-          this.shot(event);
+          this.shot(event.shot);
+          break;
+        case 'landed':
+          this.landShot(event.shot);
           break;
         case 'killed':
           this.kill(event.at, event.enemy, event.amount);
@@ -237,6 +250,7 @@ export class Effects {
 
   update(dt: number): void {
     this.updateTimed(dt);
+    for (const [shot, flying] of this.flying) this.poseShot(shot, flying, dt);
     this.landed = this.landed.filter(l => (l.age += dt) < CROWD_SECONDS);
     for (const set of [this.glows, this.crumbs, this.popcorn, this.ice]) set.update(dt);
     for (const l of this.lights) {
@@ -252,9 +266,11 @@ export class Effects {
   clear(): void {
     for (const { object, done } of this.timed) {
       this.scene.remove(object);
-      done?.(false);
+      done?.();
     }
     this.timed = [];
+    for (const { object } of this.flying.values()) this.scene.remove(object);
+    this.flying.clear();
     for (const set of [this.glows, this.crumbs, this.popcorn, this.ice]) set.clear();
     for (const l of this.lights) l.strength = 0;
     this.shake = 0;
@@ -268,25 +284,45 @@ export class Effects {
 
   // ---------- Shots ----------
 
-  private shot({ kind, level, from, to }: Shot): void {
+  private shot(shot: Shot): void {
+    const { kind, level, from, to } = shot;
     const { height, reach, sides } = muzzle(kind, level);
     const side = sides[this.shots++ % sides.length];
     const ahead = new THREE.Vector3(to.x - from.x, 0, to.y - from.y).normalize();
     const start = spot(from, height).addScaledVector(ahead, reach).add(new THREE.Vector3(ahead.z * side, 0, -ahead.x * side));
-    const end = spot(to, 0.28);
-    switch (kind) {
-      case 'arrow':
-        return this.toothpick(start, end, ahead, level);
-      case 'cannon':
-        return this.popcornShot(start, end, ahead, level);
-      case 'frost':
-        return this.iceShard(start, end, level);
-      case 'sniper':
-        return this.chiliShot(start, end, ahead, level);
-    }
+    const flying = {
+      arrow: () => this.toothpick(start, ahead, level),
+      cannon: () => this.popcornShot(start, ahead, level, shot.stats.splash!),
+      frost: () => this.iceShard(start, ahead, level),
+      sniper: () => this.chiliShot(start, ahead, level),
+    }[kind]();
+    this.flying.set(shot, flying);
+    this.poseShot(shot, flying, 0);
+    this.scene.add(flying.object);
   }
 
-  private toothpick(start: THREE.Vector3, end: THREE.Vector3, ahead: THREE.Vector3, level: number): void {
+  private poseShot({ age, flight, to }: Shot, { object, start, arc, also }: Flying, dt: number): void {
+    const end = spot(to, HIT_HEIGHT);
+    const at = (t: number) => {
+      const point = new THREE.Vector3().lerpVectors(start, end, t);
+      point.y += Math.sin(t * Math.PI) * arc;
+      return point;
+    };
+    const t = Math.min(1, age / flight);
+    object.position.copy(at(t));
+    object.lookAt(at(t + 0.05));
+    also?.(t, dt);
+  }
+
+  private landShot(shot: Shot): void {
+    const flying = this.flying.get(shot);
+    if (!flying) return;
+    this.flying.delete(shot);
+    this.scene.remove(flying.object);
+    flying.land(spot(shot.to, HIT_HEIGHT));
+  }
+
+  private toothpick(start: THREE.Vector3, ahead: THREE.Vector3, level: number): Flying {
     this.glows.add({ at: start, color: hdr(0xffc878, 2.4), size: [0.34 + level * 0.06, 0.1], life: 0.07 });
     for (let i = 0; i < 2; i++) this.glows.add({ at: start, velocity: ahead.clone().multiplyScalar(between(1, 3)).add(scatter(0.6, 0.8)), color: FIRE, toColor: EMBER, size: [0.07, 0.02], life: 0.16, gravity: 0.5 });
     const pick = new THREE.Mesh(
@@ -298,15 +334,15 @@ export class Effects {
     );
     const trail = streak(STREAKS.pick);
     trail.scale.set(0.07 + level * 0.02, 0.07 + level * 0.02, 0.9 + level * 0.25);
-    this.fly(new THREE.Group().add(pick, trail), start, end, Math.max(0.06, start.distanceTo(end) / 18), 0, () => {
+    const land = (end: THREE.Vector3) => {
       const share = this.land(end);
       this.crumbs.burst(end, 2 + level, { color: 0xf0cf94, size: 0.045, power: 0.7, life: 0.35 });
       this.glows.add({ at: end, color: hdr(0xffd890, 1.4), size: [0.3, 0.12], life: 0.08, alpha: share });
-    });
+    };
+    return { object: new THREE.Group().add(pick, trail), start, arc: 0, land };
   }
 
-  private popcornShot(start: THREE.Vector3, end: THREE.Vector3, ahead: THREE.Vector3, level: 0 | 1 | 2): void {
-    const splash = TOWERS.cannon[level].splash!;
+  private popcornShot(start: THREE.Vector3, ahead: THREE.Vector3, level: number, splash: number): Flying {
     this.flash(start, 0xffb040, 16, 0.14);
     this.glows.add({ at: start, color: hdr(0xffc860, 3), size: [0.7, 0.3], life: 0.1 });
     for (let i = 0; i < 6; i++) {
@@ -317,9 +353,11 @@ export class Effects {
     shell.castShadow = true;
     const spin = new THREE.Vector3().randomDirection();
     let owed = 0;
-    this.fly(
-      shell, start, end, 0.3, 1.25,
-      () => {
+    return {
+      object: shell,
+      start,
+      arc: 1.25,
+      land: end => {
         const share = this.land(end);
         this.flash(end, 0xffb347, 26 * share, 0.22);
         this.glows.add({ at: end, color: HOT, size: [0.4, splash * 1.5], life: 0.12, alpha: 0.75 * share });
@@ -331,7 +369,7 @@ export class Effects {
           this.glows.add({ at: end, velocity: scatter(splash * 3.2, 3), color: FIRE, toColor: EMBER, size: [0.09, 0.03], life: between(0.2, 0.45), gravity: 0.8 });
         }
       },
-      (t, dt) => {
+      also: (t, dt) => {
         // A kernel leaves the tower and pops on its way.
         shell.scale.setScalar(0.55 + t * 0.9);
         shell.quaternion.setFromAxisAngle(spin, t * 9);
@@ -339,21 +377,23 @@ export class Effects {
           this.glows.add({ at: shell.position, velocity: scatter(0.2, 0.2), color: hdr(0xffc040, 1.6), toColor: EMBER, size: [0.17, 0.05], life: 0.22 });
         }
       },
-    );
+    };
   }
 
-  private iceShard(start: THREE.Vector3, end: THREE.Vector3, level: number): void {
+  private iceShard(start: THREE.Vector3, ahead: THREE.Vector3, level: number): Flying {
     this.flash(start, 0x66c8ff, 12, 0.16);
     this.glows.add({ at: start, color: PALE, size: [0.75, 0.2], life: 0.14 });
     const shard = new THREE.Mesh(cached('flying shard', () => new THREE.OctahedronGeometry(1).scale(0.09, 0.09, 0.32)), iceMaterial);
     const trail = streak(STREAKS.frost);
     trail.scale.set(0.24 + level * 0.05, 0.24 + level * 0.05, 1.3);
-    const flying = new THREE.Group().add(shard, trail);
-    const across = new THREE.Vector3(end.z - start.z, 0, start.x - end.x).normalize();
+    const object = new THREE.Group().add(shard, trail);
+    const across = new THREE.Vector3(ahead.z, 0, -ahead.x);
     let owed = 0;
-    this.fly(
-      flying, start, end, Math.max(0.09, start.distanceTo(end) / 17), 0.12,
-      () => {
+    return {
+      object,
+      start,
+      arc: 0.12,
+      land: end => {
         const share = this.land(end);
         this.flash(end, 0x66c8ff, 20 * share, 0.28);
         this.glows.add({ at: end, color: PALE, size: [0.4, 1.1 + level * 0.15], life: 0.14, alpha: 0.7 * share });
@@ -363,22 +403,22 @@ export class Effects {
         this.spike(end, 0.42 + level * 0.09, 0.7);
         for (let i = 0; i < 7 * share; i++) this.glows.add({ at: end, velocity: scatter(1.5, 0.7), color: new THREE.Color(0.6, 0.82, 1), size: [0.25, 0.75], life: between(0.4, 0.9), alpha: 0.24, solid: 0.85, drag: 3 });
       },
-      (t, dt) => {
+      also: (t, dt) => {
         shard.rotation.z = t * 14;
         // Two threads of frost wind around the path.
         for (owed += dt; owed > 0.008; owed -= 0.008) {
           for (const turn of [0, Math.PI]) {
             const a = t * 20 + turn;
-            const at = flying.position.clone().addScaledVector(across, Math.cos(a) * 0.13);
+            const at = object.position.clone().addScaledVector(across, Math.cos(a) * 0.13);
             at.y += Math.sin(a) * 0.13;
             this.glows.add({ at, velocity: scatter(0.15, 0.15), color: FROST, size: [0.12, 0.03], life: between(0.2, 0.4) });
           }
         }
       },
-    );
+    };
   }
 
-  private chiliShot(start: THREE.Vector3, end: THREE.Vector3, ahead: THREE.Vector3, level: number): void {
+  private chiliShot(start: THREE.Vector3, ahead: THREE.Vector3, level: number): Flying {
     // Dragon's breath out of the muzzle.
     this.flash(start, 0xff7a28, 30, 0.2);
     this.glows.add({ at: start, color: HOT, size: [0.75, 0.3], life: 0.1, alpha: 0.8 });
@@ -386,23 +426,35 @@ export class Effects {
       this.glows.add({ at: start, velocity: ahead.clone().multiplyScalar(between(1.5, 6)).add(scatter(0.7, 0.8)), color: FIRE, toColor: EMBER, size: [0.18, between(0.22, 0.42)], life: between(0.14, 0.36), alpha: 0.75, drag: 5 });
     }
     for (let i = 0; i < 4; i++) this.glows.add({ at: start, velocity: ahead.clone().multiplyScalar(between(0.3, 1.2)).add(scatter(0.3, 0.7)), color: SMOKE, size: [0.2, 0.7], life: between(0.5, 0.9), alpha: 0.35, solid: 1, drag: 2, gravity: -0.05 });
-    // The path stays lit for a moment.
-    const beam = streak(STREAKS.chili);
-    beam.position.copy(end);
-    beam.lookAt(end.clone().multiplyScalar(2).sub(start));
-    const length = start.distanceTo(end);
-    this.play({ object: beam, age: 0, life: 0.24, move: t => beam.scale.set(0.3 * (1 - t) ** 2 + 0.001, 0.3 * (1 - t) ** 2 + 0.001, length * 1.05) });
+    const trail = streak(STREAKS.chili);
+    trail.scale.set(0.3, 0.3, 1.4);
+    const object = new THREE.Group().add(new THREE.Mesh(chiliGeometry(), material), trail);
+    const land = (end: THREE.Vector3) => {
+      // The path stays lit for a moment.
+      const beam = streak(STREAKS.chili);
+      beam.position.copy(end);
+      beam.lookAt(end.clone().multiplyScalar(2).sub(start));
+      const length = start.distanceTo(end);
+      this.play({ object: beam, age: 0, life: 0.24, move: t => beam.scale.set(0.3 * (1 - t) ** 2 + 0.001, 0.3 * (1 - t) ** 2 + 0.001, length * 1.05) });
 
-    const share = this.land(end);
-    this.flash(end, 0xff5a18, 40 * share, 0.32);
-    this.glows.add({ at: end, color: HOT, toColor: FIRE, size: [0.45, 1.2 + level * 0.2], life: 0.16, alpha: 0.8 * share });
-    this.ring(end, hdr(0xff8a30, 1.5 * share), 0.8 + level * 0.1, 0.26);
-    this.blot(end, 0x140604, 0.5 + level * 0.08, 0.6, 1.6);
-    for (let i = 0; i < (14 + level * 5) * share; i++) {
-      this.glows.add({ at: end, velocity: scatter(1.9, 2.4), color: FIRE, toColor: EMBER, size: [0.55, 0.16], life: between(0.22, 0.55), alpha: 0.7, drag: 3, gravity: -0.12 });
-      if (i % 2) this.glows.add({ at: end, velocity: scatter(3.4, 4.2), color: HOT, toColor: EMBER, size: [0.07, 0.03], life: between(0.4, 0.8), gravity: 0.9 });
-    }
-    for (let i = 0; i < 5; i++) this.glows.add({ at: end, velocity: scatter(0.6, 1.3), color: SMOKE, size: [0.35, 1], life: between(0.6, 1.1), alpha: 0.4, solid: 1, drag: 1.5, gravity: -0.05 });
+      const share = this.land(end);
+      this.flash(end, 0xff5a18, 40 * share, 0.32);
+      this.glows.add({ at: end, color: HOT, toColor: FIRE, size: [0.45, 1.2 + level * 0.2], life: 0.16, alpha: 0.8 * share });
+      this.ring(end, hdr(0xff8a30, 1.5 * share), 0.8 + level * 0.1, 0.26);
+      this.blot(end, 0x140604, 0.5 + level * 0.08, 0.6, 1.6);
+      for (let i = 0; i < (14 + level * 5) * share; i++) {
+        this.glows.add({ at: end, velocity: scatter(1.9, 2.4), color: FIRE, toColor: EMBER, size: [0.55, 0.16], life: between(0.22, 0.55), alpha: 0.7, drag: 3, gravity: -0.12 });
+        if (i % 2) this.glows.add({ at: end, velocity: scatter(3.4, 4.2), color: HOT, toColor: EMBER, size: [0.07, 0.03], life: between(0.4, 0.8), gravity: 0.9 });
+      }
+      for (let i = 0; i < 5; i++) this.glows.add({ at: end, velocity: scatter(0.6, 1.3), color: SMOKE, size: [0.35, 1], life: between(0.6, 1.1), alpha: 0.4, solid: 1, drag: 1.5, gravity: -0.05 });
+    };
+    let owed = 0;
+    const also = (_t: number, dt: number) => {
+      for (owed += dt; owed > 0.006; owed -= 0.006) {
+        this.glows.add({ at: object.position, velocity: scatter(0.5, 0.5), color: FIRE, toColor: EMBER, size: [0.26, 0.08], life: between(0.12, 0.28), alpha: 0.7 });
+      }
+    };
+    return { object, start, arc: 0, land, also };
   }
 
   // ---------- Powers ----------
@@ -593,30 +645,6 @@ export class Effects {
     });
   }
 
-  private fly(
-    object: THREE.Object3D, start: THREE.Vector3, end: THREE.Vector3, life: number, arc: number,
-    land: () => void, also?: (t: number, dt: number) => void,
-  ): void {
-    const ahead = new THREE.Vector3();
-    const point = (t: number, into: THREE.Vector3) => {
-      into.lerpVectors(start, end, t);
-      into.y += Math.sin(t * Math.PI) * arc;
-      return into;
-    };
-    this.play({
-      object,
-      age: 0,
-      life,
-      move(t, dt) {
-        point(t, object.position);
-        object.lookAt(point(t + 0.05, ahead));
-        also?.(t, dt);
-      },
-      // Clearing the counter must not set off what was still in the air.
-      done: finished => finished && land(),
-    });
-  }
-
   private play(item: Timed): void {
     item.move(0, 0);
     this.scene.add(item.object);
@@ -634,7 +662,7 @@ export class Effects {
         this.timed.push(item);
       } else {
         this.scene.remove(item.object);
-        item.done?.(true);
+        item.done?.();
       }
     }
   }

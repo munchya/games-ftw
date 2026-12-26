@@ -1,7 +1,7 @@
 import { ENEMIES } from '../data/enemies';
 import { BOSS_FREEZE, POWER_KINDS, POWERS, RUSH_SPEED } from '../data/powers';
 import { RULES } from '../data/rules';
-import { TOWERS } from '../data/towers';
+import { FLIGHT, TOWERS } from '../data/towers';
 import { hpScale, WAVES } from '../data/waves';
 import { canBuild, pathLength, positionAt, SHARED_LENGTH } from './path';
 import { seeded } from '../../../shared/random';
@@ -49,10 +49,25 @@ export interface Enemy {
   frozenLeft: number;
 }
 
+/** Something a tower fired. It follows its bug and does nothing until it lands. */
+export interface Shot {
+  kind: TowerKind;
+  level: 0 | 1 | 2;
+  from: Point;
+  /** Where the bug is now, or where it was last if it is gone. */
+  to: Point;
+  /** Seconds in the air so far, and in all. */
+  age: number;
+  flight: number;
+  target: Enemy;
+  /** What the tower could do when it fired. */
+  stats: TowerLevel;
+}
+
 export type Phase = 'ready' | 'countdown' | 'wave' | 'won' | 'lost';
 
 export type GameEvent =
-  | { type: 'shot'; kind: TowerKind; level: 0 | 1 | 2; from: Point; to: Point }
+  | { type: 'shot' | 'landed'; shot: Shot }
   | { type: 'built' | 'upgraded' | 'sold'; kind: TowerKind; at: Point }
   | { type: 'power'; power: AimedPower; at: Point }
   | { type: 'power'; power: 'rush'; towers: Point[] }
@@ -79,12 +94,19 @@ function tilesLeft(enemy: Enemy): number {
   return pathLength(enemy.route) - enemy.distance;
 }
 
+/** Damage after the bug's shell. */
+function damageTo(enemy: Enemy, { damage, ignoresArmor }: TowerLevel): number {
+  return ignoresArmor ? damage : Math.max(1, damage - ENEMIES[enemy.kind].armor);
+}
+
 /** The rules of the game. Knows nothing about drawing, input or real time. */
 export class Game {
   gold = RULES.startGold;
   lives = RULES.startLives;
   readonly towers: Tower[] = [];
   readonly enemies: Enemy[] = [];
+  /** Shots in the air. */
+  shots: Shot[] = [];
   phase: Phase = 'ready';
   /** Last started wave; 0 before the first. */
   wave = 0;
@@ -159,9 +181,13 @@ export class Game {
       this.countdown = Math.max(0, this.countdown - STEP);
       if (this.countdown === 0) this.startWave();
     }
-    if (this.phase !== 'wave') return;
+    if (this.phase !== 'wave') {
+      this.moveShots();
+      return;
+    }
     this.spawnDue();
     this.moveEnemies();
+    this.moveShots();
     if (this.lives > 0) this.fireTowers();
     if (this.lives === 0) this.finish('lost');
     else if (this.pending.length === 0 && this.enemies.length === 0) this.clearWave();
@@ -198,6 +224,29 @@ export class Game {
     }
   }
 
+  private moveShots(): void {
+    const flying = this.shots;
+    this.shots = [];
+    for (const shot of flying) {
+      const { target } = shot;
+      if (target.hp > 0 && tilesLeft(target) > 0) shot.to = positionAt(target.distance, target.route);
+      shot.age += STEP;
+      if (shot.age < shot.flight - EPSILON) this.shots.push(shot);
+      else this.land(shot);
+    }
+  }
+
+  private land(shot: Shot): void {
+    this.events.push({ type: 'landed', shot });
+    if (this.over || this.lives === 0) return;
+    const { target, to, stats } = shot;
+    const { splash } = stats;
+    const struck = splash
+      ? this.enemies.filter(e => within(positionAt(e.distance, e.route), to, splash))
+      : this.enemies.filter(e => e === target);
+    for (const enemy of struck) this.strike(enemy, stats);
+  }
+
   private reloadTowers(): void {
     const reloaded = STEP * (this.rushLeft > 0 ? RUSH_SPEED : 1);
     for (const tower of this.towers) tower.cooldown = Math.max(0, tower.cooldown - reloaded);
@@ -211,23 +260,28 @@ export class Game {
     const targets: Target[] = this.enemies
       .map(enemy => ({ enemy, left: tilesLeft(enemy), at: positionAt(enemy.distance, enemy.route) }))
       .sort((a, b) => a.left - b.left || a.enemy.id - b.enemy.id);
+    // Bugs that shots in the air will finish off are left alone, so no shot is wasted on them.
+    const coming = new Map<Enemy, number>();
+    const expect = ({ target, stats }: Shot) => coming.set(target, (coming.get(target) ?? 0) + damageTo(target, stats));
+    this.shots.forEach(expect);
     for (const tower of this.towers) {
       if (tower.cooldown > EPSILON) continue;
       const stats = statsAt(tower.kind, tower.level, tower.x, tower.y);
-      const target = targets.find(t => t.enemy.hp > 0 && within(tower, t.at, stats.range));
+      const target = targets.find(t => t.enemy.hp > (coming.get(t.enemy) ?? 0) && within(tower, t.at, stats.range));
       if (!target) continue;
       tower.cooldown = stats.cooldown;
       tower.aim = target.at;
-      this.events.push({ type: 'shot', kind: tower.kind, level: tower.level, from: { x: tower.x, y: tower.y }, to: target.at });
-      const { splash } = stats;
-      const struck = splash ? targets.filter(t => t.enemy.hp > 0 && within(t.at, target.at, splash)) : [target];
-      for (const { enemy } of struck) this.strike(enemy, stats);
+      const from = { x: tower.x, y: tower.y };
+      const flight = FLIGHT[tower.kind](Math.hypot(target.at.x - from.x, target.at.y - from.y));
+      const shot: Shot = { kind: tower.kind, level: tower.level, from, to: target.at, age: 0, flight, target: target.enemy, stats };
+      this.shots.push(shot);
+      expect(shot);
+      this.events.push({ type: 'shot', shot });
     }
   }
 
   private strike(enemy: Enemy, stats: TowerLevel): void {
-    const { armor } = ENEMIES[enemy.kind];
-    const killed = this.hurt(enemy, stats.ignoresArmor ? stats.damage : Math.max(1, stats.damage - armor));
+    const killed = this.hurt(enemy, damageTo(enemy, stats));
     if (!killed && stats.slow && stats.slow.factor <= enemy.slowFactor) {
       enemy.slowFactor = stats.slow.factor;
       enemy.slowLeft = stats.slow.duration;

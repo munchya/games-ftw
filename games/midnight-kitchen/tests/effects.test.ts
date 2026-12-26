@@ -1,11 +1,15 @@
 import { Mesh, PerspectiveCamera, Scene, Sprite } from 'three';
 import { expect, test } from 'vitest';
 import type { GameEvent } from '../src/sim/game';
+import { TOWER_KINDS } from '../src/data/towers';
 import { Effects } from '../src/view/effects';
+import { shotAt } from './helpers';
 
 const at = { x: 3, y: 3 };
 const kill: GameEvent = { type: 'killed', at, enemy: 'normal', amount: 6 };
 const bossLeak: GameEvent = { type: 'leaked', cost: 5 };
+
+const everyShot = () => TOWER_KINDS.map(kind => shotAt(kind, at, { x: 5, y: 3 }));
 
 function setup(calm = false) {
   const scene = new Scene();
@@ -26,10 +30,7 @@ test('everything it adds goes away again', () => {
   const before = scene.children.length;
   effects.add([
     kill,
-    { type: 'shot', kind: 'arrow', level: 2, from: at, to: { x: 4, y: 3 } },
-    { type: 'shot', kind: 'cannon', level: 2, from: at, to: { x: 4, y: 3 } },
-    { type: 'shot', kind: 'frost', level: 2, from: at, to: { x: 4, y: 3 } },
-    { type: 'shot', kind: 'sniper', level: 2, from: at, to: { x: 4, y: 3 } },
+    ...everyShot().flatMap((shot): GameEvent[] => [{ type: 'shot', shot }, { type: 'landed', shot }]),
   ]);
   expect(scene.children.length).toBeGreaterThan(before);
   for (let i = 0; i < 200; i++) effects.update(1 / 60);
@@ -72,7 +73,7 @@ test('powers clean up after themselves', () => {
 test('restarting drops shots that were still in the air', () => {
   const { scene, effects } = setup();
   const before = scene.children.length;
-  effects.add([{ type: 'shot', kind: 'cannon', level: 0, from: at, to: { x: 5, y: 3 } }]);
+  effects.add([{ type: 'shot', shot: shotAt('cannon', at, { x: 5, y: 3 }) }]);
   effects.update(1 / 60);
   effects.clear();
   expect(scene.children.length).toBe(before);
@@ -82,10 +83,12 @@ test('restarting drops shots that were still in the air', () => {
 /** A single bad number spreads over the whole screen through the glow. */
 test('nothing it draws holds a number that is not finite', () => {
   const { scene, effects } = setup();
-  const shots = (['arrow', 'cannon', 'frost', 'sniper'] as const).map((kind): GameEvent => ({ type: 'shot', kind, level: 2, from: at, to: { x: 5, y: 3 } }));
-  effects.add([kill, ...shots, { type: 'upgraded', kind: 'frost', at }, { type: 'power', power: 'freeze', at }, { type: 'power', power: 'blast', at }, { type: 'power', power: 'rush', towers: [at] }]);
+  const shots = everyShot();
+  effects.add([kill, ...shots.map((shot): GameEvent => ({ type: 'shot', shot })), { type: 'upgraded', kind: 'frost', at }, { type: 'power', power: 'freeze', at }, { type: 'power', power: 'blast', at }, { type: 'power', power: 'rush', towers: [at] }]);
   const seen = new Set<string>();
   for (let i = 0; i < 60; i++) {
+    if (i === 10) effects.add(shots.map((shot): GameEvent => ({ type: 'landed', shot })));
+    for (const shot of shots) shot.age += 1 / 60;
     effects.update(1 / 60);
     scene.traverse(object => {
       expect(object.matrix.elements.every(Number.isFinite)).toBe(true);
@@ -98,4 +101,21 @@ test('nothing it draws holds a number that is not finite', () => {
     scene.updateMatrixWorld();
   }
   expect(seen.size).toBeGreaterThan(8);
+});
+
+test.each(TOWER_KINDS)('a %s shot is drawn where the game has it, even when its bug moves', kind => {
+  const { scene, effects } = setup();
+  const shot = shotAt(kind, at, { x: 5, y: 3 });
+  const before = new Set(scene.children);
+  effects.add([{ type: 'shot', shot }]);
+  const drawn = scene.children.find(o => !before.has(o))!;
+  shot.to = { x: 5, y: 4 };
+  shot.age = shot.flight;
+  effects.update(1 / 60);
+  expect(drawn.position.x).toBeCloseTo(5);
+  expect(drawn.position.z).toBeCloseTo(4);
+  // It stays until the game says it landed.
+  expect(scene.children).toContain(drawn);
+  effects.add([{ type: 'landed', shot }]);
+  expect(scene.children).not.toContain(drawn);
 });
