@@ -1,6 +1,7 @@
 import { BUILDING_GRADE, BUILDINGS, type BuildingType, MOUNTAIN_REACH, VILLAGE_AREA } from '../data/buildings';
 import { SLOPE_WIDTH } from '../data/slopes';
 import { closest, type Lift, type Network, type Slope } from './network';
+import type { PathPoint } from './slope';
 import { distance, type Point, type Terrain } from './terrain';
 
 export interface BuildingPlan {
@@ -17,12 +18,13 @@ interface Surroundings {
   slopes: readonly Slope[];
   buildings: readonly { type: BuildingType; at: Point }[];
   network: Network;
+  road: PathPoint[];
 }
 
 /** Plans a building; its front faces the village, or downhill on the mountain. */
 export function planBuilding(terrain: Terrain, type: BuildingType, at: Point, around: Surroundings): BuildingPlan {
   const { radius, where } = BUILDINGS[type];
-  const { village, lifts, slopes, buildings, network } = around;
+  const { village, lifts, slopes, buildings, network, road } = around;
   const d = terrain.cell;
   const downhill = Math.atan2(terrain.height(at.x - d, at.z) - terrain.height(at.x + d, at.z), terrain.height(at.x, at.z - d) - terrain.height(at.x, at.z + d));
   const turn = where === 'village' ? Math.atan2(village.x - at.x, village.z - at.z) : downhill;
@@ -35,6 +37,7 @@ export function planBuilding(terrain: Terrain, type: BuildingType, at: Point, ar
     problem = 'Put it where a lift or slope starts, ends or meets another';
   } else if (terrain.grade(at.x, at.z) > BUILDING_GRADE) problem = 'Too steep to build here';
   else if (buildings.some(b => distance(at, b.at) < radius + BUILDINGS[b.type].radius)) problem = 'Too close to another building';
+  else if (inTheWay(road, 8)) problem = 'The road is here';
   else if (slopes.some(s => inTheWay(s.path, SLOPE_WIDTH / 2))) problem = 'A slope is in the way';
   else if (lifts.some(l => inTheWay([{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }], 10))) problem = 'A lift is in the way';
   return { type, at, turn, problem };

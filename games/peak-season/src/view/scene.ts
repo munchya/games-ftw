@@ -4,7 +4,7 @@ import type { Point, Terrain } from '../sim/terrain';
 import { hitGround } from './picking';
 import { SCALE } from './world';
 
-const HOME_DISTANCE = 42;
+const HOME_DISTANCE = 30;
 const FIT_ASPECT = 1.6;
 
 export interface Stage {
@@ -19,6 +19,8 @@ export interface Stage {
   /** The ground under a spot on the screen, in pixels from the top left. */
   groundAt(x: number, y: number): Point | null;
   toScreen(p: THREE.Vector3): { x: number; y: number };
+  /** One unit to the right, as the camera sees it. */
+  sideways(): THREE.Vector3;
 }
 
 /** Throws if the browser cannot create a WebGL context. */
@@ -32,6 +34,8 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
   renderer.toneMapping = THREE.NeutralToneMapping;
 
   const scene = new THREE.Scene();
+  // Mountain haze: far hills melt into the sky.
+  scene.fog = new THREE.Fog(0xcfe2f4, 80, 270);
   const middle = (terrain.size * SCALE) / 2;
   const sun = new THREE.DirectionalLight(0xfff3e0, 3.1);
   sun.position.set(middle - 45, 62, middle + 28);
@@ -48,7 +52,7 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
   controls.enableDamping = true;
   controls.dampingFactor = 0.12;
   controls.minDistance = 3;
-  controls.maxDistance = 130;
+  controls.maxDistance = 95;
   controls.maxPolarAngle = 1.38;
   controls.zoomToCursor = true;
 
@@ -76,7 +80,7 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
       controls.enableDamping = false;
       controls.update();
       controls.enableDamping = true;
-      const x = village.x + 800;
+      const x = village.x + 550;
       const z = village.z;
       controls.target.set(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE);
       const away = HOME_DISTANCE * Math.max(1, FIT_ASPECT / camera.aspect);
@@ -104,6 +108,7 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
       const { origin, direction } = raycaster.ray;
       return hitGround(terrain, { x: origin.x / SCALE, y: origin.y / SCALE, z: origin.z / SCALE }, direction);
     },
+    sideways: () => new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion),
     toScreen(p) {
       const s = p.clone().project(camera);
       // Behind the camera counts as off the screen.

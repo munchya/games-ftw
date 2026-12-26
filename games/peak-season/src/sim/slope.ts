@@ -67,6 +67,9 @@ function evenly(points: Point[]): PathPoint[] {
   });
 }
 
+/** An evenly spaced smooth path through some points. */
+export const smoothPath = (points: Point[]): PathPoint[] => evenly(curve(points));
+
 /** Position on a path, `at` meters from its start. */
 export function along(path: PathPoint[], at: number): Point {
   const spacing = path[1].at;
@@ -80,7 +83,7 @@ export function planSlope(terrain: Terrain, clicked: Point[]): SlopePlan {
   if (points.length < 2) {
     return { points, path: [], length: 0, drop: 0, steepest: 0, colors: [], color: 'green', problem: 'Click further down the mountain' };
   }
-  const path = evenly(curve(points));
+  const path = smoothPath(points);
   const heights = path.map(p => terrain.height(p.x, p.z));
   const length = path[path.length - 1].at;
   const drop = heights[0] - heights[heights.length - 1];

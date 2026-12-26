@@ -1,42 +1,96 @@
 import * as THREE from 'three';
-import { CROWD, GUESTS } from '../data/guests';
+import { CROWD, type GuestKind, GUESTS } from '../data/guests';
 import type { Guest, Resort } from '../sim/resort';
+import { along } from '../sim/slope';
+import type { Terrain } from '../sim/terrain';
 import type { LiftViews } from './lifts';
 import { box, merged, painted, SCALE, toy } from './world';
 
-const jacket = new THREE.BoxGeometry(0.036, 0.042, 0.028).translate(0, 0.048, 0);
-const rest = merged(
-  box(0.03, 0.03, 0.024, 0, 0.015, 0, 0x27304a),
-  painted(new THREE.SphereGeometry(0.018, 8, 6).translate(0, 0.084, 0), 0xf2c9a5),
-  box(0.009, 0.005, 0.12, -0.011, 0.002, 0.008, 0x1d2333),
-  box(0.009, 0.005, 0.12, 0.011, 0.002, 0.008, 0x1d2333),
+/** A box tilted forward (positive) or back around a joint. */
+const limb = (w: number, h: number, d: number, x: number, y: number, z: number, tilt: number, hex = 0xffffff): THREE.BufferGeometry =>
+  painted(new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z), hex);
+
+const PANTS = 0x2b3247;
+const DARK = 0x1a1f2e;
+
+/** Torso and arms, colored by the kind of guest. */
+const jacket = merged(
+  limb(0.036, 0.04, 0.024, 0, 0.056, 0.006, 0.35),
+  limb(0.01, 0.03, 0.011, -0.023, 0.056, 0.013, -0.75),
+  limb(0.01, 0.03, 0.011, 0.023, 0.056, 0.013, -0.75),
 );
+jacket.deleteAttribute('color');
+
+const rest = merged(
+  // Bent knees: shins forward, thighs back.
+  ...[-0.0095, 0.0095].flatMap(x => [
+    limb(0.012, 0.022, 0.014, x, 0.014, 0.003, 0.35, PANTS),
+    limb(0.014, 0.024, 0.016, x, 0.031, 0, -0.5, PANTS),
+    limb(0.012, 0.01, 0.022, x, 0.006, 0.002, 0, DARK),
+    box(0.0085, 0.003, 0.118, x, 0.0015, 0.008, DARK),
+    limb(0.0085, 0.003, 0.014, x, 0.0045, 0.071, -0.5, DARK),
+  ]),
+  painted(new THREE.SphereGeometry(0.0145, 10, 8).translate(0, 0.087, 0.016), 0xeab98f),
+  painted(new THREE.SphereGeometry(0.0168, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55).rotateX(-0.3).translate(0, 0.09, 0.014), 0xf4f6fa),
+  box(0.022, 0.008, 0.008, 0, 0.088, 0.029, 0x26324f),
+  // Hands and poles, pointing back.
+  ...[-0.027, 0.027].flatMap(x => [box(0.009, 0.009, 0.009, x, 0.048, 0.026, DARK), limb(0.0025, 0.062, 0.0025, x * 1.12, 0.026, 0.006, 0.75, 0x8b93a5)]),
+);
+
+/** How each kind turns: meters to each side, and meters for a left and a right turn together. */
+const TURNS: Record<GuestKind, { wide: number; long: number; lean: number }> = {
+  beginner: { wide: 11, long: 85, lean: 0.12 },
+  regular: { wide: 10, long: 130, lean: 0.38 },
+  expert: { wide: 8.5, long: 165, lean: 0.6 },
+};
+
+interface Puff {
+  at: THREE.Vector3;
+  drift: THREE.Vector3;
+  age: number;
+}
+const PUFFS = 260;
+const PUFF_LIFE = 0.55;
 
 export class SkierViews {
   readonly group = new THREE.Group();
   private readonly jackets = new THREE.InstancedMesh(jacket, new THREE.MeshStandardMaterial({ roughness: 0.7 }), CROWD.max);
   private readonly rests = new THREE.InstancedMesh(rest, toy, CROWD.max);
+  private readonly puffs = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(0.02, 0),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xdfeaff, emissiveIntensity: 0.35, transparent: true, opacity: 0.75, depthWrite: false }),
+    PUFFS,
+  );
+  private readonly spray: Puff[] = [];
   private readonly last = new Map<number, { x: number; z: number; turn: number }>();
+  private time = 0;
   /** Where each guest was drawn, for clicking on them. */
   readonly drawn = new Map<number, THREE.Vector3>();
 
-  constructor() {
-    this.group.add(this.jackets, this.rests);
-    for (const mesh of [this.jackets, this.rests]) {
+  constructor(private readonly terrain: Terrain) {
+    this.group.add(this.jackets, this.rests, this.puffs);
+    for (const mesh of [this.jackets, this.rests, this.puffs]) {
       mesh.frustumCulled = false;
       mesh.count = 0;
     }
     this.jackets.setColorAt(0, new THREE.Color());
   }
 
+  /** How steeply the ground falls in the direction someone faces, as an angle. */
+  private pitch(x: number, z: number, angle: number): number {
+    const [dx, dz] = [Math.sin(angle) * 7, Math.cos(angle) * 7];
+    return Math.atan2(this.terrain.height(x - dx, z - dz) - this.terrain.height(x + dx, z + dz), 14);
+  }
+
   update(resort: Resort, lifts: LiftViews, time: number, size: number): void {
-    const { terrain, guests } = resort;
+    const { terrain } = this;
+    const { guests } = resort;
+    const elapsed = Math.max(0, Math.min(0.1, time - this.time));
+    this.time = time;
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
-    const lean = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    const forward = new THREE.Vector3(0, 0, 1);
-    const scale = new THREE.Vector3(size, size, size);
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+    const scale = new THREE.Vector3();
     const color = new THREE.Color();
     const position = new THREE.Vector3();
     const inLine = new Map<Guest, number>();
@@ -45,47 +99,54 @@ export class SkierViews {
 
     guests.forEach((guest, i) => {
       let { x, z } = guest.at;
-      let tilt = 0;
       const before = this.last.get(guest.id);
       let angle = before?.turn ?? 0;
-      const edge = guest.edge;
+      let roll = 0;
+      let pitch = 0;
+      const { edge } = guest;
       if (guest.doing === 'skiing' && edge?.kind === 'ski') {
-        // Weaves from side to side; the turns fade out near both ends.
         const { path, length } = edge.slope;
         const at = edge.start + guest.done;
-        const a = path[Math.max(0, Math.min(path.length - 2, Math.floor(at / path[1].at)))];
-        const b = path[Math.min(path.length - 1, path.indexOf(a) + 1)];
+        const [a, b] = [along(path, at - 16), along(path, at + 16)];
         const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-        const fade = Math.min(1, at / 80, (length - at) / 80);
-        const swing = Math.sin(at / 26 + guest.lane * 9);
-        const side = (swing * 7 + guest.lane * 6) * Math.max(0, fade);
-        x += (-(b.z - a.z) / run) * side;
-        z += ((b.x - a.x) / run) * side;
-        tilt = -Math.cos(at / 26 + guest.lane * 9) * 0.35;
+        const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
+        const { wide, long, lean } = TURNS[guest.kind];
+        const fade = Math.max(0, Math.min(1, at / 90, (length - at) / 90));
+        const phase = (at / long) * Math.PI * 2 + guest.lane * 9;
+        const side = (Math.sin(phase) * wide + guest.lane * 4) * fade;
+        x -= fz * side;
+        z += fx * side;
+        // The skis point where the curve goes, turned a bit further as in a real carve.
+        const across = Math.cos(phase) * ((wide * Math.PI * 2) / long) * fade * 1.5;
+        angle = Math.atan2(fx - fz * across, fz + fx * across);
+        roll = -Math.sin(phase) * lean * fade;
+        pitch = this.pitch(x, z, angle);
+        const hard = Math.abs(Math.sin(phase));
+        if (elapsed > 0 && hard > 0.7 && guest.speed > 5 && fade > 0.5 && Math.random() < elapsed * 14) this.puff(x, z, -Math.sign(Math.sin(phase)) * fz, Math.sign(Math.sin(phase)) * fx, size);
       } else if (guest.doing === 'queuing' && edge?.kind === 'ride') {
         const { bottom, top, length } = edge.lift;
         const k = inLine.get(guest) ?? 0;
-        const behind = 16 + Math.floor(k / 3) * 9;
-        const side = ((k % 3) - 1) * 8;
+        const behind = 18 + Math.floor(k / 4) * 10;
+        const side = ((k % 4) - 1.5) * 7;
         const [fx, fz] = [(top.x - bottom.x) / length, (top.z - bottom.z) / length];
         x = bottom.x - fx * behind - fz * side;
         z = bottom.z - fz * behind + fx * side;
         angle = Math.atan2(fx, fz);
-      }
-      if (guest.doing !== 'queuing' && before && Math.hypot(x - before.x, z - before.z) > 0.05) {
+      } else if (before && Math.hypot(x - before.x, z - before.z) > 0.05) {
         angle = Math.atan2(x - before.x, z - before.z);
       }
-      if (guest.doing === 'riding' && edge && edge.kind !== 'ski') {
-        position.copy(lifts.models.get(edge.lift.id)?.seat(guest.done, edge.kind === 'down', time) ?? position);
-      } else position.set(x * SCALE, (terrain.height(x, z) + 2) * SCALE, z * SCALE);
+      const riding = guest.doing === 'riding' && edge && edge.kind !== 'ski' ? edge : null;
+      if (riding) position.copy(lifts.models.get(riding.lift.id)?.seat(guest.done, riding.kind === 'down', time) ?? position);
+      else position.set(x * SCALE, (terrain.height(x, z) + 1.8) * SCALE, z * SCALE);
       this.last.set(guest.id, { x, z, turn: angle });
-      turn.setFromAxisAngle(up, angle).multiply(lean.setFromAxisAngle(forward, tilt));
-      // Gondola riders are inside the cabin.
-      const hidden = guest.doing === 'riding' && edge && edge.kind !== 'ski' && edge.lift.type === 'gondola';
+      turn.setFromEuler(euler.set(pitch, angle, roll));
+      // Inside a cabin or a restaurant.
+      const hidden = guest.doing === 'eating' || riding?.lift.type === 'gondola';
       matrix.compose(position, turn, scale.setScalar(hidden ? 0 : size));
       this.jackets.setMatrixAt(i, matrix);
       this.rests.setMatrixAt(i, matrix);
-      this.jackets.setColorAt(i, color.set(GUESTS[guest.kind].color));
+      // Small differences, so a crowd isn't made of copies.
+      this.jackets.setColorAt(i, color.set(GUESTS[guest.kind].color).offsetHSL(guest.lane * 0.025, 0, guest.lane * 0.07));
       if (!hidden) this.drawn.set(guest.id, position.clone());
     });
     if (this.last.size > guests.length + 200) {
@@ -97,5 +158,32 @@ export class SkierViews {
       mesh.instanceMatrix.needsUpdate = true;
     }
     this.jackets.instanceColor!.needsUpdate = true;
+    this.updateSpray(elapsed, size);
+  }
+
+  private puff(x: number, z: number, outX: number, outZ: number, size: number): void {
+    if (this.spray.length >= PUFFS) return;
+    const spread = () => (Math.random() - 0.5) * 0.1;
+    this.spray.push({
+      at: new THREE.Vector3(x * SCALE + spread() * size, (this.terrain.height(x, z) + 3) * SCALE, z * SCALE + spread() * size),
+      drift: new THREE.Vector3(-outX * 0.12 + spread(), 0.1 + Math.random() * 0.08, -outZ * 0.12 + spread()).multiplyScalar(size),
+      age: 0,
+    });
+  }
+
+  private updateSpray(elapsed: number, size: number): void {
+    const matrix = new THREE.Matrix4();
+    for (const puff of this.spray) {
+      puff.age += elapsed;
+      puff.at.addScaledVector(puff.drift, elapsed);
+      puff.drift.y -= 0.35 * size * elapsed;
+    }
+    for (let i = this.spray.length - 1; i >= 0; i--) if (this.spray[i].age > PUFF_LIFE) this.spray.splice(i, 1);
+    this.spray.forEach((puff, i) => {
+      const s = size * (0.35 + Math.sin((puff.age / PUFF_LIFE) * Math.PI) * 0.75);
+      this.puffs.setMatrixAt(i, matrix.makeScale(s, s, s).setPosition(puff.at));
+    });
+    this.puffs.count = this.spray.length;
+    this.puffs.instanceMatrix.needsUpdate = true;
   }
 }

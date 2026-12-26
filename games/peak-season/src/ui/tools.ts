@@ -1,25 +1,29 @@
 import { Group, Mesh, MeshBasicMaterial, SphereGeometry } from 'three';
+import { BUILDINGS, type BuildingType, VILLAGE_AREA } from '../data/buildings';
 import { LIFTS, type LiftType } from '../data/lifts';
 import { VILLAGE_JOIN } from '../data/slopes';
-import { planLift } from '../sim/lift';
 import type { Resort } from '../sim/resort';
-import { planSlope } from '../sim/slope';
 import { distance, type Point } from '../sim/terrain';
 import { LiftModel } from '../view/lifts';
-import { ringOnGround, slopeMesh } from '../view/slopes';
-import { dispose, FORBIDDEN, SCALE } from '../view/world';
+import { ringOnGround, slopePreview } from '../view/slopes';
+import { houseModel } from '../view/village';
+import { dispose, FORBIDDEN, SCALE, toy } from '../view/world';
+import { euros } from './dom';
 import { snap } from './snap';
 
-export type Tool = LiftType | 'slope';
+export type Tool = LiftType | 'slope' | BuildingType;
 
 export interface Hint {
   text: string;
   bad: boolean;
 }
 
-const meters = (m: number): string => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
+export const isBuilding = (tool: Tool | null): tool is BuildingType => tool !== null && tool in BUILDINGS;
 
-/** The lift and slope tools: what the next click does, and the preview of it. */
+const meters = (m: number): string => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
+const tooShort = (problem: string | null) => problem?.startsWith('Too short') ?? false;
+
+/** The building tools: what the next click does, and the preview of it. */
 export class Tools {
   active: Tool | null = null;
   readonly preview = new Group();
@@ -44,7 +48,7 @@ export class Tools {
   }
 
   get canFinish(): boolean {
-    return this.active === 'slope' && this.points.length > 1 && planSlope(this.resort.terrain, this.points).problem === null;
+    return this.active === 'slope' && this.points.length > 1 && this.resort.planSlope(this.points).problem === null;
   }
 
   move(p: Point | null): void {
@@ -58,25 +62,28 @@ export class Tools {
   }
 
   click(p: Point): void {
-    if (!this.active) return;
+    const { active, resort } = this;
+    if (!active) return;
     this.hover = p;
     this.stale = true;
-    const { resort } = this;
+    if (isBuilding(active)) {
+      if (!resort.addBuilding(active, p).problem) this.finished(resort.buildings);
+      return;
+    }
     const { at, to } = snap(resort, p);
     if (this.points.length === 0) {
       this.points = [at];
       return;
     }
-    if (this.active !== 'slope') {
-      const { problem } = resort.addLift(this.active, this.points[0], at);
-      if (!problem) this.finished(resort.lifts[resort.lifts.length - 1].id);
+    if (active !== 'slope') {
+      if (!resort.addLift(active, this.points[0], at).problem) this.finished(resort.lifts);
       return;
     }
     if (distance(at, this.points[this.points.length - 1]) < 15) return;
     const next = [...this.points, at];
-    const { problem, length } = planSlope(resort.terrain, next);
+    const { problem, length } = resort.planSlope(next);
     // A short start is fine, there is more to come. Anything else has to be drawn differently.
-    if (problem && !problem.startsWith('Too short')) return;
+    if (problem && !tooShort(problem)) return;
     this.points = next;
     if (to && !problem && length > 250) this.finish();
   }
@@ -84,14 +91,14 @@ export class Tools {
   finish(): void {
     if (!this.canFinish) return;
     this.resort.addSlope(this.points);
-    this.finished(this.resort.slopes[this.resort.slopes.length - 1].id);
+    this.finished(this.resort.slopes);
   }
 
-  private finished(id: number): void {
+  private finished(list: readonly { id: number }[]): void {
     this.active = null;
     this.points = [];
     this.stale = true;
-    this.built(id);
+    this.built(list[list.length - 1].id);
   }
 
   /** Redraws the preview if something changed since the last frame. */
@@ -101,34 +108,50 @@ export class Tools {
     for (const child of [...this.preview.children]) dispose(child);
     this.hint = null;
     if (!this.active) return;
+    if (isBuilding(this.active)) this.showBuilding(this.active);
+    else this.showLine(this.active);
+  }
 
-    const { terrain, village } = this.resort;
+  private showBuilding(type: BuildingType): void {
+    const { resort, hover } = this;
+    const { terrain, village } = resort;
+    const { where, radius, name } = BUILDINGS[type];
+    if (where === 'village') this.preview.add(ringOnGround(terrain, village, VILLAGE_AREA, 0xff9f1c));
+    if (!hover) return;
+    const { problem, turn } = resort.planBuilding(type, hover);
+    const model = new Mesh(houseModel(type).clone(), problem ? new MeshBasicMaterial({ color: FORBIDDEN, transparent: true, opacity: 0.6 }) : toy);
+    model.position.set(hover.x * SCALE, terrain.height(hover.x, hover.z) * SCALE, hover.z * SCALE);
+    model.rotation.y = turn;
+    this.preview.add(model, ringOnGround(terrain, hover, radius, problem ? FORBIDDEN : 0x35a853));
+    this.hint = problem ? { text: problem, bad: true } : { text: `${name}, ${euros(resort.buildingCost(type))}. Click to build.`, bad: false };
+  }
+
+  private showLine(tool: LiftType | 'slope'): void {
+    const { resort } = this;
+    const { terrain, village } = resort;
     this.preview.add(ringOnGround(terrain, village, VILLAGE_JOIN, 0xff9f1c));
-    const spot = this.hover ? snap(this.resort, this.hover) : null;
+    const spot = this.hover ? snap(resort, this.hover) : null;
     if (spot) this.preview.add(this.dot(spot.at, spot.to ? 0xff9f1c : 0x1d2b4a));
     for (const p of this.points) this.preview.add(this.dot(p, 0x1d2b4a));
     if (!spot) return;
     const joins = spot.to ? ` Joins ${spot.to}.` : '';
 
     if (this.points.length === 0) {
-      const first = this.active === 'slope' ? 'Click where the slope starts, at the top.' : 'Click one end of the lift.';
+      const first = tool === 'slope' ? 'Click where the slope starts, at the top.' : 'Click one end of the lift.';
       this.hint = { text: first + joins, bad: false };
       return;
     }
-    if (this.active === 'slope') {
-      const plan = planSlope(terrain, [...this.points, spot.at]);
-      const short = plan.problem?.startsWith('Too short');
-      if (plan.path.length > 1) {
-        const bad = plan.problem !== null && !short;
-        this.preview.add(slopeMesh(terrain, plan.path, i => (bad && plan.drop <= 0 ? null : plan.colors[i])));
-      }
-      this.hint =
-        plan.problem && !short
-          ? { text: plan.problem, bad: true }
-          : { text: `${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}.${spot.to ? ` Click to finish at ${spot.to}.` : ''}`, bad: false };
+    if (tool === 'slope') {
+      const plan = resort.planSlope([...this.points, spot.at]);
+      const bad = plan.problem !== null && !tooShort(plan.problem);
+      if (plan.path.length > 1) this.preview.add(slopePreview(terrain, plan.path, i => (bad && plan.drop <= 0 ? null : plan.colors[i])));
+      const finish = spot.to ? ` Click to finish at ${spot.to}.` : '';
+      this.hint = bad
+        ? { text: plan.problem!, bad: true }
+        : { text: `${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${euros(resort.slopeCost(plan))}.${finish}`, bad: false };
       return;
     }
-    const plan = planLift(terrain, this.active, this.points[0], spot.at);
+    const plan = resort.planLift(tool, this.points[0], spot.at);
     if (plan.length > 60) {
       const { group } = new LiftModel(terrain, plan);
       if (plan.problem) {
@@ -140,12 +163,12 @@ export class Tools {
     }
     this.hint = plan.problem
       ? { text: plan.problem, bad: true }
-      : { text: `${meters(plan.length)}, climbs ${meters(plan.rise)}, ${LIFTS[this.active].capacity} people an hour.${joins}`, bad: false };
+      : { text: `${meters(plan.length)}, climbs ${meters(plan.rise)}, ${LIFTS[tool].capacity} people an hour, ${euros(resort.liftCost(plan))}.${joins}`, bad: false };
   }
 
   private dot(p: Point, hex: number): Mesh {
     const mesh = new Mesh(new SphereGeometry(0.09, 12, 8), new MeshBasicMaterial({ color: hex, depthTest: false }));
-    mesh.renderOrder = 2;
+    mesh.renderOrder = 5;
     mesh.position.set(p.x * SCALE, (this.resort.terrain.height(p.x, p.z) + 5) * SCALE, p.z * SCALE);
     return mesh;
   }

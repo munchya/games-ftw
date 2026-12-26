@@ -1,19 +1,23 @@
-import { Vector3 } from 'three';
+import { Group, Vector3 } from 'three';
 import { ClickTracker } from '../../shared/clicks';
 import { Loop } from '../../shared/loop';
+import { BUILDINGS } from './data/buildings';
+import { WEEKS_IN_WINTER } from './data/money';
 import { KOPAONIK, MAP_SIDE } from './data/mountains';
 import heightsUrl from './data/terrain/kopaonik.bin?url';
 import { Resort } from './sim/resort';
 import { decodeHeights, type Point, Terrain } from './sim/terrain';
 import { Hud, type Selected } from './ui/hud';
+import { closedScreen, startScreen } from './ui/screens';
+import { readSave, writeSave } from './ui/storage';
 import { Tools } from './ui/tools';
 import { LiftViews } from './view/lifts';
 import { MountainView } from './view/mountain';
 import { createStage, type Stage } from './view/scene';
 import { SkierViews } from './view/skiers';
 import { SlopeViews } from './view/slopes';
-import { villageModel } from './view/village';
-import { SCALE } from './view/world';
+import { VillageView } from './view/village';
+import { dispose, SCALE } from './view/world';
 
 const root = document.querySelector<HTMLElement>('#stage')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -21,24 +25,67 @@ const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 /** How near a click has to be, in pixels. */
 const CLICK_REACH = 16;
 
-function start(stage: Stage, terrain: Terrain): void {
-  const resort = new Resort(terrain, KOPAONIK.village, Math.floor(Math.random() * 2 ** 32));
-  const mountain = new MountainView(terrain, KOPAONIK);
-  const lifts = new LiftViews(terrain);
-  const slopes = new SlopeViews(terrain);
-  const skiers = new SkierViews();
-  const loop = new Loop(() => resort.step());
-  const tools = new Tools(resort, id => {
-    hud.select(resort.lifts.some(l => l.id === id) ? { lift: id } : { slope: id });
-  });
-  const hud = new Hud(root, KOPAONIK, resort, loop, tools, stage.resetCamera);
-  const village = villageModel(terrain, resort.village);
-  stage.scene.add(mountain.group, lifts.group, slopes.group, skiers.group, village.group, tools.preview);
+type Pixel = { x: number; y: number };
+const storage = () => window.localStorage;
+const newSeed = () => Math.floor(Math.random() * 2 ** 32);
 
-  const world = (p: Point, above = 0): Vector3 => new Vector3(p.x * SCALE, (terrain.height(p.x, p.z) + above) * SCALE, p.z * SCALE);
+/** One resort being played, with everything that draws and controls it. */
+class Session {
+  readonly loop: Loop;
+  readonly tools: Tools;
+  readonly hud: Hud;
+  private readonly group = new Group();
+  private readonly lifts: LiftViews;
+  private readonly slopes: SlopeViews;
+  private readonly skiers: SkierViews;
+  private readonly village: VillageView;
+  /** False for the resort shown behind the start screen, which must not be saved. */
+  playing = false;
+  private version = -1;
+  private week: number;
 
-  /** The guest, lift or slope drawn nearest to a click. */
-  const pick = (x: number, y: number): Selected => {
+  constructor(
+    readonly resort: Resort,
+    private readonly stage: Stage,
+    private readonly mountain: MountainView,
+    leave: () => void,
+  ) {
+    const { terrain } = resort;
+    this.lifts = new LiftViews(terrain);
+    this.slopes = new SlopeViews(terrain);
+    this.skiers = new SkierViews(terrain);
+    this.village = new VillageView(terrain, resort);
+    this.week = resort.business.weeks;
+    this.loop = new Loop(() => resort.step());
+    this.tools = new Tools(resort, id => {
+      const { lifts, slopes } = resort;
+      this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : slopes.some(s => s.id === id) ? { slope: id } : { building: id });
+    });
+    this.hud = new Hud(KOPAONIK, resort, this.loop, this.tools, { resetCamera: stage.resetCamera, leave });
+    this.group.add(this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.tools.preview);
+    stage.scene.add(this.group);
+    root.append(this.hud.node);
+  }
+
+  save(): void {
+    // A closed resort is not worth coming back to; the last good week stays saved.
+    if (this.playing && !this.resort.business.closed) writeSave(storage, this.resort.save());
+  }
+
+  end(): void {
+    this.hud.node.remove();
+    this.group.removeFromParent();
+    // Models of buildings are shared between sessions, so only what belongs to this one goes.
+    for (const part of [this.lifts.group, this.slopes.group, this.tools.preview]) dispose(part);
+  }
+
+  private world({ x, z }: Point, above = 0): Vector3 {
+    return new Vector3(x * SCALE, (this.resort.terrain.height(x, z) + above) * SCALE, z * SCALE);
+  }
+
+  /** The guest, building, lift or slope drawn nearest to a click. */
+  private pick({ x, y }: Pixel): Selected {
+    const { resort, stage } = this;
     let best: Selected = null;
     let away = CLICK_REACH;
     const consider = (at: Vector3, selected: Selected, bonus = 0) => {
@@ -46,112 +93,219 @@ function start(stage: Stage, terrain: Terrain): void {
       const d = Math.hypot(s.x - x, s.y - y) + bonus;
       if (d < away) [best, away] = [selected, d];
     };
-    for (const [id, at] of skiers.drawn) consider(at, { guest: id });
+    for (const [id, at] of this.skiers.drawn) consider(at, { guest: id });
+    for (const b of resort.buildings) {
+      const middle = this.world(b.at, 14);
+      // Buildings are big, so anywhere on them counts.
+      const edge = stage.toScreen(middle.clone().add(stage.sideways().multiplyScalar(BUILDINGS[b.type].radius * SCALE * 0.8)));
+      const s = stage.toScreen(middle);
+      const size = Math.hypot(edge.x - s.x, edge.y - s.y);
+      consider(middle, { building: b.id }, -Math.max(4, size));
+    }
     for (const lift of resort.lifts) {
-      const towers = lifts.models.get(lift.id)?.towers ?? [];
+      const towers = this.lifts.models.get(lift.id)?.towers ?? [];
       const top = (i: number) => new Vector3(towers[i].x, towers[i].y, towers[i].z).multiplyScalar(SCALE);
       for (let i = 1; i < towers.length; i++) {
         for (let f = 0; f <= 1; f += 0.1) consider(top(i - 1).lerp(top(i), f), { lift: lift.id }, 4);
       }
-      consider(world(lift.bottom, 10), { lift: lift.id }, -6);
-      consider(world(lift.top, 10), { lift: lift.id }, -6);
+      consider(this.world(lift.bottom, 10), { lift: lift.id }, -6);
+      consider(this.world(lift.top, 10), { lift: lift.id }, -6);
     }
-    for (const slope of resort.slopes) for (const p of slope.path) consider(world(p), { slope: slope.id }, 6);
+    for (const slope of resort.slopes) for (const p of slope.path) consider(this.world(p), { slope: slope.id }, 6);
     return best;
-  };
+  }
 
   /** Where the popup points. */
-  const anchor = (): Vector3 | null => {
+  private anchor(): Vector3 | null {
+    const { resort, hud } = this;
     const { selected } = hud;
     if (!selected) return null;
     if ('guest' in selected) {
       const guest = resort.guests.find(g => g.id === selected.guest);
-      return skiers.drawn.get(selected.guest) ?? (guest ? world(guest.at, 10) : null);
+      return this.skiers.drawn.get(selected.guest) ?? (guest ? this.world(guest.at, 10) : null);
     }
     if ('lift' in selected) {
       const lift = resort.lifts.find(l => l.id === selected.lift);
-      return lift ? world({ x: (lift.bottom.x + lift.top.x) / 2, z: (lift.bottom.z + lift.top.z) / 2 }, 14) : null;
+      return lift ? this.world({ x: (lift.bottom.x + lift.top.x) / 2, z: (lift.bottom.z + lift.top.z) / 2 }, 14) : null;
+    }
+    if ('building' in selected) {
+      const building = resort.buildings.find(b => b.id === selected.building);
+      return building ? this.world(building.at, 20) : null;
     }
     const slope = resort.slopes.find(s => s.id === selected.slope);
-    return slope ? world(slope.path[Math.floor(slope.path.length / 2)]) : null;
+    return slope ? this.world(slope.path[Math.floor(slope.path.length / 2)]) : null;
+  }
+
+  click(at: Pixel): void {
+    if (!this.tools.active) {
+      this.hud.select(this.pick(at));
+      return;
+    }
+    const ground = this.stage.groundAt(at.x, at.y);
+    if (ground) this.tools.click(ground);
+  }
+
+  move(at: Pixel | null): void {
+    if (this.tools.active) this.tools.move(at && this.stage.groundAt(at.x, at.y));
+  }
+
+  key(key: string): void {
+    if (key === 'Escape') this.hud.escape();
+    else if (key === 'Enter') this.tools.finish();
+    else if (key === 'Backspace') this.tools.undo();
+    else if (key === ' ') this.loop.paused = !this.loop.paused;
+  }
+
+  frame(now: number, cursor: Pixel | null): void {
+    const { resort, stage, tools, hud, mountain } = this;
+    this.loop.frame(now);
+    const changed = this.version !== resort.version;
+    if (changed) {
+      this.version = resort.version;
+      this.lifts.sync(resort.lifts);
+      this.slopes.sync(resort.slopes);
+      this.village.sync();
+      mountain.clearFor(resort);
+      stage.refreshShadows();
+    }
+    if (changed || this.week !== resort.business.weeks) {
+      this.week = resort.business.weeks;
+      this.save();
+    }
+    tools.update();
+    root.classList.toggle('building', tools.active !== null);
+    const lining = tools.active === 'slope';
+    // Steepness colors help most while choosing where a slope goes.
+    mountain.showSteepness(hud.steepness || lining);
+    const far = stage.camera.position.distanceTo(stage.controls.target);
+    // Drawn larger from far away, so the crowds stay visible.
+    const size = Math.min(3.4, Math.max(1, far / 11));
+    this.lifts.update(resort.time);
+    this.slopes.update(far, size, lining);
+    this.village.update(resort.time, size);
+    this.skiers.update(resort, this.lifts, resort.time, size);
+    stage.render();
+    const at = this.anchor();
+    hud.update(now, at && stage.toScreen(at), cursor);
+  }
+}
+
+function start(stage: Stage, terrain: Terrain): void {
+  const mountain = new MountainView(terrain, KOPAONIK);
+  stage.scene.add(mountain.group);
+  let session: Session;
+  let overlay: HTMLElement | null = null;
+
+  const show = (screen: HTMLElement | null) => {
+    overlay?.remove();
+    overlay = screen;
+    if (screen) {
+      session.loop.paused = true;
+      root.append(screen);
+    }
+    session.hud.node.inert = screen !== null;
+  };
+  const open = (resort: Resort) => {
+    session?.end();
+    session = new Session(resort, stage, mountain, menu);
+    session.playing = true;
+    show(null);
+  };
+  const load = (saved: Parameters<typeof Resort.load>[3]): Resort | null => {
+    try {
+      return Resort.load(terrain, KOPAONIK.village, newSeed(), saved);
+    } catch (error) {
+      console.error(error);
+      return null;
+    }
+  };
+  const menu = () => {
+    session.save();
+    const saved = readSave(storage);
+    // Checked here, so Continue never leads to a broken resort.
+    const usable = saved && load(saved) ? saved : null;
+    show(
+      startScreen(KOPAONIK, usable, () => open(load(usable!)!), mode => {
+        open(new Resort(terrain, KOPAONIK.village, newSeed(), mode));
+        stage.resetCamera();
+      }),
+    );
   };
 
   const clicks = new ClickTracker();
-  let cursor: { x: number; y: number } | null = null;
-  const local = (event: PointerEvent) => {
+  let cursor: Pixel | null = null;
+  const local = (event: PointerEvent): Pixel => {
     const rect = canvas.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
   canvas.addEventListener('pointerdown', event => {
     if (event.isPrimary && event.button === 0) clicks.down(local(event));
   });
-  canvas.addEventListener('pointermove', event => {
+  const moved = (event: PointerEvent) => {
     if (!event.isPrimary) return;
     cursor = local(event);
     clicks.move(cursor);
-    if (tools.active) tools.move(stage.groundAt(cursor.x, cursor.y));
-  });
+    session.move(cursor);
+  };
+  canvas.addEventListener('pointermove', moved);
+  // The first sign of the pointer after a menu closes can be this, without a move.
+  canvas.addEventListener('pointerenter', moved);
   canvas.addEventListener('pointerleave', () => {
     cursor = null;
-    tools.move(null);
+    session.move(null);
   });
   canvas.addEventListener('pointerup', event => {
-    if (!event.isPrimary || event.button !== 0 || !clicks.up(local(event))) return;
-    const { x, y } = local(event);
-    if (!tools.active) {
-      hud.select(pick(x, y));
-      return;
-    }
-    const ground = stage.groundAt(x, y);
-    if (ground) tools.click(ground);
+    if (event.isPrimary && event.button === 0 && clicks.up(local(event))) session.click(local(event));
   });
   document.addEventListener('keydown', event => {
+    if (overlay) return;
     if (event.target instanceof HTMLButtonElement && (event.key === 'Enter' || event.key === ' ')) return;
-    if (event.key === 'Escape') {
-      if (tools.active) tools.choose(null);
-      else hud.select(null);
-    } else if (event.key === 'Enter') tools.finish();
-    else if (event.key === 'Backspace') tools.undo();
-    else if (event.key === ' ') {
-      event.preventDefault();
-      loop.paused = !loop.paused;
-    }
+    if (event.key === ' ') event.preventDefault();
+    session.key(event.key);
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) loop.paused = true;
+    if (!document.hidden) return;
+    session.loop.paused = true;
+    if (!overlay) session.save();
   });
 
   new ResizeObserver(() => stage.resize(root.clientWidth, root.clientHeight)).observe(root);
   stage.resize(root.clientWidth, root.clientHeight);
   stage.resetCamera();
 
-  let version = -1;
+  // Whatever is saved, or an empty mountain, shows behind the start screen.
+  const saved = readSave(storage);
+  const usable = saved && load(saved);
+  session = new Session(usable || new Resort(terrain, KOPAONIK.village, newSeed(), 'bluebird'), stage, mountain, menu);
+  menu();
+
   const frame = (now: number) => {
-    loop.frame(now);
-    if (version !== resort.version) {
-      version = resort.version;
-      lifts.sync(resort.lifts);
-      slopes.sync(resort.slopes);
-      mountain.clearFor(resort);
-      village.clearFor(resort);
-      stage.refreshShadows();
+    session.frame(now, overlay ? null : cursor);
+    const { resort } = session;
+    if (resort.business.closed && !overlay) {
+      const back = resort.seasonStart!;
+      show(
+        closedScreen(Math.floor(back.business.weeks / WEEKS_IN_WINTER) + 1, () => open(load(back) ?? new Resort(terrain, KOPAONIK.village, newSeed(), back.mode)), menu),
+      );
     }
-    tools.update();
-    root.classList.toggle('building', tools.active !== null);
-    // Colors help most while choosing where a slope goes.
-    mountain.showSteepness(hud.steepness || tools.active === 'slope');
-    lifts.update(resort.time);
-    const far = stage.camera.position.distanceTo(stage.controls.target);
-    // Drawn larger from far away, so the crowds stay visible.
-    skiers.update(resort, lifts, resort.time, Math.min(3.6, Math.max(1, far / 11)));
-    stage.render();
-    const at = anchor();
-    hud.update(at && stage.toScreen(at), cursor);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 
-  if (import.meta.env.DEV) Object.assign(window, { peakDebug: { resort, loop, stage, tools, hud, world } });
+  if (import.meta.env.DEV) {
+    const world = ({ x, z }: Point) => new Vector3(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE);
+    Object.assign(window, {
+      peakDebug: {
+        stage,
+        world,
+        get session() { return session; },
+        get resort() { return session.resort; },
+        get loop() { return session.loop; },
+        get tools() { return session.tools; },
+        get hud() { return session.hud; },
+      },
+    });
+  }
 }
 
 function say(text: string): void {

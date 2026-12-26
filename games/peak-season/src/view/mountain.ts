@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { seeded } from '../../../shared/random';
+import { BUILDINGS } from '../data/buildings';
 import type { Mountain } from '../data/mountains';
 import { SLOPE_WIDTH } from '../data/slopes';
 import type { Resort } from '../sim/resort';
@@ -30,41 +31,26 @@ function patches(seed: number, size: number): (x: number, z: number) => number {
   };
 }
 
-/** The four cut sides, like a model standing on a table. */
-function sides(terrain: Terrain, bottom: number): THREE.Mesh {
-  const { side, cell, size, heights } = terrain;
-  const position: number[] = [];
-  const color: number[] = [];
-  const snow = new THREE.Color(0xe8f0f8);
-  const earth = new THREE.Color(0x8a6f5a);
-  const deep = new THREE.Color(0x6b5546);
-  const wall = (point: (i: number) => [number, number, number]) => {
-    for (let i = 0; i < side - 1; i++) {
-      const [a, b] = [point(i), point(i + 1)];
-      const layers: [number, number, THREE.Color][] = [[0, 25, snow], [25, 160, earth]];
-      for (const [top, low, tone] of [...layers, [160, Infinity, deep] as (typeof layers)[0]]) {
-        const y = (p: number[], down: number) => Math.max(bottom, p[1] - down);
-        const corners = [
-          [a[0], y(a, top), a[2]], [a[0], y(a, low), a[2]], [b[0], y(b, top), b[2]],
-          [b[0], y(b, top), b[2]], [a[0], y(a, low), a[2]], [b[0], y(b, low), b[2]],
-        ];
-        for (const [x, h, z] of corners) {
-          position.push(x * SCALE, h * SCALE, z * SCALE);
-          color.push(tone.r, tone.g, tone.b);
-        }
-      }
-    }
+/** How far the land goes on past the map, in meters. */
+const BEYOND = 26_000;
+
+/** Made-up hills around the real map, so it doesn't end in the air. */
+function surroundings(terrain: Terrain): (x: number, z: number) => number {
+  const { size } = terrain;
+  const hills = patches(21, 2600);
+  const knolls = patches(22, 900);
+  const edge = Array.from({ length: 200 }, (_, i) => {
+    const at = ((i % 50) / 50) * size;
+    return [terrain.height(at, 0), terrain.height(at, size), terrain.height(0, at), terrain.height(size, at)][i % 4];
+  });
+  const usual = edge.reduce((sum, h) => sum + h, 0) / edge.length;
+  return (x, z) => {
+    const [cx, cz] = [Math.min(size, Math.max(0, x)), Math.min(size, Math.max(0, z))];
+    const away = Math.hypot(x - cx, z - cz);
+    const near = between(away, 0, 3200);
+    const far = usual - 260 + (hills(x, z) - 0.5) * 900 + (knolls(x, z) - 0.5) * 260;
+    return terrain.height(cx, cz) + (far - terrain.height(cx, cz)) * near * near * (3 - 2 * near);
   };
-  const last = side - 1;
-  wall(i => [i * cell, heights[last * side + i], size]);
-  wall(i => [size - i * cell, heights[last - i], 0]);
-  wall(i => [size, heights[(last - i) * side + last], size - i * cell]);
-  wall(i => [0, heights[i * side], i * cell]);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  geometry.computeVertexNormals();
-  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
 }
 
 export class MountainView {
@@ -82,9 +68,10 @@ export class MountainView {
     const { side, cell, heights, size } = terrain;
     const woods = patches(11, 420);
     const detail = patches(12, 130);
+    const land = surroundings(terrain);
     /** 0 on open ground, 1 in thick forest. */
     const forest = (x: number, z: number): number => {
-      const h = terrain.height(x, z);
+      const h = land(x, z);
       const tall = 1 - between(h, mountain.treeLine - 160, mountain.treeLine + 60);
       return tall * between(woods(x, z) * 0.7 + detail(x, z) * 0.3, 0.36, 0.56) * (1 - between(terrain.grade(x, z), 0.75, 1));
     };
@@ -122,18 +109,12 @@ export class MountainView {
     this.ground.setAttribute('color', this.natural);
     this.ground.setIndex(index);
     this.ground.computeVertexNormals();
+    this.smoothEdge(this.ground, land);
     const ground = new THREE.Mesh(this.ground, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
     ground.receiveShadow = true;
     ground.castShadow = true;
 
-    const bottom = heights.reduce((low, h) => Math.min(low, h), Infinity) - 220;
-    const table = new THREE.Mesh(
-      new THREE.CylinderGeometry(size * SCALE * 0.82, size * SCALE * 0.84, 1.2, 96),
-      new THREE.MeshStandardMaterial({ color: 0xc79a6b, roughness: 0.7 }),
-    );
-    table.position.set((size * SCALE) / 2, bottom * SCALE - 0.6, (size * SCALE) / 2);
-    table.receiveShadow = true;
-    this.group.add(ground, sides(terrain, bottom), table);
+    this.group.add(ground, this.outland(land, forest));
 
     const random = seeded(5);
     const gap = 58;
@@ -149,7 +130,77 @@ export class MountainView {
     this.trees = new THREE.InstancedMesh(tree, toy, this.spots.length);
     this.trees.castShadow = true;
     this.trees.frustumCulled = false;
-    this.group.add(this.trees);
+
+    // The forest thins out past the map instead of stopping at a line.
+    const outside: THREE.Matrix4[] = [];
+    const reach = 2600;
+    for (let z = -reach; z < size + reach; z += 95) {
+      for (let x = -reach; x < size + reach; x += 95) {
+        const [px, pz] = [x + (random() - 0.5) * 95, z + (random() - 0.5) * 95];
+        const away = Math.max(-px, -pz, px - size, pz - size);
+        if (away < 20 || random() > forest(px, pz) * (1 - away / reach)) continue;
+        const s = 0.9 + random() * 0.7;
+        outside.push(new THREE.Matrix4().makeRotationY(random() * 6).scale(new THREE.Vector3(s, s, s)).setPosition(px * SCALE, (land(px, pz) - 3) * SCALE, pz * SCALE));
+      }
+    }
+    const others = new THREE.InstancedMesh(tree, toy, outside.length);
+    outside.forEach((matrix, i) => others.setMatrixAt(i, matrix));
+    others.frustumCulled = false;
+    this.group.add(this.trees, others);
+  }
+
+  /** The same light on both sides of the line where the real map ends. */
+  private smoothEdge(geometry: THREE.BufferGeometry, land: (x: number, z: number) => number): void {
+    const { cell: d, size } = this.terrain;
+    const { position, normal } = geometry.attributes;
+    const n = new THREE.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      const [x, z] = [position.getX(i) / SCALE, position.getZ(i) / SCALE];
+      if (Math.abs(Math.max(-x, -z, x - size, z - size)) > d / 2) continue;
+      n.set(land(x - d, z) - land(x + d, z), 2 * d, land(x, z - d) - land(x, z + d)).normalize();
+      normal.setXYZ(i, n.x, n.y, n.z);
+    }
+  }
+
+  /** The ground around the map. Its inner edge uses the map's own points, so there is no gap. */
+  private outland(land: (x: number, z: number) => number, forest: (x: number, z: number) => number): THREE.Mesh {
+    const { side, cell, size } = this.terrain;
+    const steps = 44;
+    const out = Array.from({ length: steps }, (_, i) => BEYOND * ((i + 1) / steps) ** 2.2);
+    const lines = [...out.map(d => -d).reverse(), ...Array.from({ length: side }, (_, i) => i * cell), ...out.map(d => size + d)];
+    const position: number[] = [];
+    const color: number[] = [];
+    const tone = new THREE.Color();
+    const pines = new THREE.Color(0x7f9f97);
+    // Larger woods out there, because the far grid is too coarse for small ones.
+    const groves = patches(23, 2100);
+    for (const z of lines) {
+      for (const x of lines) {
+        position.push(x * SCALE, land(x, z) * SCALE, z * SCALE);
+        const away = Math.max(-x, -z, x - size, z - size);
+        // Single trees are too small to see far away, so the ground takes their color.
+        const far = between(away, 600, 2600);
+        tone.copy(SNOW).lerp(WOODS, forest(x, z) * 0.8 * (1 - far)).lerp(pines, far * between(groves(x, z), 0.25, 0.75) * 0.75);
+        color.push(tone.r, tone.g, tone.b);
+      }
+    }
+    const n = lines.length;
+    const inside = (i: number) => i >= steps && i < steps + side - 1;
+    const index: number[] = [];
+    for (let row = 0; row < n - 1; row++) {
+      for (let col = 0; col < n - 1; col++) {
+        if (inside(row) && inside(col)) continue;
+        const a = row * n + col;
+        index.push(a, a + n, a + 1, a + n, a + n + 1, a + 1);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    this.smoothEdge(geometry, land);
+    return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
   }
 
   /** Clears the trees from everything that has been built. */
@@ -158,7 +209,9 @@ export class MountainView {
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const lines = [
-      ...resort.slopes.map(s => ({ points: s.path as { x: number; z: number }[], width: SLOPE_WIDTH / 2 + 14 })),
+      ...resort.slopes.map(s => ({ points: s.path as { x: number; z: number }[], width: SLOPE_WIDTH / 2 + 12 })),
+      { points: resort.road, width: 24 },
+      ...resort.buildings.map(b => ({ points: [b.at], width: BUILDINGS[b.type].radius + 14 })),
       ...resort.lifts.map(l => {
         const count = Math.ceil(l.length / 20);
         const step = (i: number) => ({
@@ -167,7 +220,7 @@ export class MountainView {
         });
         return { points: Array.from({ length: count + 1 }, (_, i) => step(i)), width: 26 };
       }),
-      { points: [resort.village], width: 210 },
+      { points: [resort.village], width: 150 },
     ];
     // Marks the ground near each line, so thousands of trees need only one lookup each.
     const cell = 20;

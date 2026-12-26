@@ -9,7 +9,8 @@ import { type BuildingPlan, planBuilding } from './building';
 import { Business, type Running } from './business';
 import { type LiftPlan, planLift } from './lift';
 import { buildNetwork, type Edge, type Lift, type Network, type Slope } from './network';
-import { along, planSlope, type SlopePlan } from './slope';
+import { findRoad } from './road';
+import { along, type PathPoint, planSlope, type SlopePlan } from './slope';
 import { distance, type Point, type Terrain } from './terrain';
 
 export const STEP = 1 / 60;
@@ -112,6 +113,8 @@ export class Resort {
   readonly slopes: SlopeState[] = [];
   readonly buildings: BuildingState[] = [];
   readonly business: Business;
+  /** The mountain road, from the village to the edge of the map. */
+  readonly road: PathPoint[];
   guests: Guest[] = [];
   network: Network;
   /** Average mood of the guests who left lately, or null before anyone has. */
@@ -141,6 +144,7 @@ export class Resort {
   ) {
     this.random = seeded(seed);
     this.business = new Business(mode);
+    this.road = findRoad(terrain, village);
     this.network = buildNetwork(village, [], []);
     this.seasonStart = this.save();
   }

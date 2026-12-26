@@ -1,0 +1,71 @@
+import * as THREE from 'three';
+import { along, type PathPoint } from '../sim/slope';
+import type { Terrain } from '../sim/terrain';
+import { SCALE } from './world';
+
+/** One line of points running along a strip. */
+export interface Rail {
+  /** Meters to the side of the middle, which may change along the way. */
+  offset: (at: number) => number;
+  color: THREE.Color;
+  opacity: number;
+}
+
+export interface StripOptions {
+  rails: Rail[];
+  /** Meters above the ground. */
+  above: number;
+  /** Meters over which both ends fade out. */
+  fade?: number;
+  /** The same for the far end only, if it differs. */
+  fadeEnd?: number;
+  /** Meters of the strip one texture covers, across and along. */
+  texture?: [number, number];
+}
+
+/** A band that follows the ground along a path. */
+export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade = 0, fadeEnd = fade, texture = [1, 1] }: StripOptions): THREE.BufferGeometry {
+  const length = path[path.length - 1].at;
+  const rows = Math.max(2, Math.ceil(length / 9) + 1);
+  const n = rails.length;
+  const position: number[] = [];
+  const color: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  for (let row = 0; row < rows; row++) {
+    const at = (length * row) / (rows - 1);
+    const p = along(path, at);
+    const [a, b] = [along(path, Math.max(0, at - 14)), along(path, Math.min(length, at + 14))];
+    const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const [sx, sz] = [-(b.z - a.z) / run, (b.x - a.x) / run];
+    const end = Math.min(1, fade > 0 ? at / fade : 1, fadeEnd > 0 ? (length - at) / fadeEnd : 1);
+    rails.forEach((rail, k) => {
+      const offset = rail.offset(at);
+      const [x, z] = [p.x + sx * offset, p.z + sz * offset];
+      position.push(x * SCALE, (terrain.height(x, z) + above) * SCALE, z * SCALE);
+      color.push(rail.color.r, rail.color.g, rail.color.b, rail.opacity * end);
+      uv.push(offset / texture[0] + 0.5, at / texture[1]);
+      if (row > 0 && k > 0) {
+        const i = row * n + k;
+        index.push(i - n - 1, i - n, i - 1, i - 1, i - n, i);
+      }
+    });
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** Settings that let a strip lie on the ground without flickering. */
+export const onGround = {
+  vertexColors: true,
+  transparent: true,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
+} as const;

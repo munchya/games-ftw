@@ -31,9 +31,9 @@ built and as guests spend. Buildings are placed freely on gentle ground. All amo
 
 ## Tasks
 
-- [ ] 1: `data/buildings.ts`, `data/money.ts`, `sim/business.ts`, with tests for books, loans, modes and closing
-- [ ] 2: buildings, needs (food, rental, lessons, grooming, patrol) and demand in `sim/resort.ts`; saving in `sim/save.ts`
-- [ ] 3: balance with simulated players: a sensible one grows in both modes, a reckless one closes in Mountain Boss
-- [ ] 4: slope, skier and village looks
-- [ ] 5: start screen, build menus with prices, money panel, saving in the browser
-- [ ] 6: browser checks with real clicks, speed, saved games, small window
+- [x] 1: `data/buildings.ts`, `data/money.ts`, `sim/business.ts`, with tests for books, loans, modes and closing
+- [x] 2: buildings, needs (food, rental, lessons, grooming, patrol) and demand in `sim/resort.ts`; saving in `Resort.save` and `Resort.load`
+- [x] 3: balance with simulated players: a sensible one grows in both modes, a reckless one closes in Mountain Boss
+- [x] 4: slope, skier and village looks
+- [x] 5: start screen, build menus with prices, money panel, saving in the browser
+- [x] 6: browser checks with real clicks, speed, saved games, small window

@@ -1,7 +1,7 @@
 # Peak Season
 
-A ski resort tycoon on real mountains. This is stage 1: Kopaonik, lifts, slopes and guests. Money, the village,
-transport, seasons, saved games and three more mountains come later
+A ski resort tycoon on real mountains. So far: Kopaonik, lifts, slopes, guests, buildings and
+money. Transport, seasons and three more mountains come later
 ([design](../../docs/superpowers/specs/2026-12-26-ski-resort-design.md)).
 
 ## How to play
@@ -11,7 +11,15 @@ transport, seasons, saved games and three more mountains come later
   black. Purple is too steep. Going around makes it easier.
 - Ends snap to lifts and slopes nearby. Slopes can also join, cross or branch off each other.
 - Beginners need green or blue slopes. Everyone dislikes long queues and wants variety.
-- Click a lift, a slope or a guest to learn more.
+- **Buildings** go inside the large orange circle; a mountain hut or ski patrol can also stand near a lift or slope up on
+  the mountain. Guests need ski rental and food. Hotels bring more guests. Staff housing and power stations let you
+  build more.
+- **Money** has the ski pass price, room and food prices, service, loans, advertising and the weekly report.
+- Click a lift, slope, building or guest to learn more, or to remove what you built for half its price.
+
+There are two modes. **Bluebird Day** is relaxed: lots of money, cheaper building, and you can't lose. **Mountain Boss** is a
+real business: interest on loans, demanding guests, and one rescue before the resort closes. The resort is saved in the
+browser every week and after building.
 
 Drag to move, right-drag to turn, scroll to zoom. Space pauses, Escape cancels, Backspace undoes a point, Enter
 finishes a slope.
@@ -21,7 +29,7 @@ finishes a slope.
 - `src/data`: every number, and the height files
 - `src/sim`: the rules, in meters, with no drawing or browser code
 - `src/view`: the 3D mountain and everything on it
-- `src/ui`: tools, popups and snapping
+- `src/ui`: tools, menus, money window, screens and saving
 - `tools/fetch-terrain.mjs`: makes the height files
 
 ## Credits

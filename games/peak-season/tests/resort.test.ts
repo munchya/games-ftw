@@ -117,7 +117,7 @@ test('guests who find nothing for them say so', () => {
 test('a big resort fills up, but never past the limit, and nobody gets stuck', () => {
   const resort = small(1, 'gondola');
   for (const [x, z] of [[1700, 3200], [1800, 3300], [2200, 3300]]) expect(resort.addBuilding('housing', { x, z }).problem).toBeNull();
-  for (const [x, z] of [[1650, 3050], [2320, 3200]]) expect(resort.addBuilding('power', { x, z }).problem).toBeNull();
+  for (const [x, z] of [[1620, 3130], [2320, 3200]]) expect(resort.addBuilding('power', { x, z }).problem).toBeNull();
   for (let i = 0; i < 9; i++) resort.addBuilding('budgetHotel', { x: 1760 + (i % 5) * 110, z: 3110 + Math.floor(i / 5) * 90 });
   expect(resort.buildings.length).toBeGreaterThan(9);
   for (let i = 0; i < 6; i++) {
