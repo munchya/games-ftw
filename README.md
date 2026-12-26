@@ -3,6 +3,8 @@
 A small 3D tower defense game for the browser. It is midnight, and bugs are following a trail of
 spilled syrup to the last slice of cake. Stop them with toothpicks, popcorn, ice and chili.
 
+**Play it: https://munchya.github.io/games-ftw/**
+
 ## How to play
 
 - Click a free tile beside the syrup and pick a tower. Click a tower to upgrade or sell it.
@@ -38,3 +40,5 @@ npm run build    # type check, then build into dist/
 - `src/sim`: the rules, with no drawing or browser code
 - `src/view`: the 3D kitchen, models and effects
 - `src/ui`: timing, board, popup, sound and saving
+
+Every push to `main` is tested, built and published to GitHub Pages.
