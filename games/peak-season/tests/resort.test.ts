@@ -120,6 +120,10 @@ test('a big resort fills up, but never past the limit, and nobody gets stuck', (
   for (const [x, z] of [[1620, 3130], [2320, 3200]]) expect(resort.addBuilding('power', { x, z }).problem).toBeNull();
   for (let i = 0; i < 9; i++) resort.addBuilding('budgetHotel', { x: 1760 + (i % 5) * 110, z: 3110 + Math.floor(i / 5) * 90 });
   expect(resort.buildings.length).toBeGreaterThan(9);
+  // Enough ways to get here, so that isn't the limit.
+  resort.contracts = { bus: 3, plane: 2 };
+  for (let i = 0; i < 6; i++) resort.addBuilding('parking', { x: 1700 + i * 100, z: 3390 });
+  expect(resort.rooms.car).toBeGreaterThan(250);
   for (let i = 0; i < 6; i++) {
     const x = 1750 + i * 100;
     resort.addLift('fast', { x, z: 2950 }, { x, z: 1500 });

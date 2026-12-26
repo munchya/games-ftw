@@ -245,6 +245,17 @@ export const HOUSES: Record<BuildingType, (() => Geometry)[]> = {
     () => merged(...row([0x7f9fb8, 0xe9dcc0, 0xc77f5c], 2, [SHINGLE, COPPER])),
     () => merged(...chalet({ w: 0.36, d: 0.19, floors: 3, plaster: 1, base: 0xb9b0a2, wall: 0x8d6a4a, wide: true, roof: COPPER, snow: 0.45 })),
   ],
+  parking: [() => parkingLot(0), () => parkingLot(3)],
+  station: [
+    () =>
+      merged(
+        ...moved(chalet({ w: 0.42, d: 0.18, floors: 2, plaster: 2, base: 0xf0dcae, wide: true, roof: RED, snow: 0.5, shutters: 0x2f5d50, balconies: false }), 0, 0.02),
+        ...tower(-0.24, 0.05, 0.05, 4, 0xf0dcae, RED),
+        painted(new THREE.CylinderGeometry(0.028, 0.028, 0.012, 18).rotateX(Math.PI / 2).translate(0, FLOOR * 2 + 0.02, 0.118), 0xf8fafc),
+        box(0.56, 0.018, 0.07, 0, 0.009, -0.16, 0xb9b4ad), box(0.5, 0.008, 0.09, 0, 0.1, -0.15, 0x6d4229),
+        ...[-0.2, 0, 0.2].map(x => box(0.008, 0.1, 0.008, x, 0.05, -0.17, 0x4c5568)),
+      ),
+  ],
   power: [
     () =>
       merged(
@@ -255,6 +266,19 @@ export const HOUSES: Record<BuildingType, (() => Geometry)[]> = {
       ),
   ],
 };
+
+/** Rows of parked cars. */
+function parkingLot(shift: number): Geometry {
+  const colors = [0xd8392b, 0x2f7de1, 0xf4f4f4, 0x30343f, 0xe2a72e, 0x7a8b99, 0x35a853];
+  const parts = [box(0.46, 0.2, 0.4, 0, -0.096, 0, 0x7d8490), ...[-0.215, 0.215].flatMap(x => [box(0.006, 0.12, 0.006, x, 0.06, 0, 0x2a2f3c), box(0.02, 0.014, 0.02, x, 0.125, 0, GLASS)])];
+  for (let i = 0; i < 24; i++) {
+    if ((i * 5 + shift) % 7 === 0) continue;
+    const [x, z] = [((i % 8) - 3.5) * 0.052, (Math.floor(i / 8) - 1) * 0.13];
+    parts.push(box(0.033, 0.016, 0.072, x, 0.018, z, colors[(i * 3 + shift) % 7]), box(0.029, 0.013, 0.038, x, 0.032, z - 0.004, 0x9fb4c9));
+    if (i % 2) parts.push(box(0.03, 0.005, 0.04, x, 0.041, z - 0.004, SNOW));
+  }
+  return merged(...parts);
+}
 
 function cones(): Geometry[] {
   return [-0.06, 0, 0.06, 0.12].map((x, i) => painted(new THREE.ConeGeometry(0.014, 0.04, 8).translate(x, 0.02, 0.12), i % 2 ? 0x2f7de1 : 0xf2a71b));

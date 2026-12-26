@@ -3,18 +3,25 @@ import { BUILDING_TYPES, BUILDINGS, type BuildingType } from '../data/buildings'
 import { CROWD, GUESTS } from '../data/guests';
 import { LIFT_TYPES, LIFTS } from '../data/lifts';
 import { LIFT_COSTS, RESALE } from '../data/money';
+import { WIDTHS } from '../data/slopes';
+import { WAYS } from '../data/travel';
+import { SKIES, type Sky } from '../data/weather';
 import type { Mountain } from '../data/mountains';
 import { profit } from '../sim/business';
 import type { Night } from '../sim/night';
 import type { Complaint, Resort } from '../sim/resort';
+import type { Point } from '../sim/terrain';
 import { button, el, euros, setText } from './dom';
+import { Goals } from './goals';
 import { MoneyPanel } from './money';
+import type { Sound } from './sound';
 import { ResortPanel, running } from './status';
 import type { Tool, Tools } from './tools';
+import { TravelPanel } from './travel';
 
 export type Selected = { lift: number } | { slope: number } | { building: number } | { guest: number } | null;
 
-type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | null;
+type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | 'travel' | 'goals' | null;
 
 interface Actions {
   resetCamera(): void;
@@ -23,6 +30,11 @@ interface Actions {
 }
 
 const NEWS_SECONDS = 9;
+const SKY_SIGNS: Record<Sky, string> = { sunny: '☀', cloudy: '☁', snow: '❄', storm: '❄❄', warm: '💧' };
+
+/** What a slope feels like to ski. */
+const feel = (condition: number): string =>
+  condition > 0.85 ? 'Fresh' : condition > 0.65 ? 'Good' : condition > 0.45 ? 'Full of tracks' : condition > 0.25 ? 'Bumpy' : 'Worn out';
 
 export class Hud {
   readonly node = el('div', 'hud');
@@ -34,6 +46,21 @@ export class Hud {
   private readonly stars = el('strong');
   private readonly money = el('strong');
   private readonly trend = el('span');
+  private readonly sky = el('strong');
+  private readonly skyName = el('span');
+  private readonly ground = el('div', 'ground');
+  private readonly travel: TravelPanel;
+  private readonly travelButton: HTMLButtonElement;
+  private readonly goals: Goals;
+  private readonly widthText = el('span');
+  private readonly widthTools = el('div', 'levels');
+  private readonly slopeWidth = el('strong');
+  private readonly slopeTools = el('div', 'slope-tools');
+  private readonly wider: HTMLButtonElement;
+  private readonly narrower: HTMLButtonElement;
+  private readonly cannons: HTMLButtonElement;
+  private readonly soundButton: HTMLButtonElement;
+  private problemShown = '';
   private readonly worries = el('ul', 'worries');
   private readonly guide = el('ol', 'guide');
   private readonly steps: HTMLElement[];
@@ -67,6 +94,7 @@ export class Hud {
     private readonly loop: Loop,
     private readonly tools: Tools,
     private readonly night: Night,
+    private readonly sound: Sound,
     actions: Actions,
   ) {
     const board = el('header', 'board');
@@ -78,7 +106,7 @@ export class Hud {
     const purse = button('', () => this.open('money'), 'purse');
     purse.setAttribute('aria-label', 'Money');
     purse.append(this.money, this.trend);
-    board.append(stat(mountain.name, this.date), stat('On the mountain', this.people), stat('Rating', this.stars), purse);
+    board.append(stat(mountain.name, this.date), stat('On the mountain', this.people), stat('Rating', this.stars), this.weatherStat(), purse);
 
     this.steps = [
       'Open Lifts and pick one. Start it in the orange circle around the village and end it higher up.',
@@ -101,6 +129,13 @@ export class Hud {
 
     this.status = new ResortPanel(resort, () => this.open(null), type => this.choose(type));
 
+    let [low, high] = [Infinity, -Infinity];
+    for (const h of resort.terrain.heights) [low, high] = [Math.min(low, h), Math.max(high, h)];
+    const write = (h: number) => `${Math.round(h).toLocaleString('en')} m`;
+    this.extremes = `Mountain: ${write(low)} to ${write(high)}`;
+    this.travel = new TravelPanel(resort, () => this.open(null), type => this.choose(type));
+    this.goals = new Goals(resort, () => this.open('goals'), () => this.open(null));
+
     const bar = el('nav', 'toolbar');
     const toggle = (text: string, click: () => void, on: () => boolean) => {
       const node = button(text, click);
@@ -114,36 +149,69 @@ export class Hud {
       loop.speed = loop.speed === 4 ? 1 : loop.speed * 2;
     });
     this.statusButton = toggle('Resort', () => this.open('resort'), () => this.menu === 'resort');
+    this.travelButton = toggle('Travel', () => this.open('travel'), () => this.menu === 'travel');
+    this.soundButton = button('Sound', () => {
+      sound.muted = !sound.muted;
+    });
     bar.append(
       toggle('Lifts', () => this.open('lifts'), () => this.menu === 'lifts' || (tools.active !== null && tools.active in LIFTS)),
       toggle('Slope', () => this.choose('slope'), () => tools.active === 'slope'),
       toggle('Buildings', () => this.open('buildings'), () => this.menu === 'buildings' || (tools.active !== null && tools.active in BUILDINGS)),
       toggle('Money', () => this.open('money'), () => this.menu === 'money'),
       this.statusButton,
+      this.travelButton,
       el('hr'),
-      toggle('Steepness', () => {
+      toggle('Heights', () => {
         this.steepness = !this.steepness;
       }, () => this.steepness),
       this.pause,
       this.speed,
       button('Reset view', actions.resetCamera),
+      this.soundButton,
       button('Menu', actions.leave),
     );
-    this.drawBar.append(this.finish, this.undo, button('Cancel', () => tools.choose(null)));
+    const step = WIDTHS.step;
+    this.widthTools.append(button('−', () => tools.widen(-step)), this.widthText, button('+', () => tools.widen(step)));
+    this.widthTools.children[0].setAttribute('aria-label', 'Narrower slope');
+    this.widthTools.children[2].setAttribute('aria-label', 'Wider slope');
+    this.drawBar.append(this.widthTools, this.finish, this.undo, button('Cancel', () => tools.choose(null)));
 
     this.removeButton = button('Remove', () => this.remove(), 'remove');
+    const slopeId = () => (this.selected && 'slope' in this.selected ? this.selected.slope : -1);
+    const resize = (by: number) => () => {
+      const slope = resort.slopes.find(s => s.id === slopeId());
+      this.problemShown = (slope && resort.setWidth(slope.id, slope.width + by)) ?? '';
+    };
+    this.narrower = button('−', resize(-step));
+    this.wider = button('+', resize(step));
+    this.narrower.setAttribute('aria-label', 'Make it narrower');
+    this.wider.setAttribute('aria-label', 'Make it wider');
+    this.cannons = button('', () => {
+      this.problemShown = resort.addCannons(slopeId()) ?? '';
+    });
+    const widths = el('div', 'choice');
+    const stepper = el('div', 'levels');
+    stepper.append(this.narrower, this.slopeWidth, this.wider);
+    widths.append(el('span', '', 'Width'), stepper);
+    this.slopeTools.append(widths, this.cannons);
     const close = button('×', () => this.select(null), 'close');
     close.setAttribute('aria-label', 'Close');
-    this.popup.append(close, this.title, this.facts, this.note, this.removeButton);
+    this.popup.append(close, this.title, this.facts, this.slopeTools, this.note, this.removeButton);
     this.news.setAttribute('role', 'status');
     this.news.hidden = true;
 
     const side = el('aside', 'side');
-    side.append(this.guide, this.worries);
+    side.append(this.guide, this.goals.chip, this.worries);
     this.node.append(
       board, side, this.news, this.drawBar, bar,
-      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.tip, this.popup,
+      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.travel.node, this.goals.node, this.ground, this.tip, this.popup,
     );
+  }
+
+  private weatherStat(): HTMLElement {
+    const box = el('div', 'stat sky');
+    box.append(this.skyName, this.sky);
+    return box;
   }
 
   private card(menu: 'lifts' | 'buildings', tool: Tool, name: string, hint: string, staff: number, power: number, cost: () => number, per = ''): void {
@@ -175,7 +243,7 @@ export class Hud {
 
   /** Single letters for the windows people look at most. */
   key(key: string): void {
-    const menu = ({ l: 'lifts', b: 'buildings', m: 'money', r: 'resort' } as const)[key.toLowerCase()];
+    const menu = ({ l: 'lifts', b: 'buildings', m: 'money', r: 'resort', t: 'travel' } as const)[key.toLowerCase()];
     if (menu) this.open(menu);
     else if (key.toLowerCase() === 's') this.choose('slope');
   }
@@ -189,6 +257,7 @@ export class Hud {
   select(selected: Selected): void {
     this.selected = selected;
     this.sure = false;
+    this.problemShown = '';
     if (selected && this.menu) this.menu = null;
   }
 
@@ -205,7 +274,10 @@ export class Hud {
       this.sure = true;
       return;
     }
-    if (this.resort.remove(id)) this.select(null);
+    if (this.resort.remove(id)) {
+      this.sound.cue('removed');
+      this.select(null);
+    }
   }
 
   private describe(complaint: Complaint): { text: string; go: (() => void) | null } {
@@ -232,17 +304,35 @@ export class Hud {
         return { text: 'Bumpy slopes, more groomers needed', go: build };
       case 'accident':
         return { text: 'Accidents, more ski patrol needed', go: build };
+      case 'snow':
+        return { text: 'Not enough snow, try snow cannons', go: null };
+      case 'travel':
+        return { text: 'No way to get here', go: () => this.menu !== 'travel' && this.open('travel') };
       case 'price':
         return { text: 'Ski passes are too expensive', go: () => this.menu !== 'money' && this.open('money') };
     }
   }
 
   /** `at` is where the selected thing is on the screen, `cursor` the pointer. */
-  update(now: number, at: { x: number; y: number } | null, cursor: { x: number; y: number } | null): void {
+  update(now: number, at: { x: number; y: number } | null, cursor: { x: number; y: number } | null, ground: Point | null): void {
     const { resort, loop, tools } = this;
     const { business } = resort;
     setText(this.date, `Winter ${business.winter}, week ${business.week}${this.night.active ? ' ☾' : ''}`);
     setText(this.people, `${resort.people}`);
+    const { weather, terrain, village } = resort;
+    const level = terrain.height(village.x, village.z);
+    const [name, degrees] = [SKIES[weather.sky].name, Math.round(weather.degreesAt(level))];
+    setText(this.skyName, `${SKY_SIGNS[weather.sky]} ${name}`);
+    setText(this.sky, `${degrees}°, ${Math.round(weather.snow)} cm`);
+    this.sky.parentElement!.title = `${Math.round(weather.depthAt(level))} cm of snow in the village, more higher up`;
+    this.sky.classList.toggle('warn', weather.snow < 30);
+    this.ground.hidden = !ground;
+    if (ground) {
+      const height = terrain.height(ground.x, ground.z);
+      const above = Math.round(height - level);
+      const steep = Math.round(terrain.grade(ground.x, ground.z) * 100);
+      setText(this.ground, `${Math.round(height).toLocaleString('en')} m high, ${Math.abs(above)} m ${above < 0 ? 'below' : 'above'} the village, ${steep}% steep${this.steepness ? `. ${this.extremes}` : ''}`);
+    }
     const stars = resort.stars;
     setText(this.stars, stars === null ? 'New' : `${stars.toFixed(1)} ★`);
     setText(this.money, euros(business.money));
@@ -266,6 +356,7 @@ export class Hud {
     if (resort.news && resort.news !== this.newsShown) {
       this.newsShown = resort.news;
       this.newsUntil = now + NEWS_SECONDS * 1000;
+      this.news.classList.toggle('good', resort.news.kind === 'goal');
       setText(this.news, resort.news.text);
     }
     this.news.hidden = now > this.newsUntil;
@@ -276,6 +367,14 @@ export class Hud {
     this.panel.update();
     this.status.node.hidden = this.menu !== 'resort';
     this.status.update();
+    this.travel.node.hidden = this.menu !== 'travel';
+    this.travel.update();
+    this.travelButton.classList.toggle('alert', resort.stranded > 4);
+    this.goals.node.hidden = this.menu !== 'goals';
+    this.goals.update();
+    this.soundButton.setAttribute('aria-pressed', `${!this.sound.muted}`);
+    this.widthTools.hidden = tools.active !== 'slope';
+    setText(this.widthText, `${tools.width} m wide`);
     this.statusButton.classList.toggle('alert', running(resort));
     for (const [node, on] of this.toggles) node.setAttribute('aria-pressed', `${on()}`);
     setText(this.pause, loop.paused ? 'Play' : 'Pause');
@@ -339,6 +438,8 @@ export class Hud {
         ['Type', LIFTS[lift.type].name],
         ['Length', `${Math.round(lift.length)} m`],
         ['Climbs', `${Math.round(lift.rise)} m`],
+        ['Top', this.height(lift.top)],
+        ['Bottom', this.height(lift.bottom)],
         ['Queue', `${lift.queue.length * CROWD.each} people`],
         ['Wait', minutes < 1 ? 'none' : `about ${minutes} min`],
       );
@@ -352,7 +453,10 @@ export class Hud {
       facts.push(
         ['Color', slope.color],
         ['Length', `${Math.round(slope.length)} m`],
-        ['Drops', `${Math.round(slope.drop)} m`],
+        ['Top', this.height(slope.path[0])],
+        ['Bottom', this.height(slope.path[slope.path.length - 1])],
+        ['Condition', `${feel(resort.condition(slope))}, ${Math.round(resort.condition(slope) * 100)}%`],
+        ['Snow', `${Math.round(resort.snowOn(slope))} cm`],
         ['Steepest', `${Math.round(slope.steepest * 100)}%`],
         ['On it now', `${slope.skiers * CROWD.each} people`],
       );
@@ -365,6 +469,8 @@ export class Hud {
       title = building.name;
       if (room) facts.push(['Guests', `${building.guests * CROWD.each} of ${room * CROWD.each}`]);
       facts.push(['Staff', `${staff}`]);
+      const wait = (building.opens ?? 0) - resort.business.weeks;
+      if (wait > 0) facts.push(['Opens in', `${wait} ${wait === 1 ? 'week' : 'weeks'}`]);
       if (power > 0) facts.push(['Electricity', `${power} kW`]);
       week(building.id);
       note = resort.keepReason(building.id) ?? '';
@@ -374,9 +480,20 @@ export class Hud {
       title = GUESTS[guest.kind].name;
       const mood = guest.mood > 0.75 ? 'delighted' : guest.mood > 0.5 ? 'happy' : guest.mood > 0.3 ? 'so-so' : 'fed up';
       const hotel = resort.buildings.find(b => b.id === guest.hotel);
-      facts.push(['Mood', mood], ['Lift rides', `${guest.runs}`], ['Now', guest.doing], ['Stays', hotel ? `in the ${hotel.name.toLowerCase()}` : 'for the day']);
+      facts.push(['Mood', mood], ['Lift rides', `${guest.runs}`], ['Now', guest.doing], ['Came by', WAYS[guest.way].name.toLowerCase()], ['Stays', hotel ? `in the ${hotel.name.toLowerCase()}` : 'for the day']);
       if (guest.doing === 'skiing') facts.push(['Speed', `${Math.round(guest.speed * 3.6)} km/h`]);
       note = `“${guest.thought}”`;
+    }
+    const slope = selected && 'slope' in selected ? resort.slopes.find(s => s.id === selected.slope) : undefined;
+    this.slopeTools.hidden = !slope;
+    if (slope) {
+      setText(this.slopeWidth, `${slope.width} m`);
+      this.narrower.disabled = slope.width <= WIDTHS.min;
+      this.wider.disabled = slope.width >= WIDTHS.max;
+      this.wider.title = `Wider for ${euros(resort.widthCost(slope, slope.width + WIDTHS.step))}`;
+      setText(this.cannons, slope.cannons ? 'Has snow cannons' : `Add snow cannons, ${euros(resort.cannonCost(slope))}`);
+      this.cannons.disabled = slope.cannons;
+      if (this.problemShown) note = this.problemShown;
     }
     if (!selected || !at) {
       this.popup.hidden = true;
@@ -406,6 +523,13 @@ export class Hud {
     const x = fit(at.x + 24, clientWidth - offsetWidth - 10, 10);
     const y = fit(at.y - offsetHeight / 2, clientHeight - offsetHeight - 84, 84);
     this.popup.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
+  /** The highest and lowest places on the whole map. */
+  private readonly extremes: string;
+
+  private height(p: Point): string {
+    return `${Math.round(this.resort.terrain.height(p.x, p.z)).toLocaleString('en')} m`;
   }
 
   private closePopup(): void {

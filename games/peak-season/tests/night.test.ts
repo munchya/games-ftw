@@ -43,9 +43,11 @@ test('the groomer drives up the slope and leaves fresh snow behind', () => {
   for (let i = 0; i < 6 / STEP; i++) night.step(STEP);
   const [groomer] = night.groomers;
   expect(groomer.at).toBeLessThan(slope.length);
-  expect(night.fresh.get(slope.id)).toBeCloseTo(groomer.at, 0);
+  // Smooth behind it, still worn in front.
+  expect(slope.wear.at(-1)).toBe(0);
+  expect(slope.wear[Math.floor(groomer.at / 25) - 2]).toBeGreaterThan(0.2);
   while (night.step(STEP));
-  expect(night.fresh.get(slope.id)).toBeLessThan(20);
+  expect(slope.worn).toBe(0);
 });
 
 test('garages bring more groomers, and removing a slope at night is fine', () => {

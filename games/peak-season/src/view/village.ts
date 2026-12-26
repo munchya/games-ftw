@@ -139,9 +139,12 @@ export class VillageView {
     return mesh;
   }
 
-  private stand(geometry: THREE.BufferGeometry, at: Point, turn: number): THREE.Mesh {
+  private stand(geometry: THREE.BufferGeometry, at: Point, turn: number, flat = false): THREE.Mesh {
     const mesh = new THREE.Mesh(geometry, toy);
-    mesh.position.set(at.x * SCALE, this.terrain.height(at.x, at.z) * SCALE, at.z * SCALE);
+    // A car park is flat, so it stands on its highest corner instead of sinking into the hill.
+    const reach = flat ? [-21, 0, 21] : [0];
+    const ground = Math.max(...reach.flatMap(dx => reach.map(dz => this.terrain.height(at.x + dx, at.z + dz))));
+    mesh.position.set(at.x * SCALE, ground * SCALE, at.z * SCALE);
     mesh.rotation.y = turn;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -157,13 +160,13 @@ export class VillageView {
       mesh.removeFromParent();
       this.built.delete(id);
     }
-    for (const b of buildings) if (!this.built.has(b.id)) this.built.set(b.id, this.stand(houseModel(b.type, b.style), b.at, b.turn));
+    for (const b of buildings) if (!this.built.has(b.id)) this.built.set(b.id, this.stand(houseModel(b.type, b.style), b.at, b.turn, b.type === 'parking'));
     const paths = [...slopes.map(s => s.path), ...lifts.map(l => [{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }]), road.filter(p => p.at > 40)];
     for (const { mesh, at, room } of this.old) {
       mesh.visible = paths.every(path => closest(path, at).away > (room < 13 ? 4 + room : 28)) && buildings.every(b => distance(b.at, at) > BUILDINGS[b.type].radius + room);
     }
 
-    const smoking = [...this.old.filter(o => o.room === 14 && o.mesh.visible && distance(o.at, village) < 140).map(o => o.mesh), ...this.built.values()];
+    const smoking = [...this.old.filter(o => o.room === 14 && o.mesh.visible && distance(o.at, village) < 140).map(o => o.mesh), ...buildings.flatMap(b => (b.type === 'parking' ? [] : this.built.get(b.id)!))];
     this.chimneys = smoking.slice(-SMOKES).map(mesh => {
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       return new THREE.Vector3(0.03, mesh.geometry.boundingBox!.max.y * 0.95, -0.03).applyEuler(mesh.rotation).add(mesh.position);

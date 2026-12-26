@@ -110,7 +110,9 @@ export class SkierViews {
         const [a, b] = [along(path, at - 16), along(path, at + 16)];
         const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
         const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
-        const { wide, long, lean } = TURNS[guest.kind];
+        const { long, lean } = TURNS[guest.kind];
+        // Wider slopes leave room for wider turns.
+        const wide = TURNS[guest.kind].wide * Math.min(1.5, edge.slope.width / 36);
         const fade = Math.max(0, Math.min(1, at / 90, (length - at) / 90));
         const phase = (at / long) * Math.PI * 2 + guest.lane * 9;
         const side = (Math.sin(phase) * wide + guest.lane * 4) * fade;

@@ -1,7 +1,7 @@
 export type BuildingType =
   | 'budgetHotel' | 'familyHotel' | 'luxuryHotel'
   | 'restaurant' | 'mountainRestaurant' | 'rental' | 'school'
-  | 'patrol' | 'groomer' | 'housing' | 'power';
+  | 'patrol' | 'groomer' | 'housing' | 'power' | 'parking' | 'station';
 
 export interface BuildingSpec {
   name: string;
@@ -30,6 +30,8 @@ export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
   groomer: { name: 'Groomer garage', hint: 'Smooths 6 km more of slopes', cost: 300_000, staff: 6, power: 60, radius: 20, where: 'village' },
   housing: { name: 'Staff housing', hint: 'Homes for 90 more staff', cost: 360_000, staff: 1, power: 60, radius: 24, where: 'village' },
   power: { name: 'Power station', hint: '3000 kW more electricity', cost: 520_000, staff: 3, power: 0, radius: 24, where: 'village' },
+  parking: { name: 'Car park', hint: 'Lets 300 more guests come by car', cost: 210_000, staff: 2, power: 8, radius: 26, where: 'village' },
+  station: { name: 'Train station', hint: 'With a railway for 1,020 guests. Takes 3 weeks.', cost: 4_200_000, staff: 18, power: 260, radius: 32, where: 'village' },
 };
 export const BUILDING_TYPES = Object.keys(BUILDINGS) as BuildingType[];
 

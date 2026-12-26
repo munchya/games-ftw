@@ -2,6 +2,9 @@ import { Group, Vector3 } from 'three';
 import { ClickTracker } from '../../shared/clicks';
 import { Loop } from '../../shared/loop';
 import { BUILDINGS } from './data/buildings';
+import { LIFTS } from './data/lifts';
+import { profit } from './sim/business';
+import { along } from './sim/slope';
 import { WEEKS_IN_WINTER } from './data/money';
 import { KOPAONIK, MAP_SIDE } from './data/mountains';
 import heightsUrl from './data/terrain/kopaonik.bin?url';
@@ -11,6 +14,8 @@ import { decodeHeights, type Point, Terrain } from './sim/terrain';
 import { Hud, type Selected } from './ui/hud';
 import { closedScreen, startScreen } from './ui/screens';
 import { markPlaying, readSave, wasPlaying, writeSave } from './ui/storage';
+import { el } from './ui/dom';
+import { Sound } from './ui/sound';
 import { Tools } from './ui/tools';
 import { GroomerViews } from './view/groomers';
 import { LiftViews } from './view/lifts';
@@ -18,7 +23,9 @@ import { MountainView } from './view/mountain';
 import { createStage, type Stage } from './view/scene';
 import { SkierViews } from './view/skiers';
 import { SlopeViews } from './view/slopes';
+import { TravelView } from './view/travel';
 import { VillageView } from './view/village';
+import { WeatherView } from './view/weather';
 import { dispose, nightGlow, SCALE } from './view/world';
 
 const root = document.querySelector<HTMLElement>('#stage')!;
@@ -28,8 +35,6 @@ const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const CLICK_REACH = 16;
 /** Seconds between two saves. */
 const SAVE_EVERY = 5;
-/** Seconds of skiing until fresh snow is full of tracks again. */
-const FRESH_FOR = 60;
 
 type Pixel = { x: number; y: number };
 const storage = () => window.localStorage;
@@ -43,6 +48,13 @@ class Session {
   readonly hud: Hud;
   readonly night: Night;
   private readonly groomers: GroomerViews;
+  private readonly travel: TravelView;
+  private readonly weather = new WeatherView();
+  /** Names on the map: the highest and lowest places and the village. */
+  private readonly places: { node: HTMLElement; at: Vector3 }[];
+  private pointed: Point | null = null;
+  private last = 0;
+  private heard: { news: object | null; weeks: number; night: boolean };
   private readonly group = new Group();
   private readonly lifts: LiftViews;
   private readonly slopes: SlopeViews;
@@ -57,6 +69,7 @@ class Session {
     readonly resort: Resort,
     private readonly stage: Stage,
     private readonly mountain: MountainView,
+    private readonly sound: Sound,
     leave: () => void,
   ) {
     const { terrain } = resort;
@@ -65,18 +78,38 @@ class Session {
     this.skiers = new SkierViews(terrain);
     this.village = new VillageView(terrain, resort);
     this.groomers = new GroomerViews(terrain);
+    this.travel = new TravelView(terrain, resort);
+    this.heard = { news: resort.news, weeks: resort.business.weeks, night: false };
     this.night = new Night(resort);
     this.loop = new Loop(() => {
       if (!this.night.step(STEP)) resort.step();
     });
     this.tools = new Tools(resort, id => {
       const { lifts, slopes } = resort;
+      sound.cue('built');
       this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : slopes.some(s => s.id === id) ? { slope: id } : { building: id });
     });
-    this.hud = new Hud(KOPAONIK, resort, this.loop, this.tools, this.night, { resetCamera: stage.resetCamera, leave });
-    this.group.add(this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.tools.preview);
+    this.hud = new Hud(KOPAONIK, resort, this.loop, this.tools, this.night, sound, { resetCamera: stage.resetCamera, leave });
+    this.group.add(this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.travel.group, this.weather.group, this.tools.preview);
     stage.scene.add(this.group);
+    this.places = this.name(terrain);
+    this.hud.node.prepend(...this.places.map(p => p.node));
     root.append(this.hud.node);
+  }
+
+  private name(terrain: Terrain): { node: HTMLElement; at: Vector3 }[] {
+    const { heights, side, cell } = terrain;
+    let [high, low] = [0, 0];
+    heights.forEach((h, i) => {
+      if (h > heights[high]) high = i;
+      if (h < heights[low]) low = i;
+    });
+    const spot = (i: number): Point => ({ x: (i % side) * cell, z: Math.floor(i / side) * cell });
+    const label = (text: string, p: Point) => ({
+      node: el('div', 'place', `${text} ${Math.round(terrain.height(p.x, p.z)).toLocaleString('en')} m`),
+      at: this.world(p, 25),
+    });
+    return [label('▲ Highest', spot(high)), label('▼ Lowest', spot(low)), label('Village', this.resort.village)];
   }
 
   save(): void {
@@ -158,7 +191,8 @@ class Session {
   }
 
   move(at: Pixel | null): void {
-    if (this.tools.active) this.tools.move(at && this.stage.groundAt(at.x, at.y));
+    this.pointed = at && this.stage.groundAt(at.x, at.y);
+    if (this.tools.active) this.tools.move(this.pointed);
   }
 
   key(key: string): void {
@@ -172,12 +206,15 @@ class Session {
   frame(now: number, cursor: Pixel | null): void {
     const { resort, stage, tools, hud, mountain } = this;
     this.loop.frame(now);
+    const seconds = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
     const changed = this.version !== resort.version;
     if (changed) {
       this.version = resort.version;
       this.lifts.sync(resort.lifts);
       this.slopes.sync(resort.slopes);
       this.village.sync();
+      this.travel.sync();
       mountain.clearFor(resort);
       stage.refreshShadows();
     }
@@ -190,29 +227,74 @@ class Session {
     const lining = tools.active === 'slope';
     // Steepness colors help most while choosing where a slope goes.
     mountain.showSteepness(hud.steepness || lining);
+    const heights = hud.steepness || lining || (tools.active !== null && tools.active in LIFTS);
+    mountain.showLines(heights);
+    mountain.showSnow(resort.weather);
     const far = stage.camera.position.distanceTo(stage.controls.target);
     // Drawn larger from far away, so the crowds stay visible.
     const size = Math.min(3.4, Math.max(1, far / 11));
     this.lifts.update(resort.time);
     const { night } = this;
     const { dark } = night;
-    stage.setDark(dark);
+    const { weather } = this;
+    const { sky, cold } = resort.weather;
+    const clock = resort.time + night.total;
+    weather.update(sky, this.slopes.cannons, cold, stage.camera, stage.controls.target, clock, this.loop.paused ? 0 : seconds, dark);
+    stage.setLight(dark, weather.gray, Math.max(0, weather.falling - 0.15) * 0.9);
+    root.style.setProperty('--gray', weather.gray.toFixed(3));
     nightGlow.value = dark;
     root.style.setProperty('--night', dark.toFixed(3));
     this.slopes.update(far, size, lining, dark);
-    this.slopes.showFresh(night.fresh, Math.max(0, 1 - night.since / FRESH_FOR));
+    this.slopes.showWear(resort, now);
+    this.travel.update(clock, size);
     this.groomers.update(night, size);
-    this.village.update(resort.time + night.total, size, dark);
+    this.village.update(clock, size, dark);
     // Everyone is indoors at night.
     this.skiers.update(resort, this.lifts, resort.time, size * Math.max(0, 1 - dark * 1.4));
     stage.render();
     const at = this.anchor();
-    hud.update(now, at && stage.toScreen(at), cursor);
+    hud.update(now, at && stage.toScreen(at), cursor, cursor && this.pointed);
+    for (const { node, at: place } of this.places) {
+      const { x, y } = stage.toScreen(place);
+      node.hidden = !heights || x < 0 || y < 60 || x > root.clientWidth || y > root.clientHeight - 70;
+      if (!node.hidden) node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    }
+    this.listen(far);
+  }
+
+  /** What the player hears: more of whatever is close to the middle of the screen. */
+  private listen(far: number): void {
+    const { resort, stage, sound, night, heard } = this;
+    const { news, business } = resort;
+    if (night.active && !heard.night) sound.cue('night');
+    else if (news && news !== heard.news) sound.cue(news.kind === 'info' ? 'news' : news.kind);
+    else if (business.weeks !== heard.weeks && business.last && profit(business.last) > 0) sound.cue('week');
+    this.heard = { news, weeks: business.weeks, night: night.active };
+
+    const { target } = stage.controls;
+    const middle = { x: target.x / SCALE, z: target.z / SCALE };
+    const close = Math.max(0, 1 - (far - 5) / 40);
+    const near = (p: Point, reach: number) => Math.max(0, 1 - Math.hypot(p.x - middle.x, p.z - middle.z) / reach);
+    const still = this.loop.paused || night.dark > 0.5;
+    const skiing = still ? 0 : resort.guests.reduce((sum, g) => sum + (g.doing === 'skiing' ? near(g.at, 450) : 0), 0);
+    const lift = Math.max(0, ...resort.lifts.map(l => Math.max(near(l.bottom, 500), near(l.top, 500))));
+    sound.surround(
+      {
+        wind: 0.12 + this.weather.wind * 0.3 + far / 300,
+        skis: Math.min(1, skiing / 5) * close,
+        lifts: still ? 0 : lift * close,
+        village: still ? 0 : near(resort.village, 600) * close * Math.min(1, resort.guests.length / 40),
+        groomers: this.loop.paused ? 0 : Math.max(0, ...night.groomers.map(g => near(along(g.slope.path, g.at), 900))) * close,
+      },
+      resort.weather.sky === 'sunny' && !still && far < 40,
+    );
   }
 }
 
 function start(stage: Stage, terrain: Terrain): void {
   const mountain = new MountainView(terrain, KOPAONIK);
+  const sound = new Sound(storage);
+  for (const event of ['pointerdown', 'keydown']) document.addEventListener(event, () => sound.unlock());
   stage.scene.add(mountain.group);
   let session: Session;
   let overlay: HTMLElement | null = null;
@@ -228,7 +310,7 @@ function start(stage: Stage, terrain: Terrain): void {
   };
   const open = (resort: Resort) => {
     session?.end();
-    session = new Session(resort, stage, mountain, menu);
+    session = new Session(resort, stage, mountain, sound, menu);
     session.playing = true;
     markPlaying(tab, true);
     show(null);
@@ -301,7 +383,7 @@ function start(stage: Stage, terrain: Terrain): void {
   // Whatever is saved, or an empty mountain, shows behind the start screen.
   const saved = readSave(storage);
   const usable = saved && load(saved);
-  session = new Session(usable || new Resort(terrain, KOPAONIK.village, newSeed(), 'bluebird'), stage, mountain, menu);
+  session = new Session(usable || new Resort(terrain, KOPAONIK.village, newSeed(), 'bluebird'), stage, mountain, sound, menu);
   // After a reload in the middle of a game, the game simply goes on.
   const again = usable && wasPlaying(tab) ? load(saved) : null;
   if (again) open(again);
@@ -326,6 +408,7 @@ function start(stage: Stage, terrain: Terrain): void {
       peakDebug: {
         stage,
         world,
+        sound,
         get session() { return session; },
         get resort() { return session.resort; },
         get loop() { return session.loop; },

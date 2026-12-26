@@ -8,7 +8,9 @@ export const COLOR_LIMITS: Record<SlopeColor, number> = { green: 0.15, blue: 0.2
 /** "Sustained" means over this many meters. */
 export const SUSTAINED = 100;
 export const MIN_SLOPE_LENGTH = 150;
+/** Meters across: what a slope starts with, and what it can be changed to. */
 export const SLOPE_WIDTH = 36;
+export const WIDTHS = { min: 24, max: 60, step: 6 };
 /** Meters a slope may climb back up over a bump. */
 export const MAX_CLIMB = 6;
 

@@ -5,7 +5,7 @@ import { button, el, euros, setText } from './dom';
 
 const LINES: Record<Line, string> = {
   passes: 'Ski passes', rooms: 'Hotel rooms', food: 'Food', rental: 'Ski rental', lessons: 'Lessons',
-  wages: 'Wages', electricity: 'Electricity', upkeep: 'Upkeep', office: 'Office', interest: 'Loan interest', advertising: 'Advertising', building: 'Building',
+  wages: 'Wages', electricity: 'Electricity', upkeep: 'Upkeep', transport: 'Buses, trains, flights', office: 'Office', interest: 'Loan interest', advertising: 'Advertising', building: 'Building',
 };
 const CHOICES: { key: 'rooms' | 'food' | 'service'; name: string; levels: Record<Level, string>; hint: string }[] = [
   { key: 'rooms', name: 'Room prices', levels: { low: 'Low', normal: 'Normal', high: 'High' }, hint: 'High prices earn more from each guest, but fill fewer beds' },

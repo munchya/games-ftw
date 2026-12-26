@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { seeded } from '../../../shared/random';
 import { BUILDINGS } from '../data/buildings';
 import type { Mountain } from '../data/mountains';
-import { SLOPE_WIDTH } from '../data/slopes';
 import type { Resort } from '../sim/resort';
 import { colorFor } from '../sim/slope';
 import { distance, type Terrain } from '../sim/terrain';
+import type { Weather } from '../sim/weather';
 import { FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } from './world';
 
 const SNOW = new THREE.Color(0xfbfdff);
@@ -53,7 +53,16 @@ function surroundings(terrain: Terrain): (x: number, z: number) => number {
   };
 }
 
+const GRASS = new THREE.Color(0x9c9a6c);
+const EARTH = new THREE.Color(0x8b7b5e);
+
 export class MountainView {
+  /** 1 shows a line every 20 m of height, and a bold one every 100 m. */
+  private readonly lines = { value: 0 };
+  /** The colors under deep snow, and how easily each spot loses its snow. */
+  private readonly deep: Float32Array;
+  private readonly windy: Float32Array;
+  private snowShown = -1;
   readonly group = new THREE.Group();
   private readonly ground: THREE.BufferGeometry;
   private readonly natural: THREE.BufferAttribute;
@@ -102,6 +111,8 @@ export class MountainView {
         index.push(a, a + side, a + 1, a + side, a + side + 1, a + 1);
       }
     }
+    this.deep = natural.slice();
+    this.windy = Float32Array.from({ length: side * side }, (_, i) => detail((i % side) * cell, Math.floor(i / side) * cell) + terrain.grade((i % side) * cell, Math.floor(i / side) * cell) * 0.5);
     this.natural = new THREE.BufferAttribute(natural, 3);
     this.steepness = new THREE.BufferAttribute(steepness, 3);
     this.ground = new THREE.BufferGeometry();
@@ -110,7 +121,19 @@ export class MountainView {
     this.ground.setIndex(index);
     this.ground.computeVertexNormals();
     this.smoothEdge(this.ground, land);
-    const ground = new THREE.Mesh(this.ground, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+    const surface = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    surface.onBeforeCompile = shader => {
+      shader.uniforms.lines = this.lines;
+      shader.vertexShader = `varying float vUp;\n${shader.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\n vUp = position.y * 100.0;');
+      shader.fragmentShader = `uniform float lines;\nvarying float vUp;\n${shader.fragmentShader}`.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float fine = 1.0 - min(abs(fract(vUp / 20.0 - 0.5) - 0.5) / fwidth(vUp / 20.0), 1.0);
+        float bold = 1.0 - min(abs(fract(vUp / 100.0 - 0.5) - 0.5) / fwidth(vUp / 100.0) / 1.8, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.2, 0.32), lines * max(fine * 0.3, bold * 0.75));`,
+      );
+    };
+    const ground = new THREE.Mesh(this.ground, surface);
     ground.receiveShadow = true;
     ground.castShadow = true;
 
@@ -209,8 +232,9 @@ export class MountainView {
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const lines = [
-      ...resort.slopes.map(s => ({ points: s.path as { x: number; z: number }[], width: SLOPE_WIDTH / 2 + 12 })),
+      ...resort.slopes.map(s => ({ points: s.path as { x: number; z: number }[], width: s.width / 2 + 12 })),
       { points: resort.road, width: 24 },
+      { points: resort.rail ?? [], width: 20 },
       ...resort.buildings.map(b => ({ points: [b.at], width: BUILDINGS[b.type].radius + 14 })),
       ...resort.lifts.map(l => {
         const count = Math.ceil(l.length / 20);
@@ -248,6 +272,27 @@ export class MountainView {
       this.trees.setMatrixAt(i, matrix);
     });
     this.trees.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Lets grass and earth show where there is little snow. */
+  showSnow(weather: Weather): void {
+    if (Math.abs(weather.snow - this.snowShown) < 3) return;
+    this.snowShown = weather.snow;
+    const { heights } = this.terrain;
+    const { array } = this.natural;
+    for (let i = 0; i < heights.length; i++) {
+      const bare = between(26 + this.windy[i] * 26 - weather.depthAt(heights[i]), 0, 22) * 0.85;
+      const ground = this.windy[i] > 0.62 ? EARTH : GRASS;
+      const k = i * 3;
+      array[k] = this.deep[k] + (ground.r - this.deep[k]) * bare;
+      array[k + 1] = this.deep[k + 1] + (ground.g - this.deep[k + 1]) * bare;
+      array[k + 2] = this.deep[k + 2] + (ground.b - this.deep[k + 2]) * bare;
+    }
+    this.natural.needsUpdate = true;
+  }
+
+  showLines(on: boolean): void {
+    this.lines.value = on ? 1 : 0;
   }
 
   showSteepness(on: boolean): void {

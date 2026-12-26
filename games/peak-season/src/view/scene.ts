@@ -12,8 +12,8 @@ export interface Stage {
   camera: THREE.PerspectiveCamera;
   controls: MapControls;
   resetCamera(): void;
-  /** 0 is day, 1 is night. */
-  setDark(dark: number): void;
+  /** All from 0 to 1: how dark it is, how gray, and how thick the falling snow is. */
+  setLight(dark: number, gray: number, thick: number): void;
   /** Call after anything that casts a shadow changes. */
   refreshShadows(): void;
   resize(width: number, height: number): void;
@@ -50,6 +50,7 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
   const sky = new THREE.HemisphereLight(0xd6e8ff, 0x8fa9d6, 1.5);
   scene.add(sun, sun.target, sky);
   const [sunlight, moonlight] = [new THREE.Color(0xfff3e0), new THREE.Color(0x9db8ff)];
+  const cloud = new THREE.Color(0xc3ccd8);
   const [haze, nightHaze] = [new THREE.Color(0xcfe2f4), new THREE.Color(0x24335c)];
 
   const camera = new THREE.PerspectiveCamera(38, FIT_ASPECT, 0.3, 400);
@@ -92,11 +93,16 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
       camera.position.copy(controls.target).add(new THREE.Vector3(-0.42, 0.62, 0.66).normalize().multiplyScalar(away));
       controls.update();
     },
-    setDark(dark) {
-      sun.intensity = 3.1 - 2.75 * dark;
-      sun.color.lerpColors(sunlight, moonlight, dark);
-      sky.intensity = 1.5 - 1.12 * dark;
-      scene.fog!.color.lerpColors(haze, nightHaze, dark);
+    setLight(dark, gray, thick) {
+      sun.intensity = (3.1 - 1.7 * gray) * (1 - 0.45 * thick) * (1 - dark) + 0.35 * dark;
+      sun.color.lerpColors(sunlight, moonlight, Math.max(dark, gray * 0.4));
+      sky.intensity = (1.5 + 0.35 * gray) * (1 - 0.35 * thick) * (1 - dark) + 0.38 * dark;
+      const fog = scene.fog as THREE.Fog;
+      fog.color.lerpColors(haze, cloud, gray).lerp(nightHaze, dark);
+      // The view closes in, but what is being looked at stays visible.
+      const away = camera.position.distanceTo(controls.target);
+      fog.near = 80 + (away * 0.6 - 80) * thick;
+      fog.far = 270 + (away * 2.6 + 25 - 270) * thick;
     },
     refreshShadows() {
       renderer.shadowMap.needsUpdate = true;

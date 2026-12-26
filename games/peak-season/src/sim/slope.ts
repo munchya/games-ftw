@@ -1,4 +1,4 @@
-import { COLOR_LIMITS, COLORS, MAX_CLIMB, MIN_SLOPE_LENGTH, type SlopeColor, SUSTAINED } from '../data/slopes';
+import { COLOR_LIMITS, COLORS, MAX_CLIMB, MIN_SLOPE_LENGTH, type SlopeColor, SLOPE_WIDTH, SUSTAINED } from '../data/slopes';
 import { distance, type Point, type Terrain } from './terrain';
 
 export interface PathPoint extends Point {
@@ -11,6 +11,8 @@ export interface SlopePlan {
   points: Point[];
   /** Evenly spaced points from top to bottom. */
   path: PathPoint[];
+  /** Meters across. */
+  width: number;
   length: number;
   drop: number;
   /** Steepest sustained part. */
@@ -78,10 +80,10 @@ export function along(path: PathPoint[], at: number): Point {
   return { x: path[i].x + (path[i + 1].x - path[i].x) * f, z: path[i].z + (path[i + 1].z - path[i].z) * f };
 }
 
-export function planSlope(terrain: Terrain, clicked: Point[]): SlopePlan {
+export function planSlope(terrain: Terrain, clicked: Point[], width = SLOPE_WIDTH): SlopePlan {
   const points = clicked.filter((p, i) => i === 0 || distance(p, clicked[i - 1]) > 1);
   if (points.length < 2) {
-    return { points, path: [], length: 0, drop: 0, steepest: 0, colors: [], color: 'green', problem: 'Click further down the mountain' };
+    return { points, path: [], width, length: 0, drop: 0, steepest: 0, colors: [], color: 'green', problem: 'Click further down the mountain' };
   }
   const path = smoothPath(points);
   const heights = path.map(p => terrain.height(p.x, p.z));
@@ -110,5 +112,5 @@ export function planSlope(terrain: Terrain, clicked: Point[]): SlopePlan {
   else if (climb > MAX_CLIMB) problem = 'Part of it goes uphill';
   else if (!color) problem = 'Too steep, try going around';
   else if (length < MIN_SLOPE_LENGTH) problem = `Too short: needs at least ${MIN_SLOPE_LENGTH} m`;
-  return { points, path, length, drop, steepest, colors: worst.map(colorFor), color: color ?? 'black', problem };
+  return { points, path, width, length, drop, steepest, colors: worst.map(colorFor), color: color ?? 'black', problem };
 }

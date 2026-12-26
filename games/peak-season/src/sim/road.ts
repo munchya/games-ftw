@@ -10,6 +10,13 @@ const known = new WeakMap<Terrain, PathPoint[]>();
 export function findRoad(terrain: Terrain, village: Point): PathPoint[] {
   const found = known.get(terrain);
   if (found) return found;
+  const path = wayOut(terrain, village);
+  known.set(terrain, path);
+  return path;
+}
+
+/** The gentlest way from a place to the edge of the map. `extra` makes places less attractive; 0 is normal ground. */
+export function wayOut(terrain: Terrain, village: Point, extra: (p: Point) => number = () => 0): PathPoint[] {
   const side = Math.floor(terrain.size / GAP) + 1;
   const height = (i: number) => terrain.height((i % side) * GAP, Math.floor(i / side) * GAP);
   const cost = new Float64Array(side * side).fill(Infinity);
@@ -56,7 +63,7 @@ export function findRoad(terrain: Terrain, village: Point): PathPoint[] {
         if (dx === 0 && dz === 0) continue;
         const next = i + dz * side + dx;
         const run = Math.hypot(dx, dz) * GAP;
-        const total = so + run * (1 + (Math.abs(height(next) - height(i)) / run / EASY) ** 2);
+        const total = so + run * (1 + (Math.abs(height(next) - height(i)) / run / EASY) ** 2 + extra({ x: (next % side) * GAP, z: Math.floor(next / side) * GAP }));
         if (total >= cost[next]) continue;
         cost[next] = total;
         from[next] = i;
@@ -69,7 +76,5 @@ export function findRoad(terrain: Terrain, village: Point): PathPoint[] {
   points.reverse();
   points[0] = village;
   // Every third point is enough for a road with soft bends.
-  const path = smoothPath(points.filter((_, i) => i === 0 || i === points.length - 1 || (i % 3 === 0 && i < points.length - 2)));
-  known.set(terrain, path);
-  return path;
+  return smoothPath(points.filter((_, i) => i === 0 || i === points.length - 1 || (i % 3 === 0 && i < points.length - 2)));
 }

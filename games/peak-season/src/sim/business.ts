@@ -1,7 +1,7 @@
 import { CAMPAIGN, type Level, LOAN_STEP, type Mode, type ModeName, MODES, PRICES, RESCUE, RUNNING, SERVICE, WEEK, WEEKS_IN_WINTER } from '../data/money';
 
 export const INCOME = ['passes', 'rooms', 'food', 'rental', 'lessons'] as const;
-export const COSTS = ['wages', 'electricity', 'upkeep', 'office', 'interest', 'advertising', 'building'] as const;
+export const COSTS = ['wages', 'electricity', 'upkeep', 'transport', 'office', 'interest', 'advertising', 'building'] as const;
 export type Line = (typeof INCOME)[number] | (typeof COSTS)[number];
 export type Books = Record<Line, number>;
 
@@ -11,6 +11,8 @@ export interface Running {
   staff: number;
   power: number;
   upkeep: number;
+  /** Buses, trains and flights. */
+  transport?: number;
 }
 
 export interface Prices {
@@ -25,7 +27,7 @@ export interface Item {
   cost: number;
 }
 
-const emptyBooks = (): Books => Object.fromEntries([...INCOME, ...COSTS].map(line => [line, 0])) as Books;
+export const emptyBooks = (): Books => Object.fromEntries([...INCOME, ...COSTS].map(line => [line, 0])) as Books;
 
 /** Profit from running the resort, without what was spent on building. */
 export const profit = (books: Books): number =>
@@ -133,10 +135,11 @@ export class Business {
   run(seconds: number, things: Iterable<Running>): WeekEnd | null {
     const part = seconds / WEEK;
     const wage = RUNNING.wage * SERVICE[this.prices.service].wages;
-    for (const { id, staff, power, upkeep } of things) {
+    for (const { id, staff, power, upkeep, transport } of things) {
       this.spend('wages', staff * wage * part, id);
       this.spend('electricity', power * RUNNING.perKilowatt * part, id);
       this.spend('upkeep', upkeep * part, id);
+      if (transport) this.spend('transport', transport * part, id);
     }
     this.spend('office', RUNNING.office * part);
     this.spend('interest', (this.loan * this.mode.interest + (this.rescue ?? 0) * RESCUE.interest) * part);

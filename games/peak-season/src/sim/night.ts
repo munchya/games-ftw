@@ -1,16 +1,8 @@
-import { ADDS, BASICS } from '../data/buildings';
+import { NIGHT } from '../data/weather';
+import { fleet, type Task, tonight } from './grooming';
 import type { Resort, SlopeState } from './resort';
 
-export const NIGHT = {
-  /** Weeks between two nights that are shown. */
-  every: 3,
-  seconds: 26,
-  /** Seconds in which it gets dark, and light again. */
-  dusk: 4,
-  /** Snow groomers the village has, and how many come with each garage. */
-  groomers: 1,
-  perGarage: 2,
-};
+export { NIGHT };
 
 export interface Groomer {
   slope: SlopeState;
@@ -20,37 +12,25 @@ export interface Groomer {
   side: number;
 }
 
-interface Job {
-  slope: SlopeState;
+interface Job extends Task {
   side: number;
-  /** Where the groomer stops, in meters from the top. */
-  until: number;
 }
 
 const ease = (f: number): number => f * f * (3 - 2 * f);
 const clamp = (v: number): number => Math.min(1, Math.max(0, v));
 
 /**
- * Now and then the lifts stop, it gets dark and the groomers go out. The resort's own clock stands still meanwhile, so
- * a night costs no time or money.
+ * Shows the night the groomers go out. The resort's own clock stands still meanwhile, so a night costs no time or
+ * money. Without this the resort grooms everything at once.
  */
 export class Night {
   /** Seconds of night shown so far, for things that keep moving in the dark. */
   total = 0;
-  /** Seconds since the last night, or since the start. */
-  since = Infinity;
-  /** For each slope, how far down from the top the fresh snow begins. */
-  readonly fresh = new Map<number, number>();
-  /** Goes up with every night. */
-  count = 0;
   private passed = NIGHT.seconds;
-  private weeks: number;
   private teams: Job[][] = [];
   private speed = 0;
 
-  constructor(private readonly resort: Resort) {
-    this.weeks = resort.business.weeks;
-  }
+  constructor(private readonly resort: Resort) {}
 
   get active(): boolean {
     return this.passed < NIGHT.seconds;
@@ -63,43 +43,34 @@ export class Night {
 
   /** Returns true while it is night and the resort should wait. */
   step(seconds: number): boolean {
-    const { weeks, closed } = this.resort.business;
     if (!this.active) {
-      this.since += seconds;
-      if (weeks === this.weeks) return false;
-      this.weeks = weeks;
-      if (closed || weeks % NIGHT.every !== 0 || this.resort.slopes.length === 0) return false;
+      if (!this.resort.nightDue || this.resort.business.closed) return false;
       this.begin();
     }
     this.passed += seconds;
     this.total += seconds;
-    this.since = 0;
-    for (const { slope, at } of this.groomers) this.fresh.set(slope.id, Math.min(at, this.fresh.get(slope.id) ?? Infinity));
+    for (const { slope, at } of this.groomers) this.resort.groom(slope, at);
+    if (!this.active) {
+      // Also whatever the last groomer didn't quite reach.
+      for (const { slope, until } of this.teams.flat()) if (this.resort.slopes.includes(slope)) this.resort.groom(slope, until);
+      this.resort.nightDue = false;
+    }
     return true;
   }
 
   private begin(): void {
     const { resort } = this;
-    const garages = resort.buildings.filter(b => b.type === 'groomer').length;
-    let meters = BASICS.metersGroomed + garages * ADDS.metersGroomed;
-    const fleet = NIGHT.groomers + garages * NIGHT.perGarage;
     this.passed = 0;
-    this.count++;
-    this.fresh.clear();
-    const jobs: Job[] = [];
-    for (const slope of resort.slopes) {
-      if (meters <= 0) break;
-      jobs.push({ slope, side: 0, until: Math.max(0, slope.length - meters) });
-      meters -= slope.length;
-    }
+    const machines = fleet(resort);
+    const jobs: Job[] = tonight(resort).map(task => ({ ...task, side: 0 }));
     // With more groomers than slopes they drive side by side.
     const slopes = jobs.length;
-    for (let i = slopes; i < fleet; i++) jobs.push({ ...jobs[i % slopes] });
+    for (let i = slopes; slopes > 0 && i < Math.min(machines, slopes * 3); i++) jobs.push({ ...jobs[i % slopes] });
     for (const { slope } of jobs) {
       const together = jobs.filter(j => j.slope === slope);
-      together.forEach((job, k) => (job.side = (k - (together.length - 1) / 2) * 11));
+      together.forEach((job, k) => (job.side = (k - (together.length - 1) / 2) * (slope.width / 3.3)));
     }
-    this.teams = Array.from({ length: Math.min(fleet, jobs.length) }, () => []);
+    this.teams = Array.from({ length: Math.min(machines, jobs.length) }, () => []);
     // The next slope goes to whoever is done first.
     const work = (team: Job[]) => team.reduce((sum, j) => sum + j.slope.length - j.until, 0);
     for (const job of jobs) this.teams.reduce((a, b) => (work(b) < work(a) ? b : a)).push(job);
@@ -107,7 +78,7 @@ export class Night {
     const km = (m: number) => (m / 1000).toFixed(1);
     const all = resort.slopes.reduce((sum, s) => sum + s.length, 0);
     const done = jobs.slice(0, slopes).reduce((sum, j) => sum + j.slope.length - j.until, 0);
-    const who = fleet === 1 ? 'The village’s old groomer smooths' : `${fleet} groomers smooth`;
+    const who = machines === 1 ? 'The village’s old groomer smooths' : `${machines} groomers smooth`;
     resort.tell(`Night falls. ${who} ${km(done)} of ${km(all)} km.${done < all - 50 ? ' Build a groomer garage for the rest.' : ''}`);
   }
 

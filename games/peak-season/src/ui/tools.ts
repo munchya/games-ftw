@@ -1,7 +1,7 @@
-import { Group, Mesh, MeshBasicMaterial, SphereGeometry } from 'three';
+import { ArrowHelper, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
 import { BUILDINGS, type BuildingType, VILLAGE_AREA } from '../data/buildings';
 import { LIFTS, type LiftType } from '../data/lifts';
-import { VILLAGE_JOIN } from '../data/slopes';
+import { SLOPE_WIDTH, VILLAGE_JOIN, WIDTHS } from '../data/slopes';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { LiftModel } from '../view/lifts';
@@ -28,6 +28,8 @@ export class Tools {
   active: Tool | null = null;
   readonly preview = new Group();
   hint: Hint | null = null;
+  /** Meters across the next slope. */
+  width = SLOPE_WIDTH;
   private points: Point[] = [];
   private hover: Point | null = null;
   private stale = true;
@@ -48,7 +50,12 @@ export class Tools {
   }
 
   get canFinish(): boolean {
-    return this.active === 'slope' && this.points.length > 1 && this.resort.planSlope(this.points).problem === null;
+    return this.active === 'slope' && this.points.length > 1 && this.resort.planSlope(this.points, this.width).problem === null;
+  }
+
+  widen(by: number): void {
+    this.width = Math.min(WIDTHS.max, Math.max(WIDTHS.min, this.width + by));
+    this.stale = true;
   }
 
   move(p: Point | null): void {
@@ -81,7 +88,7 @@ export class Tools {
     }
     if (distance(at, this.points[this.points.length - 1]) < 15) return;
     const next = [...this.points, at];
-    const { problem, length } = resort.planSlope(next);
+    const { problem, length } = resort.planSlope(next, this.width);
     // A short start is fine, there is more to come. Anything else has to be drawn differently.
     if (problem && !tooShort(problem)) return;
     this.points = next;
@@ -90,7 +97,7 @@ export class Tools {
 
   finish(): void {
     if (!this.canFinish) return;
-    this.resort.addSlope(this.points);
+    this.resort.addSlope(this.points, this.width);
     this.finished(this.resort.slopes);
   }
 
@@ -134,21 +141,26 @@ export class Tools {
     if (spot) this.preview.add(this.dot(spot.at, spot.to ? 0xff9f1c : 0x1d2b4a));
     for (const p of this.points) this.preview.add(this.dot(p, 0x1d2b4a));
     if (!spot) return;
+    const height = terrain.height(spot.at.x, spot.at.z);
+    if (tool === 'slope') this.preview.add(this.downhill(spot.at));
+    const last = this.points[this.points.length - 1];
+    const change = last ? Math.round(height - terrain.height(last.x, last.z)) : 0;
+    const here = ` Here ${Math.round(height).toLocaleString('en')} m${change ? `, ${Math.abs(change)} m ${change > 0 ? 'higher' : 'lower'} than the last point` : ''}.`;
     const joins = spot.to ? ` Joins ${spot.to}.` : '';
 
     if (this.points.length === 0) {
       const first = tool === 'slope' ? 'Click where the slope starts, at the top.' : 'Click one end of the lift.';
-      this.hint = { text: first + joins, bad: false };
+      this.hint = { text: first + joins + here, bad: false };
       return;
     }
     if (tool === 'slope') {
-      const plan = resort.planSlope([...this.points, spot.at]);
+      const plan = resort.planSlope([...this.points, spot.at], this.width);
       const bad = plan.problem !== null && !tooShort(plan.problem);
-      if (plan.path.length > 1) this.preview.add(slopePreview(terrain, plan.path, i => (bad && plan.drop <= 0 ? null : plan.colors[i])));
+      if (plan.path.length > 1) this.preview.add(slopePreview(terrain, plan.path, i => (bad && plan.drop <= 0 ? null : plan.colors[i]), this.width));
       const finish = spot.to ? ` Click to finish at ${spot.to}.` : '';
       this.hint = bad
-        ? { text: plan.problem!, bad: true }
-        : { text: `${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${euros(resort.slopeCost(plan))}.${finish}`, bad: false };
+        ? { text: plan.problem! + '.' + here, bad: true }
+        : { text: `${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${euros(resort.slopeCost(plan))}.${here}${finish}`, bad: false };
       return;
     }
     const plan = resort.planLift(tool, this.points[0], spot.at);
@@ -164,6 +176,18 @@ export class Tools {
     this.hint = plan.problem
       ? { text: plan.problem, bad: true }
       : { text: `${meters(plan.length)}, climbs ${meters(plan.rise)}, ${LIFTS[tool].capacity} people an hour, ${euros(resort.liftCost(plan))}.${joins}`, bad: false };
+  }
+
+  /** An arrow on the ground pointing the way a ball would roll. */
+  private downhill({ x, z }: Point): ArrowHelper {
+    const { terrain } = this.resort;
+    const d = 25;
+    const [fallX, fallZ] = [terrain.height(x - d, z) - terrain.height(x + d, z), terrain.height(x, z - d) - terrain.height(x, z + d)];
+    const flat = Math.hypot(fallX, fallZ) || 1;
+    const grade = flat / (2 * d);
+    const way = new Vector3(fallX / flat, -grade, fallZ / flat).normalize();
+    const arrow = new ArrowHelper(way, new Vector3(x * SCALE, (terrain.height(x, z) + 7) * SCALE, z * SCALE), 0.5 + Math.min(0.9, grade * 2), 0x1d2b4a, 0.28, 0.2);
+    return arrow;
   }
 
   private dot(p: Point, hex: number): Mesh {

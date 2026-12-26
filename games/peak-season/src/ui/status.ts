@@ -1,3 +1,6 @@
+import { groomingRoom } from '../sim/grooming';
+import { SLOPE_WIDTH } from '../data/slopes';
+import { SNOW } from '../data/weather';
 import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS } from '../data/buildings';
 import { CROWD } from '../data/guests';
 import { LIFT_COSTS, RUNNING, SERVICE } from '../data/money';
@@ -38,7 +41,8 @@ const SPECS: Spec[] = [
     read: resort => {
       const { used, room } = resort.power;
       const lifts = resort.lifts.reduce((sum, l) => sum + LIFT_COSTS[l.type].power, 0);
-      return { used, room, text: `${whole(used)} of ${whole(room)} kW`, note: `Lifts ${whole(lifts)} kW, buildings ${whole(used - lifts)} kW. Costs ${euros(used * RUNNING.perKilowatt)} a week.` };
+      const cannons = resort.slopes.reduce((sum, s) => sum + (s.cannons ? s.length * SNOW.cannon.powerPerMeter : 0), 0);
+      return { used, room, text: `${whole(used)} of ${whole(room)} kW`, note: `Lifts ${whole(lifts)} kW, buildings ${whole(used - lifts - cannons)} kW${cannons ? `, snow cannons ${whole(cannons)} kW` : ''}. Costs ${euros(used * RUNNING.perKilowatt)} a week.` };
     },
   },
   {
@@ -55,12 +59,22 @@ const SPECS: Spec[] = [
   { name: 'Rental skis', more: 'rental', read: resort => filled(resort, ['rental'], 'rented') },
   { name: 'Ski school', more: 'school', read: resort => filled(resort, ['school'], 'pupils') },
   {
-    name: 'Slopes groomed',
+    name: 'Slope condition',
     more: 'groomer',
     fullIsGood: true,
     read: resort => {
-      const all = resort.slopes.reduce((sum, s) => sum + s.length, 0) / 1000;
-      const room = (BASICS.metersGroomed + resort.buildings.filter(b => b.type === 'groomer').length * ADDS.metersGroomed) / 1000;
+      const { slopes } = resort;
+      const used = slopes.length ? (slopes.reduce((sum, s) => sum + resort.condition(s), 0) / slopes.length) * 100 : 0;
+      return { used, room: slopes.length ? 100 : 0, text: slopes.length ? `${Math.round(used)}%` : 'No slopes yet', note: 'Skiers wear the slopes down until the groomers come at night.' };
+    },
+  },
+  {
+    name: 'Groomed each night',
+    more: 'groomer',
+    fullIsGood: true,
+    read: resort => {
+      const all = resort.slopes.reduce((sum, s) => sum + s.length * (s.width / SLOPE_WIDTH), 0) / 1000;
+      const room = groomingRoom(resort) / 1000;
       const used = Math.min(all, room);
       return { used, room: all, text: all ? `${used.toFixed(1)} of ${all.toFixed(1)} km` : 'No slopes yet' };
     },
@@ -78,6 +92,7 @@ const SPECS: Spec[] = [
 ];
 
 const short = ({ fullIsGood, name }: Spec, { used, room }: Gauge): boolean =>
+  name === 'Slope condition' ? room > 0 && used < 35 :
   room > 0 && (fullIsGood ? name !== 'Hotel beds' && used < room - 0.05 : used >= room * 0.92);
 
 /** Whether something is running out, for the mark on the toolbar. */
