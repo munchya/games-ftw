@@ -7,6 +7,8 @@ export interface PathPoint extends Point {
 }
 
 export interface SlopePlan {
+  /** The clicked points it was drawn from. */
+  points: Point[];
   /** Evenly spaced points from top to bottom. */
   path: PathPoint[];
   length: number;
@@ -76,7 +78,7 @@ export function along(path: PathPoint[], at: number): Point {
 export function planSlope(terrain: Terrain, clicked: Point[]): SlopePlan {
   const points = clicked.filter((p, i) => i === 0 || distance(p, clicked[i - 1]) > 1);
   if (points.length < 2) {
-    return { path: [], length: 0, drop: 0, steepest: 0, colors: [], color: 'green', problem: 'Click further down the mountain' };
+    return { points, path: [], length: 0, drop: 0, steepest: 0, colors: [], color: 'green', problem: 'Click further down the mountain' };
   }
   const path = evenly(curve(points));
   const heights = path.map(p => terrain.height(p.x, p.z));
@@ -105,5 +107,5 @@ export function planSlope(terrain: Terrain, clicked: Point[]): SlopePlan {
   else if (climb > MAX_CLIMB) problem = 'Part of it goes uphill';
   else if (!color) problem = 'Too steep, try going around';
   else if (length < MIN_SLOPE_LENGTH) problem = `Too short: needs at least ${MIN_SLOPE_LENGTH} m`;
-  return { path, length, drop, steepest, colors: worst.map(colorFor), color: color ?? 'black', problem };
+  return { points, path, length, drop, steepest, colors: worst.map(colorFor), color: color ?? 'black', problem };
 }

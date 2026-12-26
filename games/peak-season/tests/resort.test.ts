@@ -14,15 +14,22 @@ function run(resort: Resort, seconds: number, each?: () => void): void {
   }
 }
 
+/** A resort where money is no worry, to test everything else. */
+function rich(terrain = ramp(0.2), seed = 1): Resort {
+  const resort = new Resort(terrain, village, seed);
+  resort.business.money = 1e9;
+  return resort;
+}
+
 function small(seed = 1, type: LiftType = 'chair'): Resort {
-  const resort = new Resort(ramp(0.2), village, seed);
+  const resort = rich(ramp(0.2), seed);
   expect(resort.addLift(type, { x: 2000, z: 2900 }, { x: 2000, z: 1900 }).problem).toBeNull();
   expect(resort.addSlope([{ x: 2040, z: 1900 }, { x: 2400, z: 2500 }, { x: 2100, z: 2950 }]).problem).toBeNull();
   return resort;
 }
 
 test('nobody comes until there is a way up and back', () => {
-  const resort = new Resort(ramp(0.2), village);
+  const resort = rich();
   run(resort, 20);
   resort.addLift('chair', { x: 2000, z: 2900 }, { x: 2000, z: 1900 });
   run(resort, 20);
@@ -33,7 +40,7 @@ test('guests ride up, ski down, and go home', () => {
   const resort = small();
   const seen = new Set<string>();
   const ids = new Set<number>();
-  run(resort, 400, () => {
+  run(resort, 700, () => {
     for (const g of resort.guests) {
       seen.add(g.doing);
       ids.add(g.id);
@@ -47,9 +54,9 @@ test('guests ride up, ski down, and go home', () => {
 
 test('a lift never carries more than it can', () => {
   const resort = small(1, 'button');
-  run(resort, 200);
+  run(resort, 300);
   expect(resort.lifts[0].carried).toBeGreaterThan(50);
-  expect(resort.lifts[0].carried).toBeLessThanOrEqual(perSecond('button') * 200 + 1);
+  expect(resort.lifts[0].carried).toBeLessThanOrEqual(perSecond('button') * 300 + 1);
 });
 
 test('the same seed gives the same day', () => {
@@ -97,29 +104,36 @@ test('variety makes guests happier than one slope', () => {
 });
 
 test('guests who find nothing for them say so', () => {
-  const resort = new Resort(ramp(0.5), village);
+  const resort = rich(ramp(0.5));
   resort.addLift('chair', { x: 2000, z: 2900 }, { x: 2000, z: 1900 });
   resort.addSlope([{ x: 2040, z: 1900 }, { x: 2100, z: 2950 }]);
-  run(resort, 200);
-  expect(resort.worries).toContainEqual(expect.objectContaining({ complaint: { kind: 'noSlopes', guest: 'beginner' } }));
+  const said = new Set<string>();
+  run(resort, 500, () => {
+    for (const { complaint } of resort.worries) said.add(JSON.stringify(complaint));
+  });
+  expect([...said]).toContain(JSON.stringify({ kind: 'noSlopes', guest: 'beginner' }));
 });
 
 test('a big resort fills up, but never past the limit, and nobody gets stuck', () => {
   const resort = small(1, 'gondola');
-  for (let i = 0; i < 8; i++) {
-    const x = 1500 + i * 130;
+  for (const [x, z] of [[1700, 3200], [1800, 3300], [2200, 3300]]) expect(resort.addBuilding('housing', { x, z }).problem).toBeNull();
+  for (const [x, z] of [[1650, 3050], [2320, 3200]]) expect(resort.addBuilding('power', { x, z }).problem).toBeNull();
+  for (let i = 0; i < 9; i++) resort.addBuilding('budgetHotel', { x: 1760 + (i % 5) * 110, z: 3110 + Math.floor(i / 5) * 90 });
+  expect(resort.buildings.length).toBeGreaterThan(9);
+  for (let i = 0; i < 6; i++) {
+    const x = 1750 + i * 100;
     resort.addLift('fast', { x, z: 2950 }, { x, z: 1500 });
-    resort.addSlope([{ x: x + 20, z: 1500 }, { x: x + 60, z: 2200 }, { x: x + 20, z: 2950 }]);
+    resort.addSlope([{ x: x + 20, z: 1500 }, { x: x + 45, z: 2200 }, { x: x + 20, z: 2950 }]);
   }
   const longest = new Map<number, number>();
   let most = 0;
-  run(resort, 900, () => {
+  run(resort, 1300, () => {
     most = Math.max(most, resort.guests.length);
     for (const g of resort.guests) longest.set(g.id, (longest.get(g.id) ?? 0) + STEP);
   });
   expect(most).toBeGreaterThan(300);
   expect(most).toBeLessThanOrEqual(CROWD.max);
-  expect(Math.max(...longest.values())).toBeLessThan(600);
+  expect(Math.max(...longest.values())).toBeLessThan(900);
 });
 
 test('a first resort on the real Kopaonik works from the village', () => {

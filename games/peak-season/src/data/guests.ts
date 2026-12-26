@@ -27,23 +27,43 @@ export const CROWD = {
   /** Real guests each skier stands for. */
   each: 6,
   /** Movement runs this much faster than real life. */
-  timeScale: 15,
+  timeScale: 9,
   /** Meters per second on foot, before the time scale. */
   walk: 2.2,
 };
 
 export const MOOD = {
   start: 0.55,
-  /** Seconds of queue nobody minds, then what each further second costs. */
-  patience: 9,
+  /** What each second in a queue costs once patience runs out. */
   queueCost: 0.014,
   /** A full-length run that suits the guest perfectly adds this much. */
-  run: 0.07,
+  run: 0.095,
   /** How much of that is left when they already know the slope. */
   repeat: 0.4,
   /** The first time down each slope. */
   newSlope: 0.06,
   crowdedSlope: 0.05,
+  /** Fresh skis or a lesson. */
+  lesson: 0.08,
+  noSkis: -0.08,
+  hungry: -0.12,
+  /** An accident nobody came for. */
+  accident: -0.15,
+  tooExpensive: -0.08,
   /** Leaves for home below this. */
   leaveBelow: 0.2,
+};
+
+export const NEEDS = {
+  /** Part of each kind of guest who come without skis. */
+  rental: { beginner: 0.8, regular: 0.4, expert: 0.05 } satisfies Record<GuestKind, number>,
+  /** Part of the beginners who want a lesson. */
+  lesson: 0.5,
+  /** Seconds until a guest looks for food, and until they get cross. */
+  hungryAfter: 90,
+  crossAfter: 170,
+  /** Seconds a meal takes. */
+  meal: 14,
+  /** Chance of an accident on each run when ski patrol can't cover every slope. */
+  accident: 0.04,
 };

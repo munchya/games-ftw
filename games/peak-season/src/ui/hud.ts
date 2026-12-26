@@ -153,6 +153,16 @@ export class Hud {
         return { text: `No good way around for ${GUESTS[complaint.guest].name.toLowerCase()}s`, select: null };
       case 'fewSlopes':
         return { text: 'Too few different slopes', select: null };
+      case 'hungry':
+        return { text: 'Nowhere to eat', select: null };
+      case 'rental':
+        return { text: 'No skis to rent', select: null };
+      case 'bumpy':
+        return { text: 'Bumpy slopes: build a groomer garage', select: null };
+      case 'accident':
+        return { text: 'Accidents: build more ski patrol', select: null };
+      case 'price':
+        return { text: 'Ski passes are too expensive', select: null };
     }
   }
 

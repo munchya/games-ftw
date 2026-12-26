@@ -1,0 +1,57 @@
+export type BuildingType =
+  | 'budgetHotel' | 'familyHotel' | 'luxuryHotel'
+  | 'restaurant' | 'mountainRestaurant' | 'rental' | 'school'
+  | 'patrol' | 'groomer' | 'housing' | 'power';
+
+export interface BuildingSpec {
+  name: string;
+  hint: string;
+  cost: number;
+  staff: number;
+  /** Electricity it needs, in kilowatts. */
+  power: number;
+  /** Meters around the middle that must stay free. */
+  radius: number;
+  /** Village buildings stand near the village, mountain ones where lifts and slopes start, end or meet. */
+  where: 'village' | 'mountain';
+  /** Skiers it can serve at once: beds, seats, rental sets or pupils. */
+  room?: number;
+}
+
+export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
+  budgetHotel: { name: 'Budget hotel', hint: 'Cheap rooms for 240 guests', cost: 650_000, staff: 14, power: 120, radius: 30, where: 'village', room: 40 },
+  familyHotel: { name: 'Family hotel', hint: 'Rooms for 330 guests, needs 2.5 stars', cost: 1_300_000, staff: 28, power: 220, radius: 36, where: 'village', room: 55 },
+  luxuryHotel: { name: 'Luxury hotel', hint: 'Rooms for 210 rich guests, needs 3.7 stars', cost: 2_900_000, staff: 55, power: 380, radius: 42, where: 'village', room: 35 },
+  restaurant: { name: 'Restaurant', hint: 'Feeds guests in the village', cost: 260_000, staff: 14, power: 80, radius: 20, where: 'village', room: 10 },
+  mountainRestaurant: { name: 'Mountain hut', hint: 'Food at the end of a lift or slope', cost: 420_000, staff: 16, power: 110, radius: 20, where: 'mountain', room: 12 },
+  rental: { name: 'Ski rental', hint: 'Skis for guests without their own', cost: 180_000, staff: 7, power: 30, radius: 18, where: 'village', room: 60 },
+  school: { name: 'Ski school', hint: 'Lessons that beginners love', cost: 220_000, staff: 16, power: 25, radius: 18, where: 'village', room: 25 },
+  patrol: { name: 'Ski patrol', hint: 'Keeps 5 more slopes safe', cost: 170_000, staff: 8, power: 20, radius: 16, where: 'mountain' },
+  groomer: { name: 'Groomer garage', hint: 'Smooths 6 km more of slopes', cost: 300_000, staff: 6, power: 60, radius: 20, where: 'village' },
+  housing: { name: 'Staff housing', hint: 'Homes for 90 more staff', cost: 360_000, staff: 1, power: 60, radius: 24, where: 'village' },
+  power: { name: 'Power station', hint: '3000 kW more electricity', cost: 520_000, staff: 3, power: 0, radius: 24, where: 'village' },
+};
+export const BUILDING_TYPES = Object.keys(BUILDINGS) as BuildingType[];
+
+export interface HotelSpec {
+  /** Room price for each person and night, in euros. */
+  price: number;
+  /** Stars the resort needs before it fills up. */
+  stars: number;
+}
+
+export const HOTELS: Partial<Record<BuildingType, HotelSpec>> = {
+  budgetHotel: { price: 38, stars: 1.6 },
+  familyHotel: { price: 65, stars: 2.5 },
+  luxuryHotel: { price: 190, stars: 3.7 },
+};
+
+/** What the village has before anything is built. */
+export const BASICS = { staff: 60, power: 1500, slopesPatrolled: 2, metersGroomed: 1500 };
+export const ADDS = { staff: 90, power: 3000, slopesPatrolled: 5, metersGroomed: 6000 };
+
+/** Village buildings stand within this many meters of the village. */
+export const VILLAGE_AREA = 480;
+/** Mountain buildings stand within this many meters of where lifts and slopes start, end or meet. */
+export const MOUNTAIN_REACH = 180;
+export const BUILDING_GRADE = 0.24;

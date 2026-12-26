@@ -1,0 +1,45 @@
+import { describe, expect, test } from 'vitest';
+import { profit } from '../src/sim/business';
+import { type Order, play, SENSIBLE } from './bot';
+
+const WINTERS = 32;
+
+describe.each([1, 2, 3])('two winters, seed %i', seed => {
+  test('a sensible player grows in both modes, and more easily in Bluebird Day', () => {
+    const boss = play({ mode: 'boss', orders: SENSIBLE, reserve: 300_000, pass: 1 }, WINTERS, seed);
+    expect(boss.lifts.length + boss.slopes.length + boss.buildings.length).toBe(SENSIBLE.length);
+    expect(boss.stars!).toBeGreaterThan(2.8);
+    const weekly = profit(boss.business.last!);
+    expect(weekly).toBeGreaterThan(300_000);
+    expect(weekly).toBeLessThan(1_200_000);
+    // As in real resorts, passes are about half of the income.
+    const { passes, rooms, food, rental, lessons } = boss.business.last!;
+    expect(passes / (passes + rooms + food + rental + lessons)).toBeGreaterThan(0.42);
+    expect(passes / (passes + rooms + food + rental + lessons)).toBeLessThan(0.68);
+
+    const bluebird = play({ mode: 'bluebird', orders: SENSIBLE, reserve: 300_000, pass: 1 }, WINTERS, seed);
+    expect(bluebird.business.money).toBeGreaterThan(boss.business.money * 1.3);
+  });
+
+  test('one lift and one slope survive, but earn far less', () => {
+    const lazy = play({ mode: 'boss', orders: SENSIBLE.slice(0, 2), reserve: 0, pass: 1 }, WINTERS, seed);
+    expect(profit(lazy.business.last!)).toBeGreaterThan(0);
+    expect(profit(lazy.business.last!)).toBeLessThan(180_000);
+  });
+
+  test('borrowing everything for luxury and charging too much closes Mountain Boss, not Bluebird Day', () => {
+    const orders: Order[] = [SENSIBLE[0], SENSIBLE[1], ['build', 'housing'], ['build', 'power'], ['build', 'luxuryHotel'], ['build', 'housing'], ['build', 'luxuryHotel'], ['build', 'housing'], ['build', 'luxuryHotel']];
+    expect(play({ mode: 'boss', orders, reserve: 0, borrow: true, pass: 2 }, 48, seed).business.closed).toBe(true);
+    const relaxed = play({ mode: 'bluebird', orders, reserve: 0, pass: 2 }, 48, seed);
+    expect(relaxed.business.closed).toBe(false);
+    expect(relaxed.business.money).toBeGreaterThan(-1_000_000);
+  });
+
+  test('a fair pass price beats a very cheap and a very expensive one', () => {
+    const [cheap, fair, dear] = [0.35, 1, 1.9].map(pass =>
+      play({ mode: 'boss', orders: SENSIBLE.slice(0, 8), reserve: 0, pass }, 16, seed).business.money,
+    );
+    expect(fair).toBeGreaterThan(cheap);
+    expect(fair).toBeGreaterThan(dear);
+  });
+});

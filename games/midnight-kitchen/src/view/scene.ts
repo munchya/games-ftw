@@ -15,9 +15,9 @@ export interface Kitchen {
   render(): void;
 }
 
-const CENTER = new THREE.Vector3(19.5, 0, 8);
+const CENTER = new THREE.Vector3(10.6, 0, 4.6);
 const HOME_DIRECTION = new THREE.Vector3(0, 1, 0.95).normalize();
-const HOME_DISTANCE = 7;
+const HOME_DISTANCE = 23.5;
 /** Aspect ratio at which the home view just fits the counter's width. */
 const FIT_ASPECT = 1.72;
 
@@ -134,11 +134,56 @@ function corner(u: number, across: number): THREE.Vector2 {
   return new THREE.Vector2(u, (across * CRUST * (u - APEX)) / LENGTH);
 }
 
-/** The same outline, grown or shrunk about its own middle. */
-function resize(points: THREE.Vector2[], scale: number): THREE.Vector2[] {
-  if (scale === 1) return points;
-  const middle = points.reduce((sum, p) => sum.add(p), new THREE.Vector2()).divideScalar(points.length);
-  return points.map(p => p.clone().sub(middle).multiplyScalar(scale).add(middle));
+/** One curved side of a bite outline. */
+interface Side {
+  start: THREE.Vector2;
+  control: THREE.Vector2;
+  end: THREE.Vector2;
+}
+
+/** The middle of a set of points. */
+function middle(points: THREE.Vector2[]): THREE.Vector2 {
+  return points.reduce((sum, p) => sum.add(p), new THREE.Vector2()).divideScalar(points.length);
+}
+
+/**
+ * A bite outline with its sides bowed, so a bite that is taken leaves a scooped
+ * wall behind instead of a flat cut. Sides that touch a neighbour bow the same
+ * way as that neighbour's matching side, so bites still meet without holes.
+ */
+function puffed(points: THREE.Vector2[]): Side[] {
+  const across = (p: THREE.Vector2) => (p.y * LENGTH) / (CRUST * (p.x - APEX));
+  return points.map((start, i) => {
+    const end = points[(i + 1) % points.length];
+    const along = end.clone().sub(start);
+    const control = start.clone().add(end).multiplyScalar(0.5);
+    const bulge = Math.min(0.09, along.length() * 0.24);
+    if (Math.abs(along.x) < 1e-9) {
+      // Across the slice: scoops toward the crust.
+      control.x += bulge;
+    } else {
+      // Along the slice: the long sides of the whole slice bow out, the cuts
+      // between two bites bow the same way.
+      const far = Math.abs(start.x - APEX) > Math.abs(end.x - APEX) ? start : end;
+      const side = Math.abs(Math.abs(across(far)) - 1) < 1e-6 ? Math.sign(across(far)) : 1;
+      control.y += bulge * side;
+    }
+    return { start, control, end };
+  });
+}
+
+/** The outline as a shape, grown or shrunk about `centre` for the layer overhang. */
+function shapeOf(outline: Side[], centre: THREE.Vector2, scale: number): THREE.Shape {
+  const place = (p: THREE.Vector2) => p.clone().sub(centre).multiplyScalar(scale).add(centre);
+  const shape = new THREE.Shape();
+  outline.forEach(({ start, control, end }, i) => {
+    const a = place(start);
+    const c = place(control);
+    const b = place(end);
+    if (i === 0) shape.moveTo(a.x, a.y);
+    shape.quadraticCurveTo(c.x, c.y, b.x, b.y);
+  });
+  return shape;
 }
 
 /** The slice cut into bites, listed in the order they get eaten. */
@@ -177,22 +222,23 @@ function cake(): { group: THREE.Group; bites: THREE.Group[] } {
     for (const i of order) {
       const left = -1 + (2 * i) / count;
       const right = left + 2 / count;
-      const outline =
+      const points =
         row === 0
           ? [corner(APEX, 0), corner(far, left), corner(far, right)]
           : [corner(near, left), corner(far, left), corner(far, right), corner(near, right)];
-      const middle = outline.reduce((sum, p) => sum.add(p), new THREE.Vector2()).divideScalar(outline.length);
+      const outline = puffed(points);
+      const centre = middle(points);
 
       const bite = new THREE.Group();
       for (const { color, y, depth, overhang } of CAKE_LAYERS) {
-        const geometry = new THREE.ExtrudeGeometry(new THREE.Shape(resize(outline, overhang)), {
+        const geometry = new THREE.ExtrudeGeometry(shapeOf(outline, centre, overhang), {
           depth, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2,
         });
         geometry.rotateX(-Math.PI / 2);
         bite.add(mesh(geometry, tone(color), 0, y, 0));
       }
       if (row === BITE_ROWS.length - 1 && i === order[order.length - 1]) {
-        bite.add(cherry().translateX(middle.x).translateZ(middle.y));
+        bite.add(cherry().translateX(centre.x).translateZ(centre.y));
       }
       slice.add(bite);
       bites.push(bite);

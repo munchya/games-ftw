@@ -8,7 +8,9 @@ spilled syrup to the last slice of cake. Stop them with toothpicks, popcorn, ice
 ## How to play
 
 - Click a free tile beside the syrup and pick a tower. Click a tower to upgrade or sell it.
-- Each bug that reaches the cake eats one of its 20 bites. The rat eats five.
+- Each bug that reaches the cake eats one of its 20 bites, one bite at a time off the slice. The rat
+  eats five.
+- Bugs crawl out of the goo at the far left end of each trail.
 - Bugs come down either of two trails, or both, at random. The entrance lights up when a wave starts.
 - The wooden board gives towers 20% more range. The hot stove gives 25% more damage but melts ice.
   Nothing can stand in the puddle.
