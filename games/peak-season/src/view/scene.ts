@@ -12,6 +12,8 @@ export interface Stage {
   camera: THREE.PerspectiveCamera;
   controls: MapControls;
   resetCamera(): void;
+  /** 0 is day, 1 is night. */
+  setDark(dark: number): void;
   /** Call after anything that casts a shadow changes. */
   refreshShadows(): void;
   resize(width: number, height: number): void;
@@ -45,7 +47,10 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.05;
   Object.assign(sun.shadow.camera, { left: -54, right: 54, top: 54, bottom: -54, near: 1, far: 170 });
-  scene.add(sun, sun.target, new THREE.HemisphereLight(0xd6e8ff, 0x8fa9d6, 1.5));
+  const sky = new THREE.HemisphereLight(0xd6e8ff, 0x8fa9d6, 1.5);
+  scene.add(sun, sun.target, sky);
+  const [sunlight, moonlight] = [new THREE.Color(0xfff3e0), new THREE.Color(0x9db8ff)];
+  const [haze, nightHaze] = [new THREE.Color(0xcfe2f4), new THREE.Color(0x24335c)];
 
   const camera = new THREE.PerspectiveCamera(38, FIT_ASPECT, 0.3, 400);
   const controls = new MapControls(camera, canvas);
@@ -86,6 +91,12 @@ export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village
       const away = HOME_DISTANCE * Math.max(1, FIT_ASPECT / camera.aspect);
       camera.position.copy(controls.target).add(new THREE.Vector3(-0.42, 0.62, 0.66).normalize().multiplyScalar(away));
       controls.update();
+    },
+    setDark(dark) {
+      sun.intensity = 3.1 - 2.75 * dark;
+      sun.color.lerpColors(sunlight, moonlight, dark);
+      sky.intensity = 1.5 - 1.12 * dark;
+      scene.fog!.color.lerpColors(haze, nightHaze, dark);
     },
     refreshShadows() {
       renderer.shadowMap.needsUpdate = true;

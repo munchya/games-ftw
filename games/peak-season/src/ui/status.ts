@@ -1,0 +1,127 @@
+import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS } from '../data/buildings';
+import { CROWD } from '../data/guests';
+import { LIFT_COSTS, RUNNING, SERVICE } from '../data/money';
+import type { Resort } from '../sim/resort';
+import { button, el, euros, setText } from './dom';
+
+interface Gauge {
+  used: number;
+  room: number;
+  text: string;
+  note?: string;
+}
+
+interface Spec {
+  name: string;
+  /** What gives more of it. */
+  more: BuildingType;
+  /** Whether a full bar is good news. */
+  fullIsGood?: boolean;
+  read: (resort: Resort) => Gauge;
+}
+
+const whole = (n: number): string => Math.round(n).toLocaleString('en');
+const people = (skiers: number): string => whole(skiers * CROWD.each);
+
+/** Guests in all buildings of some types, and the room there. */
+function filled(resort: Resort, types: BuildingType[], what: string): Gauge {
+  const mine = resort.buildings.filter(b => types.includes(b.type));
+  const used = mine.reduce((sum, b) => sum + b.guests, 0);
+  const room = mine.reduce((sum, b) => sum + BUILDINGS[b.type].room!, 0);
+  return { used, room, text: room ? `${people(used)} of ${people(room)} ${what}` : 'None yet' };
+}
+
+const SPECS: Spec[] = [
+  {
+    name: 'Electricity',
+    more: 'power',
+    read: resort => {
+      const { used, room } = resort.power;
+      const lifts = resort.lifts.reduce((sum, l) => sum + LIFT_COSTS[l.type].power, 0);
+      return { used, room, text: `${whole(used)} of ${whole(room)} kW`, note: `Lifts ${whole(lifts)} kW, buildings ${whole(used - lifts)} kW. Costs ${euros(used * RUNNING.perKilowatt)} a week.` };
+    },
+  },
+  {
+    name: 'Staff homes',
+    more: 'housing',
+    read: resort => {
+      const { used, room } = resort.staff;
+      const wage = RUNNING.wage * SERVICE[resort.business.prices.service].wages;
+      return { used, room, text: `${used} of ${room} taken`, note: `Wages ${euros(used * wage)} a week.` };
+    },
+  },
+  { name: 'Hotel beds', more: 'budgetHotel', fullIsGood: true, read: resort => filled(resort, Object.keys(HOTELS) as BuildingType[], 'taken') },
+  { name: 'Restaurant tables', more: 'restaurant', read: resort => filled(resort, ['restaurant', 'mountainRestaurant'], 'seats taken') },
+  { name: 'Rental skis', more: 'rental', read: resort => filled(resort, ['rental'], 'rented') },
+  { name: 'Ski school', more: 'school', read: resort => filled(resort, ['school'], 'pupils') },
+  {
+    name: 'Slopes groomed',
+    more: 'groomer',
+    fullIsGood: true,
+    read: resort => {
+      const all = resort.slopes.reduce((sum, s) => sum + s.length, 0) / 1000;
+      const room = (BASICS.metersGroomed + resort.buildings.filter(b => b.type === 'groomer').length * ADDS.metersGroomed) / 1000;
+      const used = Math.min(all, room);
+      return { used, room: all, text: all ? `${used.toFixed(1)} of ${all.toFixed(1)} km` : 'No slopes yet' };
+    },
+  },
+  {
+    name: 'Slopes with ski patrol',
+    more: 'patrol',
+    fullIsGood: true,
+    read: resort => {
+      const room = resort.slopes.length;
+      const used = Math.min(room, BASICS.slopesPatrolled + resort.buildings.filter(b => b.type === 'patrol').length * ADDS.slopesPatrolled);
+      return { used, room, text: room ? `${used} of ${room}` : 'No slopes yet' };
+    },
+  },
+];
+
+const short = ({ fullIsGood, name }: Spec, { used, room }: Gauge): boolean =>
+  room > 0 && (fullIsGood ? name !== 'Hotel beds' && used < room - 0.05 : used >= room * 0.92);
+
+/** Whether something is running out, for the mark on the toolbar. */
+export const running = (resort: Resort): boolean => SPECS.some(spec => short(spec, spec.read(resort)));
+
+/** The resort window: how much of everything is used. */
+export class ResortPanel {
+  readonly node = el('section', 'money status');
+  private readonly rows: { spec: Spec; text: HTMLElement; bar: HTMLElement; note: HTMLElement; row: HTMLElement }[] = [];
+
+  constructor(
+    private readonly resort: Resort,
+    close: () => void,
+    build: (type: BuildingType) => void,
+  ) {
+    this.node.hidden = true;
+    const shut = button('×', close, 'close');
+    shut.setAttribute('aria-label', 'Close');
+    this.node.append(shut, el('h2', '', 'Resort'));
+    for (const spec of SPECS) {
+      const row = el('div', 'gauge');
+      const text = el('span');
+      const bar = el('i');
+      const track = el('div', 'track');
+      track.append(bar);
+      const note = el('small');
+      const add = button('+', () => build(spec.more), 'add');
+      add.title = `Build: ${BUILDINGS[spec.more].name}`;
+      add.setAttribute('aria-label', add.title);
+      row.append(el('strong', '', spec.name), text, add, track, note);
+      this.rows.push({ spec, text, bar, note, row });
+      this.node.append(row);
+    }
+  }
+
+  update(): void {
+    if (this.node.hidden) return;
+    for (const { spec, text, bar, note, row } of this.rows) {
+      const gauge = spec.read(this.resort);
+      setText(text, gauge.text);
+      setText(note, gauge.note ?? '');
+      note.hidden = !gauge.note;
+      bar.style.width = `${Math.min(100, (gauge.used / Math.max(1e-6, gauge.room)) * 100)}%`;
+      row.classList.toggle('short', short(spec, gauge));
+    }
+  }
+}

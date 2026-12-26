@@ -5,14 +5,16 @@ import { LIFT_TYPES, LIFTS } from '../data/lifts';
 import { LIFT_COSTS, RESALE } from '../data/money';
 import type { Mountain } from '../data/mountains';
 import { profit } from '../sim/business';
+import type { Night } from '../sim/night';
 import type { Complaint, Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
 import { MoneyPanel } from './money';
+import { ResortPanel, running } from './status';
 import type { Tool, Tools } from './tools';
 
 export type Selected = { lift: number } | { slope: number } | { building: number } | { guest: number } | null;
 
-type Menu = 'lifts' | 'buildings' | 'money' | null;
+type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | null;
 
 interface Actions {
   resetCamera(): void;
@@ -39,6 +41,8 @@ export class Hud {
   private readonly menus: Record<'lifts' | 'buildings', HTMLElement>;
   private readonly cards: { tool: Tool; card: HTMLButtonElement; price: HTMLElement; cost: () => number }[] = [];
   private readonly panel: MoneyPanel;
+  private readonly status: ResortPanel;
+  private readonly statusButton: HTMLButtonElement;
   private readonly toggles: [HTMLButtonElement, () => boolean][] = [];
   private readonly drawBar = el('div', 'draw-bar');
   private readonly finish = button('Finish slope', () => this.tools.finish());
@@ -62,6 +66,7 @@ export class Hud {
     private readonly resort: Resort,
     private readonly loop: Loop,
     private readonly tools: Tools,
+    private readonly night: Night,
     actions: Actions,
   ) {
     const board = el('header', 'board');
@@ -94,6 +99,8 @@ export class Hud {
     }
     this.panel = new MoneyPanel(resort, () => this.open(null));
 
+    this.status = new ResortPanel(resort, () => this.open(null), type => this.choose(type));
+
     const bar = el('nav', 'toolbar');
     const toggle = (text: string, click: () => void, on: () => boolean) => {
       const node = button(text, click);
@@ -106,11 +113,13 @@ export class Hud {
     this.speed = button('1x', () => {
       loop.speed = loop.speed === 4 ? 1 : loop.speed * 2;
     });
+    this.statusButton = toggle('Resort', () => this.open('resort'), () => this.menu === 'resort');
     bar.append(
       toggle('Lifts', () => this.open('lifts'), () => this.menu === 'lifts' || (tools.active !== null && tools.active in LIFTS)),
       toggle('Slope', () => this.choose('slope'), () => tools.active === 'slope'),
       toggle('Buildings', () => this.open('buildings'), () => this.menu === 'buildings' || (tools.active !== null && tools.active in BUILDINGS)),
       toggle('Money', () => this.open('money'), () => this.menu === 'money'),
+      this.statusButton,
       el('hr'),
       toggle('Steepness', () => {
         this.steepness = !this.steepness;
@@ -132,8 +141,8 @@ export class Hud {
     const side = el('aside', 'side');
     side.append(this.guide, this.worries);
     this.node.append(
-      el('small', 'credit', mountain.credit), board, side, this.news, this.drawBar, bar,
-      this.menus.lifts, this.menus.buildings, this.panel.node, this.tip, this.popup,
+      board, side, this.news, this.drawBar, bar,
+      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.tip, this.popup,
     );
   }
 
@@ -162,6 +171,13 @@ export class Hud {
     else if (this.selected) this.select(null);
     else return false;
     return true;
+  }
+
+  /** Single letters for the windows people look at most. */
+  key(key: string): void {
+    const menu = ({ l: 'lifts', b: 'buildings', m: 'money', r: 'resort' } as const)[key.toLowerCase()];
+    if (menu) this.open(menu);
+    else if (key.toLowerCase() === 's') this.choose('slope');
   }
 
   choose(tool: Tool): void {
@@ -205,7 +221,11 @@ export class Hud {
       case 'fewSlopes':
         return { text: 'Too few different slopes', go: null };
       case 'hungry':
-        return { text: 'No free table to eat', go: build };
+      {
+        const free = this.resort.buildings.some(b => (b.type === 'restaurant' || b.type === 'mountainRestaurant') && b.guests < BUILDINGS[b.type].room!);
+        // With tables free, they are hungry because a lift queue or a long way keeps them from getting there.
+        return free ? { text: 'Hungry, and too far from food', go: build } : { text: 'No free table to eat', go: build };
+      }
       case 'rental':
         return { text: 'No skis left to rent', go: build };
       case 'bumpy':
@@ -221,7 +241,7 @@ export class Hud {
   update(now: number, at: { x: number; y: number } | null, cursor: { x: number; y: number } | null): void {
     const { resort, loop, tools } = this;
     const { business } = resort;
-    setText(this.date, `Winter ${business.winter}, week ${business.week}`);
+    setText(this.date, `Winter ${business.winter}, week ${business.week}${this.night.active ? ' ☾' : ''}`);
     setText(this.people, `${resort.people}`);
     const stars = resort.stars;
     setText(this.stars, stars === null ? 'New' : `${stars.toFixed(1)} ★`);
@@ -254,6 +274,9 @@ export class Hud {
     if (this.menu) for (const { price, cost } of this.cards) price.classList.toggle('warn', cost() > business.money);
     this.panel.node.hidden = this.menu !== 'money';
     this.panel.update();
+    this.status.node.hidden = this.menu !== 'resort';
+    this.status.update();
+    this.statusButton.classList.toggle('alert', running(resort));
     for (const [node, on] of this.toggles) node.setAttribute('aria-pressed', `${on()}`);
     setText(this.pause, loop.paused ? 'Play' : 'Pause');
     setText(this.speed, `${loop.speed}x`);

@@ -15,13 +15,16 @@ money. Transport, seasons and three more mountains come later
   the mountain. Guests need ski rental and food. Hotels bring more guests. Staff housing and power stations let you
   build more.
 - **Money** has the ski pass price, room and food prices, service, loans, advertising and the weekly report.
+- **Resort** shows how much electricity, staff housing, beds, tables and grooming is used. A red dot means something is
+  running short.
+- Every three weeks night falls and the groomers go out. Garages bring more of them.
 - Click a lift, slope, building or guest to learn more, or to remove what you built for half its price.
 
 There are two modes. **Bluebird Day** is relaxed: lots of money, cheaper building, and you can't lose. **Mountain Boss** is a
 real business: interest on loans, demanding guests, and one rescue before the resort closes. The resort is saved in the
-browser every week and after building.
+browser every few seconds, with its guests, and goes on from there after a reload.
 
-Drag to move, right-drag to turn, scroll to zoom. Space pauses, Escape cancels, Backspace undoes a point, Enter
+Drag to move, right-drag to turn, scroll to zoom. L, S, B, M and R open lifts, slope, buildings, money and resort. Space pauses, Escape cancels, Backspace undoes a point, Enter
 finishes a slope.
 
 ## Code

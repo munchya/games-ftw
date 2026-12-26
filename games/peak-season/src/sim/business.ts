@@ -49,8 +49,10 @@ export class Business {
   last: Books | null = null;
   /** What each lift and building earned and cost last week. */
   lastItems = new Map<number, Item>();
-  private items = new Map<number, Item>();
-  private elapsed = 0;
+  /** The same for this week so far. */
+  items = new Map<number, Item>();
+  /** Seconds of this week that have passed. */
+  elapsed = 0;
 
   constructor(readonly modeName: ModeName) {
     this.money = this.mode.money;

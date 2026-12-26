@@ -8,8 +8,8 @@ import { box, dispose, FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } fr
 
 const HALF = SLOPE_WIDTH / 2;
 
-/** Combed snow with the curved tracks of earlier skiers. Repeats seamlessly downhill. */
-function groomedSnow(): THREE.CanvasTexture {
+/** Combed snow with the curved tracks of earlier skiers, or none right after grooming. Repeats seamlessly downhill. */
+function groomedSnow(tracks: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 1024;
@@ -23,7 +23,7 @@ function groomedSnow(): THREE.CanvasTexture {
   // Where one pass of the groomer meets the next.
   c.fillStyle = '#a9c0de';
   for (const x of [128, 256, 384]) c.fillRect(x - 2, 0, 5, 1024);
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < tracks; i++) {
     const middle = 70 + ((i * 173) % 372);
     const wide = 18 + ((i * 37) % 46);
     const turns = 1 + (i % 3);
@@ -88,8 +88,10 @@ const POLE_GAP = 75;
 
 export class SlopeViews {
   readonly group = new THREE.Group();
-  private readonly models = new Map<number, { group: THREE.Group; poles: THREE.InstancedMesh; spots: THREE.Vector3[]; sign: THREE.Mesh }>();
-  private readonly snow = new THREE.MeshStandardMaterial({ ...onGround, map: groomedSnow(), roughness: 0.75 });
+  private readonly models = new Map<number, { group: THREE.Group; poles: THREE.InstancedMesh; spots: THREE.Vector3[]; sign: THREE.Mesh; fresh: THREE.Mesh; length: number }>();
+  private readonly snow = new THREE.MeshStandardMaterial({ ...onGround, map: groomedSnow(16), roughness: 0.75 });
+  /** Laid over the old snow by the groomers, and skied away during the day. */
+  private readonly freshSnow = new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -2.5, map: groomedSnow(0), roughness: 0.7 });
   /** Colored borders, for seeing the slopes from far away. */
   private readonly borders = new THREE.MeshBasicMaterial({ ...onGround, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
 
@@ -110,7 +112,11 @@ export class SlopeViews {
     const snow = new THREE.Mesh(strip(terrain, path, { rails, above: 1.4, fade: 25, texture: [44, 95] }), this.snow);
     snow.receiveShadow = true;
     snow.renderOrder = 1;
-    group.add(snow);
+    const fresh = new THREE.Mesh(strip(terrain, path, { rails, above: 1.6, fade: 25, texture: [44, 95] }), this.freshSnow);
+    fresh.receiveShadow = true;
+    fresh.renderOrder = 1.5;
+    fresh.visible = false;
+    group.add(snow, fresh);
     for (const side of [-1, 1]) {
       const edge = [4, 8.5].map(inner => ({ offset: (at: number) => wander(at, side) - side * inner, color: mark, opacity: 1 }));
       if (side > 0) edge.reverse();
@@ -150,7 +156,7 @@ export class SlopeViews {
     sign.rotation.y = Math.atan2(a.x - b.x, a.z - b.z);
     sign.castShadow = true;
     group.add(sign);
-    this.models.set(id, { group, poles, spots, sign });
+    this.models.set(id, { group, poles, spots, sign, fresh, length });
     this.group.add(group);
   }
 
@@ -163,8 +169,23 @@ export class SlopeViews {
     for (const slope of slopes) if (!this.models.has(slope.id)) this.build(slope);
   }
 
+  /** Shows fresh snow from `from` meters down each slope. `strength` is 1 right after grooming. */
+  showFresh(from: ReadonlyMap<number, number>, strength: number): void {
+    this.freshSnow.opacity = strength;
+    for (const [id, { fresh, length }] of this.models) {
+      const at = from.get(id);
+      fresh.visible = at !== undefined && strength > 0.01;
+      if (!fresh.visible) continue;
+      const count = fresh.geometry.index!.count;
+      // Six corners for each square, and five squares across.
+      const start = Math.min(count, Math.floor((at! / length) * (count / 30)) * 30);
+      fresh.geometry.setDrawRange(start, count - start);
+    }
+  }
+
   /** Close up the poles mark the slope; from far away the colored borders take over. */
-  update(distance: number, size: number, building: boolean): void {
+  update(distance: number, size: number, building: boolean, dark: number): void {
+    this.borders.color.setScalar(1 - 0.6 * dark);
     this.borders.opacity = building ? 0.95 : Math.min(0.85, Math.max(0, (distance - 9) / 16));
     this.borders.visible = this.borders.opacity > 0.01;
     const matrix = new THREE.Matrix4();

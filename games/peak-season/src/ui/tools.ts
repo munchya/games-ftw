@@ -119,7 +119,7 @@ export class Tools {
     if (where === 'village') this.preview.add(ringOnGround(terrain, village, VILLAGE_AREA, 0xff9f1c));
     if (!hover) return;
     const { problem, turn } = resort.planBuilding(type, hover);
-    const model = new Mesh(houseModel(type).clone(), problem ? new MeshBasicMaterial({ color: FORBIDDEN, transparent: true, opacity: 0.6 }) : toy);
+    const model = new Mesh(houseModel(type, resort.nextStyle(type)).clone(), problem ? new MeshBasicMaterial({ color: FORBIDDEN, transparent: true, opacity: 0.6 }) : toy);
     model.position.set(hover.x * SCALE, terrain.height(hover.x, hover.z) * SCALE, hover.z * SCALE);
     model.rotation.y = turn;
     this.preview.add(model, ringOnGround(terrain, hover, radius, problem ? FORBIDDEN : 0x35a853));

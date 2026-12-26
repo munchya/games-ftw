@@ -5,26 +5,34 @@ import { closest } from '../sim/network';
 import type { Resort } from '../sim/resort';
 import { along, smoothPath } from '../sim/slope';
 import { distance, type Point, type Terrain } from '../sim/terrain';
-import { car, church, cottage, HOUSES, lamp } from './houses';
+import { car, church, cottage, HOUSES, lamp, PROPS } from './houses';
 import { onGround, strip } from './strips';
 import { dispose, SCALE, toy } from './world';
 
 const CARS = 14;
+const SMOKES = 24;
+const PUFFS = 9;
 const CAR_COLORS = [0xd8392b, 0x2f7de1, 0xf4f4f4, 0x30343f, 0xe2a72e, 0x7a8b99];
 const ground = new THREE.MeshStandardMaterial({ ...onGround, roughness: 0.95 });
 
-const models = new Map<BuildingType, THREE.BufferGeometry>();
+const models = new Map<string, THREE.BufferGeometry>();
 /** The model of a building, facing +z. Shared, so it must not be thrown away. */
-export function houseModel(type: BuildingType): THREE.BufferGeometry {
-  let geometry = models.get(type);
-  if (!geometry) models.set(type, (geometry = HOUSES[type]()));
+export function houseModel(type: BuildingType, style: number): THREE.BufferGeometry {
+  const look = style % HOUSES[type].length;
+  let geometry = models.get(`${type}${look}`);
+  if (!geometry) models.set(`${type}${look}`, (geometry = HOUSES[type][look]()));
   return geometry;
 }
 
 /** The old village, its road, and everything the player builds. */
 export class VillageView {
   readonly group = new THREE.Group();
-  private readonly old: { mesh: THREE.Mesh; at: Point }[] = [];
+  /** What stood here before, and how much room each needs. */
+  private readonly old: { mesh: THREE.Mesh; at: Point; room: number }[] = [];
+  /** Chimneys that smoke. */
+  private chimneys: THREE.Vector3[] = [];
+  private readonly smoke: THREE.InstancedMesh;
+  private readonly glow = new THREE.PointLight(0xffb866, 0, 9);
   private readonly built = new Map<number, THREE.Mesh>();
   private streets = new THREE.Group();
   private readonly cars: THREE.InstancedMesh;
@@ -35,10 +43,10 @@ export class VillageView {
   ) {
     const { village, road } = resort;
     const random = seeded(3);
-    const put = (geometry: THREE.BufferGeometry, at: Point, turn: number, size = 1) => {
+    const put = (geometry: THREE.BufferGeometry, at: Point, turn: number, size = 1, room = 14) => {
       const mesh = this.stand(geometry, at, turn);
       mesh.scale.setScalar(size);
-      this.old.push({ mesh, at });
+      this.old.push({ mesh, at, room });
     };
     const start = road[Math.min(3, road.length - 1)];
     const main = Math.atan2(start.x - village.x, start.z - village.z);
@@ -51,7 +59,34 @@ export class VillageView {
       if (distance(at, churchAt) < 42) continue;
       put(cottage(i), at, Math.atan2(village.x - at.x, village.z - at.z) + (random() - 0.5) * 0.4, 1 + random() * 0.2);
     }
-    for (let i = 0; i < 6; i++) put(lamp(), around(main + 0.5 + i * 1.05, 25), 0, 1.1);
+    for (let i = 0; i < 6; i++) put(lamp(), around(main + 0.5 + i * 1.05, 27), 0, 1.1, 2);
+    // The square: a tree with lights, a small market and places to sit.
+    const facing = (at: Point) => Math.atan2(village.x - at.x, village.z - at.z);
+    put(PROPS.festiveTree(), around(main + 2.2, 17), 0, 1.1, 5);
+    for (let i = 0; i < 4; i++) {
+      const at = around(main + 1.05 + i * 0.36, 31);
+      put(PROPS.stall(i), at, facing(at), 1.1, 5);
+    }
+    for (const angle of [-1.1, -1.7, -2.3]) {
+      const at = around(main + angle, 21);
+      put(PROPS.bench(), at, facing(at), 1.2, 3);
+    }
+    put(PROPS.snowman(), around(main - 2, 32), main - 2 + Math.PI, 1.3, 3);
+    for (const { mesh, at } of this.old.filter(o => distance(o.at, village) > 55)) {
+      const out = mesh.rotation.y;
+      const side = { x: at.x + Math.cos(out) * 21, z: at.z - Math.sin(out) * 21 };
+      put(PROPS.fence(), side, out + Math.PI / 2, 1, 3);
+    }
+    // Along the road: lamps, a bus stop and parked cars.
+    const beside = (at: number, side: number): [Point, number] => {
+      const [p, a, b] = [along(road, at), along(road, at - 8), along(road, at + 8)];
+      const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      return [{ x: p.x - ((b.z - a.z) / run) * side, z: p.z + ((b.x - a.x) / run) * side }, Math.atan2(-(b.z - a.z) * -side, (b.x - a.x) * -side)];
+    };
+    for (let i = 0; i < 9; i++) put(lamp(), beside(60 + i * 45, i % 2 ? 11 : -11)[0], 0, 1.3, 2);
+    put(PROPS.busStop(), ...beside(88, 15), 1.2, 6);
+    put(PROPS.parking(), ...beside(150, -21), 1.1, 13);
+    put(PROPS.parking(), ...beside(190, -21), 1.1, 13);
 
     const gray = new THREE.Color(0x6d7480);
     const bank = new THREE.Color(0xe9f0f8);
@@ -59,12 +94,49 @@ export class VillageView {
     const surface = new THREE.Mesh(strip(terrain, road, { rails, above: 1.2, fadeEnd: 400 }), ground);
     surface.receiveShadow = true;
     surface.renderOrder = 1;
-    this.group.add(surface, this.streets);
+    this.group.add(surface, this.square(village), this.streets);
 
     this.cars = new THREE.InstancedMesh(car(), toy, CARS);
     this.cars.frustumCulled = false;
     for (let i = 0; i < CARS; i++) this.cars.setColorAt(i, new THREE.Color(CAR_COLORS[i % CAR_COLORS.length]));
     this.group.add(this.cars);
+    this.smoke = new THREE.InstancedMesh(
+      new THREE.IcosahedronGeometry(0.026, 2),
+      new THREE.MeshStandardMaterial({ color: 0xdfe5ee, transparent: true, opacity: 0.2, depthWrite: false }),
+      SMOKES * PUFFS,
+    );
+    this.smoke.frustumCulled = false;
+    this.glow.position.set(village.x * SCALE, (terrain.height(village.x, village.z) + 55) * SCALE, village.z * SCALE);
+    this.group.add(this.smoke, this.glow);
+  }
+
+  /** The paved square in the middle of the village. */
+  private square({ x, z }: Point): THREE.Mesh {
+    const position: number[] = [];
+    const color: number[] = [];
+    const index: number[] = [];
+    const [rings, around] = [6, 40];
+    const paving = new THREE.Color(0xb7b2ad);
+    for (let ring = 0; ring <= rings; ring++) {
+      for (let i = 0; i < around; i++) {
+        const [a, r] = [(i / around) * Math.PI * 2, (ring / rings) * 38];
+        const [px, pz] = [x + Math.cos(a) * r, z + Math.sin(a) * r];
+        position.push(px * SCALE, (this.terrain.height(px, pz) + 1.1) * SCALE, pz * SCALE);
+        const shade = 1 - (((ring * 7 + i * 3) % 5) / 5) * 0.14;
+        color.push(paving.r * shade, paving.g * shade, paving.b * shade, ring === rings ? 0 : 0.95);
+        if (ring === 0) continue;
+        const [k, next] = [ring * around + i, ring * around + ((i + 1) % around)];
+        index.push(k, k - around, next, next, k - around, next - around);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, ground);
+    mesh.receiveShadow = true;
+    return mesh;
   }
 
   private stand(geometry: THREE.BufferGeometry, at: Point, turn: number): THREE.Mesh {
@@ -85,11 +157,17 @@ export class VillageView {
       mesh.removeFromParent();
       this.built.delete(id);
     }
-    for (const b of buildings) if (!this.built.has(b.id)) this.built.set(b.id, this.stand(houseModel(b.type), b.at, b.turn));
+    for (const b of buildings) if (!this.built.has(b.id)) this.built.set(b.id, this.stand(houseModel(b.type, b.style), b.at, b.turn));
     const paths = [...slopes.map(s => s.path), ...lifts.map(l => [{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }]), road.filter(p => p.at > 40)];
-    for (const { mesh, at } of this.old) {
-      mesh.visible = paths.every(path => closest(path, at).away > 28) && buildings.every(b => distance(b.at, at) > BUILDINGS[b.type].radius + 14);
+    for (const { mesh, at, room } of this.old) {
+      mesh.visible = paths.every(path => closest(path, at).away > (room < 13 ? 4 + room : 28)) && buildings.every(b => distance(b.at, at) > BUILDINGS[b.type].radius + room);
     }
+
+    const smoking = [...this.old.filter(o => o.room === 14 && o.mesh.visible && distance(o.at, village) < 140).map(o => o.mesh), ...this.built.values()];
+    this.chimneys = smoking.slice(-SMOKES).map(mesh => {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      return new THREE.Vector3(0.03, mesh.geometry.boundingBox!.max.y * 0.95, -0.03).applyEuler(mesh.rotation).add(mesh.position);
+    });
 
     // Trodden paths from the square to every door.
     dispose(this.streets);
@@ -99,7 +177,7 @@ export class VillageView {
     const rails = [-6, -3.5, 3.5, 6].map((offset, i) => ({ offset: () => offset, color: snow, opacity: i === 0 || i === 3 ? 0 : 0.9 }));
     const doors = [
       ...buildings.filter(b => BUILDINGS[b.type].where === 'village').map(b => b.at),
-      ...this.old.filter(o => o.mesh.visible && distance(o.at, village) > 40).map(o => o.at),
+      ...this.old.filter(o => o.room === 14 && o.mesh.visible && distance(o.at, village) > 40).map(o => o.at),
     ];
     for (const at of doors) {
       const path = smoothPath([village, { x: (village.x + at.x) / 2 + (at.z - village.z) * 0.08, z: (village.z + at.z) / 2 - (at.x - village.x) * 0.08 }, at]);
@@ -110,7 +188,9 @@ export class VillageView {
   }
 
   /** Cars go up on one side of the road and down on the other. */
-  update(time: number, size: number): void {
+  update(time: number, size: number, dark: number): void {
+    this.glow.intensity = dark * 7;
+    this.updateSmoke(time);
     const { road } = this.resort;
     const length = road[road.length - 1].at;
     const matrix = new THREE.Matrix4();
@@ -137,5 +217,19 @@ export class VillageView {
       this.cars.setMatrixAt(i, matrix);
     }
     this.cars.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateSmoke(time: number): void {
+    const matrix = new THREE.Matrix4();
+    this.smoke.count = this.chimneys.length * PUFFS;
+    this.chimneys.forEach(({ x, y, z }, i) => {
+      for (let k = 0; k < PUFFS; k++) {
+        const age = (time * 0.22 + k / PUFFS + i * 0.37) % 1;
+        const s = Math.sin(age * Math.PI) * (0.4 + age);
+        matrix.makeScale(s, s, s).setPosition(x + age * age * 0.12, y + age * 0.24, z + age * 0.05);
+        this.smoke.setMatrixAt(i * PUFFS + k, matrix);
+      }
+    });
+    this.smoke.instanceMatrix.needsUpdate = true;
   }
 }

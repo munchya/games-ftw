@@ -40,3 +40,28 @@ test('amounts are short and never read -€0', () => {
     '€0', '€0', '€940', '€84k', '€1.00M', '€1.25M', '€12.0M', '-€2.50M', '-€61k',
   ]);
 });
+
+test('a saved resort goes on exactly where it was: guests, queue, rating and part of the week', () => {
+  const terrain = ramp(0.2);
+  const village = { x: 2000, z: 3000 };
+  const resort = new Resort(terrain, village, 3);
+  expect(resort.addLift('chair', { x: 2000, z: 2900 }, { x: 2000, z: 2100 }).problem).toBeNull();
+  expect(resort.addSlope([{ x: 2000, z: 2100 }, { x: 2250, z: 2500 }, { x: 2030, z: 2900 }]).problem).toBeNull();
+  for (let i = 0; i < 60 * 100; i++) resort.step();
+  expect(resort.guests.length).toBeGreaterThan(20);
+
+  const back = Resort.load(terrain, village, 9, JSON.parse(JSON.stringify(resort.save())));
+  expect(back.guests.length).toBe(resort.guests.length);
+  expect(back.lifts.map(l => l.queue.length)).toEqual(resort.lifts.map(l => l.queue.length));
+  expect(back.slopes[0].skiers).toBe(resort.slopes[0].skiers);
+  expect(back.guests.map(g => g.runs)).toEqual(resort.guests.map(g => g.runs));
+  expect(back.stars).toBe(resort.stars);
+  expect(back.business.now).toEqual(resort.business.now);
+  const until = (r: Resort) => {
+    const { weeks } = r.business;
+    let steps = 0;
+    for (; r.business.weeks === weeks; steps++) r.step();
+    return steps;
+  };
+  expect(Math.abs(until(back) - until(resort))).toBeLessThanOrEqual(15);
+});

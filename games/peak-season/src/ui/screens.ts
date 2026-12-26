@@ -38,7 +38,7 @@ export function startScreen(mountain: Mountain, saved: Saved | null, carryOn: ()
     return pick;
   });
   modes.append(...picks);
-  box.append(modes, button('All games', () => location.assign('../'), 'quiet'));
+  box.append(modes, button('All games', () => location.assign('../'), 'quiet'), el('small', 'credit', mountain.credit));
   return shade;
 }
 

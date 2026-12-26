@@ -6,7 +6,7 @@ import {
   CAMPAIGN, DAY_GUESTS, LEVELS, LIFT_COSTS, type ModeName, PRICES, RESALE, RUNNING, SERVICE, SKI_DAYS, SLOPE_COST_PER_METER, WEEK,
 } from '../data/money';
 import { type BuildingPlan, planBuilding } from './building';
-import { Business, type Running } from './business';
+import { type Books, Business, type Item, type Running } from './business';
 import { type LiftPlan, planLift } from './lift';
 import { buildNetwork, type Edge, type Lift, type Network, type Slope } from './network';
 import { findRoad } from './road';
@@ -75,6 +75,8 @@ export interface BuildingState extends Owned {
   type: BuildingType;
   at: Point;
   turn: number;
+  /** Which of the looks for this type it has. */
+  style: number;
   /** Skiers it is serving now. */
   guests: number;
 }
@@ -87,11 +89,35 @@ export interface Saved {
   mood: number | null;
   left: number;
   built: { lifts: number; slopes: number };
-  lifts: { name: string; price: number; type: LiftType; bottom: Point; top: Point; carried: number }[];
-  slopes: { name: string; price: number; points: Point[] }[];
-  buildings: { name: string; price: number; type: BuildingType; at: Point; turn: number }[];
+  // Ids are missing in saves from the first version.
+  lifts: { id?: number; name: string; price: number; type: LiftType; bottom: Point; top: Point; carried: number }[];
+  slopes: { id?: number; name: string; price: number; points: Point[] }[];
+  buildings: { id?: number; name: string; price: number; type: BuildingType; at: Point; turn: number; style?: number }[];
+  /** Everything that was going on at that moment. A resort can also be opened without it. */
+  live?: Live;
   seasonStart?: Saved;
 }
+
+type SavedGuest = Omit<Guest, 'edge' | 'table' | 'seen'> & {
+  edge: { kind: Edge['kind']; id: number; start: number; to: number } | null;
+  table: number | null;
+  seen: number[];
+};
+
+interface Live {
+  time: number;
+  elapsed: number;
+  now: Books;
+  items: [number, Item][];
+  lastItems: [number, Item][];
+  complaints: { complaint: Complaint; weight: number }[];
+  guests: SavedGuest[];
+  /** Guests waiting at each lift, in order. */
+  queues: [number, number[]][];
+}
+
+const thingOf = (edge: Edge): number => (edge.kind === 'ski' ? edge.slope.id : edge.lift.id);
+const startAt = (edge: Edge): number => (edge.kind === 'ski' ? edge.start : 0);
 
 /** Skiers a lift can pick up every second. */
 export const perSecond = (type: LiftType): number => ((LIFTS[type].capacity / 3600) * CROWD.timeScale) / CROWD.each;
@@ -146,7 +172,7 @@ export class Resort {
     this.business = new Business(mode);
     this.road = findRoad(terrain, village);
     this.network = buildNetwork(village, [], []);
-    this.seasonStart = this.save();
+    this.seasonStart = this.save(false);
   }
 
   // Building
@@ -236,10 +262,18 @@ export class Resort {
     const plan = this.planBuilding(type, at);
     const price = this.buildingCost(type);
     if (!plan.problem && this.business.buy(price)) {
-      this.buildings.push({ id: this.nextId++, name: BUILDINGS[type].name, type, at, turn: plan.turn, price, guests: 0 });
+      this.buildings.push({ id: this.nextId++, name: BUILDINGS[type].name, type, at, turn: plan.turn, style: this.nextStyle(type), price, guests: 0 });
       this.changed();
     }
     return plan;
+  }
+
+  /** The first look no other building of this type has yet. */
+  nextStyle(type: BuildingType): number {
+    const taken = new Set(this.buildings.filter(b => b.type === type).map(b => b.style));
+    let style = 0;
+    while (taken.has(style)) style++;
+    return style;
   }
 
   /** Why something has to stay, or null if it can be removed. */
@@ -383,12 +417,13 @@ export class Resort {
     if (end === 'rescued') this.tell('You ran out of money. The bank gave you one rescue loan. There won’t be another.');
     if (end === 'closed') this.tell('The resort is out of money and has closed.');
     if (business.week === 1 && end === 'fine') {
-      this.seasonStart = this.save();
+      this.seasonStart = null;
+      this.seasonStart = this.save(false);
       this.tell(`Winter ${business.winter} begins.`);
     }
   }
 
-  private tell(text: string): void {
+  tell(text: string): void {
     this.news = { text, at: this.time };
   }
 
@@ -752,23 +787,44 @@ export class Resort {
 
   // Saving
 
-  save(): Saved {
+  /** `live` adds what is going on right now, so the game can continue at the same moment. */
+  save(live = true): Saved {
     const { money, loan, rescue, prices, campaign, weeks, last, modeName } = this.business;
-    const saved: Saved = {
+    return {
       version: 1,
       mode: modeName,
       business: { money, loan, rescue, prices: { ...prices }, campaign, weeks, last },
       mood: this.mood,
       left: this.left,
       built: { ...this.built },
-      lifts: this.lifts.map(({ name, price, type, bottom, top, carried }) => ({ name, price, type, bottom, top, carried })),
-      slopes: this.slopes.map(({ name, price, points }) => ({ name, price, points })),
-      buildings: this.buildings.map(({ name, price, type, at, turn }) => ({ name, price, type, at, turn })),
+      lifts: this.lifts.map(({ id, name, price, type, bottom, top, carried }) => ({ id, name, price, type, bottom, top, carried })),
+      slopes: this.slopes.map(({ id, name, price, points }) => ({ id, name, price, points })),
+      buildings: this.buildings.map(({ id, name, price, type, at, turn, style }) => ({ id, name, price, type, at, turn, style })),
+      ...(live ? { live: this.saveLive() } : {}),
+      ...(this.seasonStart ? { seasonStart: this.seasonStart } : {}),
     };
-    return this.seasonStart ? { ...saved, seasonStart: this.seasonStart } : saved;
   }
 
-  /** Rebuilds a saved resort. Guests start arriving again. Throws if the data makes no sense. */
+  private saveLive(): Live {
+    const { elapsed, now, items, lastItems } = this.business;
+    return {
+      time: this.time,
+      elapsed,
+      now: { ...now },
+      items: [...items],
+      lastItems: [...lastItems],
+      complaints: [...this.complaints.values()].map(({ complaint, weight }) => ({ complaint, weight })),
+      guests: this.guests.map(({ edge, table, seen, ...rest }) => ({
+        ...rest,
+        edge: edge && { kind: edge.kind, id: thingOf(edge), start: startAt(edge), to: edge.to },
+        table: table?.id ?? null,
+        seen: [...seen],
+      })),
+      queues: this.lifts.map(l => [l.id, l.queue.map(g => g.id)]),
+    };
+  }
+
+  /** Rebuilds a saved resort. Throws if the data makes no sense. */
   static load(terrain: Terrain, village: Point, seed: number, saved: Saved): Resort {
     if (saved.version !== 1) throw new Error('Unknown save version');
     const resort = new Resort(terrain, village, seed, saved.mode);
@@ -780,21 +836,47 @@ export class Resort {
     resort.mood = saved.mood === null ? null : clamp(Number(saved.mood), 0, 1);
     resort.left = saved.left;
     resort.built = { ...saved.built };
-    for (const { type, bottom, top, ...rest } of saved.lifts) {
+    const ids = [...saved.lifts, ...saved.slopes, ...saved.buildings, ...(saved.live?.guests ?? [])].map(o => o.id ?? 0);
+    resort.nextId = ids.reduce((high, id) => Math.max(high, id), 0) + 1;
+    for (const { type, bottom, top, id, ...rest } of saved.lifts) {
       const plan = planLift(terrain, type, bottom, top);
-      if (!plan.problem) resort.lifts.push({ ...plan, ...rest, id: resort.nextId++, queue: [], turn: 0 });
+      if (!plan.problem) resort.lifts.push({ ...plan, ...rest, id: id ?? resort.nextId++, queue: [], turn: 0 });
     }
-    for (const { points, ...rest } of saved.slopes) {
+    for (const { points, id, ...rest } of saved.slopes) {
       const plan = planSlope(terrain, points);
-      if (!plan.problem) resort.slopes.push({ ...plan, ...rest, id: resort.nextId++, skiers: 0 });
+      if (!plan.problem) resort.slopes.push({ ...plan, ...rest, id: id ?? resort.nextId++, skiers: 0 });
     }
     for (const b of saved.buildings) {
       if (!BUILDINGS[b.type]) throw new Error('Unknown building');
-      resort.buildings.push({ ...b, id: resort.nextId++, guests: 0 });
+      resort.buildings.push({ ...b, id: b.id ?? resort.nextId++, style: b.style ?? resort.nextStyle(b.type), guests: 0 });
     }
     resort.changed();
-    const { seasonStart, ...now } = saved;
+    if (saved.live) resort.resume(structuredClone(saved.live));
+    const { seasonStart, live: _, ...now } = saved;
     resort.seasonStart = seasonStart ?? now;
     return resort;
+  }
+
+  private resume(live: Live): void {
+    const { business, network } = this;
+    if (![live.time, live.elapsed, ...Object.values(live.now)].every(Number.isFinite)) throw new Error('Broken numbers in the save');
+    this.time = live.time;
+    Object.assign(business, { elapsed: live.elapsed, now: live.now, items: new Map(live.items), lastItems: new Map(live.lastItems) });
+    for (const entry of live.complaints) this.complaints.set(keyOf(entry.complaint), entry);
+    const edges = Object.fromEntries(
+      GUEST_KINDS.map(kind => [kind, [...network.routes[kind].from.flat(), ...network.routes[kind].home].filter(e => e != null)]),
+    ) as Record<GuestKind, Edge[]>;
+    for (const { edge, table, seen, ...rest } of live.guests) {
+      const way = edge && edges[rest.kind].find(e => e.kind === edge.kind && thingOf(e) === edge.id && Math.abs(startAt(e) - edge.start) < 1 && e.to === edge.to);
+      const eats = this.buildings.find(b => b.id === table) ?? null;
+      // A guest whose way can't be found has gone home.
+      if (way || eats) this.guests.push({ ...rest, edge: way ?? null, table: eats, seen: new Set(seen) });
+    }
+    const byId = new Map(this.guests.map(g => [g.id, g]));
+    for (const [id, waiting] of live.queues) {
+      const lift = this.lifts.find(l => l.id === id);
+      if (lift) lift.queue = waiting.flatMap(g => byId.get(g) ?? []);
+    }
+    this.countGuests();
   }
 }

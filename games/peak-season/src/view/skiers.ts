@@ -147,7 +147,7 @@ export class SkierViews {
       this.rests.setMatrixAt(i, matrix);
       // Small differences, so a crowd isn't made of copies.
       this.jackets.setColorAt(i, color.set(GUESTS[guest.kind].color).offsetHSL(guest.lane * 0.025, 0, guest.lane * 0.07));
-      if (!hidden) this.drawn.set(guest.id, position.clone());
+      if (!hidden && size > 0.1) this.drawn.set(guest.id, position.clone());
     });
     if (this.last.size > guests.length + 200) {
       const here = new Set(guests.map(g => g.id));

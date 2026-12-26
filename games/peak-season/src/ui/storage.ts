@@ -14,6 +14,26 @@ export function readSave(store: () => Store): Saved | null {
   }
 }
 
+const PLAYING = 'peak-season.playing';
+
+/** Remembers in this tab that someone is playing, so a reload can go straight back to the game. */
+export function markPlaying(store: () => Storage, playing: boolean): void {
+  try {
+    if (playing) store().setItem(PLAYING, '1');
+    else store().removeItem(PLAYING);
+  } catch {
+    // Without storage the start screen shows after a reload, as it does the first time.
+  }
+}
+
+export function wasPlaying(store: () => Store): boolean {
+  try {
+    return store().getItem(PLAYING) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /** Returns whether it worked, so the player can be told. */
 export function writeSave(store: () => Store, saved: Saved): boolean {
   try {

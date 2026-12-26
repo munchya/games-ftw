@@ -5,28 +5,35 @@ import { BUILDINGS } from './data/buildings';
 import { WEEKS_IN_WINTER } from './data/money';
 import { KOPAONIK, MAP_SIDE } from './data/mountains';
 import heightsUrl from './data/terrain/kopaonik.bin?url';
-import { Resort } from './sim/resort';
+import { Night } from './sim/night';
+import { Resort, STEP } from './sim/resort';
 import { decodeHeights, type Point, Terrain } from './sim/terrain';
 import { Hud, type Selected } from './ui/hud';
 import { closedScreen, startScreen } from './ui/screens';
-import { readSave, writeSave } from './ui/storage';
+import { markPlaying, readSave, wasPlaying, writeSave } from './ui/storage';
 import { Tools } from './ui/tools';
+import { GroomerViews } from './view/groomers';
 import { LiftViews } from './view/lifts';
 import { MountainView } from './view/mountain';
 import { createStage, type Stage } from './view/scene';
 import { SkierViews } from './view/skiers';
 import { SlopeViews } from './view/slopes';
 import { VillageView } from './view/village';
-import { dispose, SCALE } from './view/world';
+import { dispose, nightGlow, SCALE } from './view/world';
 
 const root = document.querySelector<HTMLElement>('#stage')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 
 /** How near a click has to be, in pixels. */
 const CLICK_REACH = 16;
+/** Seconds between two saves. */
+const SAVE_EVERY = 5;
+/** Seconds of skiing until fresh snow is full of tracks again. */
+const FRESH_FOR = 60;
 
 type Pixel = { x: number; y: number };
 const storage = () => window.localStorage;
+const tab = () => window.sessionStorage;
 const newSeed = () => Math.floor(Math.random() * 2 ** 32);
 
 /** One resort being played, with everything that draws and controls it. */
@@ -34,6 +41,8 @@ class Session {
   readonly loop: Loop;
   readonly tools: Tools;
   readonly hud: Hud;
+  readonly night: Night;
+  private readonly groomers: GroomerViews;
   private readonly group = new Group();
   private readonly lifts: LiftViews;
   private readonly slopes: SlopeViews;
@@ -42,7 +51,7 @@ class Session {
   /** False for the resort shown behind the start screen, which must not be saved. */
   playing = false;
   private version = -1;
-  private week: number;
+  private saved = 0;
 
   constructor(
     readonly resort: Resort,
@@ -55,14 +64,17 @@ class Session {
     this.slopes = new SlopeViews(terrain);
     this.skiers = new SkierViews(terrain);
     this.village = new VillageView(terrain, resort);
-    this.week = resort.business.weeks;
-    this.loop = new Loop(() => resort.step());
+    this.groomers = new GroomerViews(terrain);
+    this.night = new Night(resort);
+    this.loop = new Loop(() => {
+      if (!this.night.step(STEP)) resort.step();
+    });
     this.tools = new Tools(resort, id => {
       const { lifts, slopes } = resort;
       this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : slopes.some(s => s.id === id) ? { slope: id } : { building: id });
     });
-    this.hud = new Hud(KOPAONIK, resort, this.loop, this.tools, { resetCamera: stage.resetCamera, leave });
-    this.group.add(this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.tools.preview);
+    this.hud = new Hud(KOPAONIK, resort, this.loop, this.tools, this.night, { resetCamera: stage.resetCamera, leave });
+    this.group.add(this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.tools.preview);
     stage.scene.add(this.group);
     root.append(this.hud.node);
   }
@@ -154,6 +166,7 @@ class Session {
     else if (key === 'Enter') this.tools.finish();
     else if (key === 'Backspace') this.tools.undo();
     else if (key === ' ') this.loop.paused = !this.loop.paused;
+    else this.hud.key(key);
   }
 
   frame(now: number, cursor: Pixel | null): void {
@@ -168,9 +181,9 @@ class Session {
       mountain.clearFor(resort);
       stage.refreshShadows();
     }
-    if (changed || this.week !== resort.business.weeks) {
-      this.week = resort.business.weeks;
-      this.save();
+    if (changed || now - this.saved > SAVE_EVERY * 1000) {
+      this.saved = now;
+      if (!this.loop.paused || changed) this.save();
     }
     tools.update();
     root.classList.toggle('building', tools.active !== null);
@@ -181,9 +194,17 @@ class Session {
     // Drawn larger from far away, so the crowds stay visible.
     const size = Math.min(3.4, Math.max(1, far / 11));
     this.lifts.update(resort.time);
-    this.slopes.update(far, size, lining);
-    this.village.update(resort.time, size);
-    this.skiers.update(resort, this.lifts, resort.time, size);
+    const { night } = this;
+    const { dark } = night;
+    stage.setDark(dark);
+    nightGlow.value = dark;
+    root.style.setProperty('--night', dark.toFixed(3));
+    this.slopes.update(far, size, lining, dark);
+    this.slopes.showFresh(night.fresh, Math.max(0, 1 - night.since / FRESH_FOR));
+    this.groomers.update(night, size);
+    this.village.update(resort.time + night.total, size, dark);
+    // Everyone is indoors at night.
+    this.skiers.update(resort, this.lifts, resort.time, size * Math.max(0, 1 - dark * 1.4));
     stage.render();
     const at = this.anchor();
     hud.update(now, at && stage.toScreen(at), cursor);
@@ -209,6 +230,7 @@ function start(stage: Stage, terrain: Terrain): void {
     session?.end();
     session = new Session(resort, stage, mountain, menu);
     session.playing = true;
+    markPlaying(tab, true);
     show(null);
   };
   const load = (saved: Parameters<typeof Resort.load>[3]): Resort | null => {
@@ -221,6 +243,7 @@ function start(stage: Stage, terrain: Terrain): void {
   };
   const menu = () => {
     session.save();
+    markPlaying(tab, false);
     const saved = readSave(storage);
     // Checked here, so Continue never leads to a broken resort.
     const usable = saved && load(saved) ? saved : null;
@@ -258,14 +281,16 @@ function start(stage: Stage, terrain: Terrain): void {
     if (event.isPrimary && event.button === 0 && clicks.up(local(event))) session.click(local(event));
   });
   document.addEventListener('keydown', event => {
-    if (overlay) return;
+    if (overlay || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target instanceof HTMLButtonElement && (event.key === 'Enter' || event.key === ' ')) return;
     if (event.key === ' ') event.preventDefault();
     session.key(event.key);
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) return;
-    session.loop.paused = true;
+    if (document.hidden && !overlay) session.save();
+  });
+  // Also when the page is closed or reloaded.
+  window.addEventListener('pagehide', () => {
     if (!overlay) session.save();
   });
 
@@ -277,7 +302,10 @@ function start(stage: Stage, terrain: Terrain): void {
   const saved = readSave(storage);
   const usable = saved && load(saved);
   session = new Session(usable || new Resort(terrain, KOPAONIK.village, newSeed(), 'bluebird'), stage, mountain, menu);
-  menu();
+  // After a reload in the middle of a game, the game simply goes on.
+  const again = usable && wasPlaying(tab) ? load(saved) : null;
+  if (again) open(again);
+  else menu();
 
   const frame = (now: number) => {
     session.frame(now, overlay ? null : cursor);

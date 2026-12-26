@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BuildingType } from '../data/buildings';
-import { box, merged, painted } from './world';
+import { box, GLASS, merged, painted } from './world';
 
 type Geometry = THREE.BufferGeometry;
 
@@ -8,7 +8,6 @@ const WOOD = 0x8a5733;
 const DARK_WOOD = 0x5c3a24;
 const PLASTER = 0xf3ead8;
 const STONE = 0x8f8b86;
-const GLASS = 0xffd68a;
 const NIGHT_GLASS = 0x5d7898;
 const SNOW = 0xffffff;
 const FLOOR = 0.085;
@@ -28,6 +27,14 @@ function gable(width: number, height: number, depth: number, y: number, hex: num
   return painted(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }).translate(0, y, -depth / 2), hex);
 }
 
+/** A roof sloping to all four sides. */
+function pyramid(w: number, d: number, height: number, y: number, hex: number): Geometry {
+  const cone = new THREE.ConeGeometry(Math.SQRT1_2, height, 4).rotateY(Math.PI / 4).scale(w, 1, d).translate(0, y + height / 2, 0);
+  const piece = painted(cone, hex);
+  piece.computeVertexNormals();
+  return piece;
+}
+
 interface House {
   /** Size across the front, and front to back. */
   w: number;
@@ -38,13 +45,19 @@ interface House {
   wall?: number;
   base?: number;
   roof?: number;
+  /** How much of the roof still has snow on it, 0 to 1. */
+  snow?: number;
+  shape?: 'gable' | 'hip' | 'flat';
+  shutters?: number;
   balconies?: boolean;
+  balcony?: number;
   /** Turns the roof so its long side faces the front. */
   wide?: boolean;
 }
 
-/** An alpine house facing +z: deep snowy roof, rows of windows, wooden balconies. */
-function chalet({ w, d, floors, plaster = 1, wall = WOOD, base = PLASTER, roof = 0x4b3a33, balconies = true, wide = false }: House): Geometry[] {
+/** An alpine house facing +z, with rows of windows. */
+function chalet(house: House): Geometry[] {
+  const { w, d, floors, plaster = 1, wall = WOOD, base = PLASTER, roof = 0x4b3a33, snow = 0.7, shape = 'gable', shutters, balconies = true, balcony = WOOD, wide = false } = house;
   const top = floors * FLOOR;
   const parts: Geometry[] = [
     // Goes well into the ground, so it also stands right on a hillside.
@@ -53,41 +66,74 @@ function chalet({ w, d, floors, plaster = 1, wall = WOOD, base = PLASTER, roof =
   ];
   if (floors > plaster) parts.push(box(w, (floors - plaster) * FLOOR, d, 0, ((floors + plaster) * FLOOR) / 2, 0, wall));
   const [across, deep] = wide ? [d, w] : [w, d];
-  const rise = across * 0.36;
-  const roofParts = [
-    gable(across, rise, deep, top, wall),
-    chevron(across + 0.09, rise + 0.032, deep + 0.09, 0.016, top, roof),
-    chevron(across + 0.075, rise + 0.03, deep + 0.075, 0.02, top + 0.021, SNOW),
-  ];
-  if (wide) for (const part of roofParts) part.rotateY(Math.PI / 2);
-  parts.push(...roofParts);
+  let chimney = top + 0.04;
+  if (shape === 'flat') {
+    parts.push(
+      box(w + 0.03, 0.022, d + 0.03, 0, top + 0.011, 0, roof),
+      box(w * (0.35 + snow * 0.6), 0.014, d * 0.92, w * (0.3 - snow * 0.3), top + 0.026, 0, SNOW),
+      box(0.07, 0.035, 0.05, -w * 0.25, top + 0.04, -d * 0.15, STONE),
+    );
+  } else if (shape === 'hip') {
+    const rise = across * 0.42;
+    parts.push(
+      box(w + 0.05, 0.012, d + 0.05, 0, top + 0.006, 0, roof),
+      pyramid(w + 0.06, d + 0.06, rise, top + 0.01, roof),
+      pyramid((w + 0.06) * snow, (d + 0.06) * snow, rise * snow, top + 0.018 + rise * (1 - snow), SNOW),
+    );
+    chimney = top + rise * 0.6;
+  } else {
+    const rise = across * 0.36;
+    const roofParts = [
+      gable(across, rise, deep, top, wall),
+      chevron(across + 0.09, rise + 0.032, deep + 0.09, 0.016, top, roof),
+      // Snow slides off the lower edge first, which leaves the tiles showing.
+      chevron((across + 0.09) * snow, (rise + 0.032) * snow, deep + 0.075, 0.016, top + 0.016 + (rise + 0.032) * (1 - snow), SNOW),
+    ];
+    if (wide) for (const part of roofParts) part.rotateY(Math.PI / 2);
+    parts.push(...roofParts);
+    chimney = top + rise * 0.75;
+  }
 
   const columns = Math.max(2, Math.round(w / 0.085));
+  const rows = Math.max(1, Math.round(d / 0.12));
   for (let floor = 0; floor < floors; floor++) {
     const y = floor * FLOOR + FLOOR * 0.55;
     for (let i = 0; i < columns; i++) {
       const x = ((i + 0.5) / columns - 0.5) * (w - 0.03);
       const lit = (i * 7 + floor * 5) % 3 !== 0;
       if (floor === 0 && i === Math.floor(columns / 2)) {
-        parts.push(box(0.042, 0.06, 0.008, x, 0.03, d / 2 + 0.002, DARK_WOOD));
+        parts.push(box(0.042, 0.06, 0.008, x, 0.03, d / 2 + 0.002, DARK_WOOD), box(0.06, 0.006, 0.03, x, 0.066, d / 2 + 0.014, roof));
         continue;
       }
       parts.push(box(0.04, 0.042, 0.006, x, y, d / 2 + 0.001, SNOW), box(0.031, 0.033, 0.009, x, y, d / 2 + 0.001, lit ? GLASS : NIGHT_GLASS));
       parts.push(box(0.031, 0.033, 0.009, x, y, -d / 2 - 0.001, lit ? NIGHT_GLASS : GLASS));
+      if (shutters !== undefined) for (const side of [-1, 1]) parts.push(box(0.011, 0.038, 0.008, x + side * 0.026, y, d / 2 + 0.002, shutters));
     }
-    for (let i = 0; i < Math.max(1, Math.round(d / 0.12)); i++) {
-      const z = ((i + 0.5) / Math.max(1, Math.round(d / 0.12)) - 0.5) * d;
+    for (let i = 0; i < rows; i++) {
+      const z = ((i + 0.5) / rows - 0.5) * d;
       for (const side of [-1, 1]) parts.push(box(0.009, 0.033, 0.031, side * (w / 2 + 0.001), y, z, (i + floor) % 2 ? GLASS : NIGHT_GLASS));
     }
     if (balconies && floor > 0) {
       parts.push(
         box(w * 0.94, 0.008, 0.035, 0, floor * FLOOR + 0.004, d / 2 + 0.017, DARK_WOOD),
-        box(w * 0.94, 0.02, 0.005, 0, floor * FLOOR + 0.019, d / 2 + 0.034, WOOD),
+        box(w * 0.94, 0.02, 0.005, 0, floor * FLOOR + 0.019, d / 2 + 0.034, balcony),
         box(w * 0.94, 0.006, 0.01, 0, floor * FLOOR + 0.032, d / 2 + 0.034, SNOW),
       );
     }
   }
-  parts.push(box(0.03, 0.09, 0.03, w * 0.22, top + rise * 0.75, -d * 0.15, STONE), box(0.036, 0.01, 0.036, w * 0.22, top + rise * 0.75 + 0.05, -d * 0.15, SNOW));
+  if (shape !== 'flat') parts.push(box(0.03, 0.09, 0.03, w * 0.22, chimney, -d * 0.15, STONE), box(0.036, 0.01, 0.036, w * 0.22, chimney + 0.05, -d * 0.15, SNOW));
+  return parts;
+}
+
+/** A round tower with a pointed roof. */
+function tower(x: number, z: number, radius: number, floors: number, wall: number, roof: number): Geometry[] {
+  const height = floors * FLOOR;
+  const parts = [
+    painted(new THREE.CylinderGeometry(radius, radius, height + 0.2, 14).translate(x, height / 2 - 0.1, z), wall),
+    painted(new THREE.ConeGeometry(radius * 1.35, radius * 2.5, 14).translate(x, height + radius * 1.25, z), roof),
+    painted(new THREE.ConeGeometry(radius * 0.7, radius * 1.3, 14).translate(x, height + radius * 1.89, z), SNOW),
+  ];
+  for (let floor = 0; floor < floors; floor++) parts.push(box(0.03, 0.036, 0.008, x, (floor + 0.55) * FLOOR, z + radius, floor % 2 ? NIGHT_GLASS : GLASS));
   return parts;
 }
 
@@ -110,65 +156,125 @@ const flag = (x: number, z: number, hex: number): Geometry[] => [box(0.008, 0.32
 
 const sign = (y: number, z: number, hex: number, w = 0.14): Geometry[] => [box(w, 0.035, 0.008, 0, y, z, hex)];
 
-export const HOUSES: Record<BuildingType, () => Geometry> = {
-  budgetHotel: () => merged(...chalet({ w: 0.46, d: 0.24, floors: 3, plaster: 2, wide: true, balconies: false, roof: 0x59483f }), ...sign(FLOOR * 1.02, 0.127, 0x2f7de1, 0.12)),
-  familyHotel: () =>
-    merged(
-      ...moved(chalet({ w: 0.38, d: 0.22, floors: 4, plaster: 1, wide: true }), 0.05, -0.05),
-      ...moved(chalet({ w: 0.24, d: 0.32, floors: 4, plaster: 1 }), -0.17, 0.03),
-      ...flag(0.24, 0.16, 0xe0402f),
-    ),
-  luxuryHotel: () =>
-    merged(
-      ...moved(chalet({ w: 0.62, d: 0.22, floors: 4, plaster: 4, base: 0xf7e8c9, wide: true, roof: 0x31424f }), 0, -0.05),
-      ...moved(chalet({ w: 0.24, d: 0.34, floors: 6, plaster: 6, base: 0xfaf0d9, roof: 0x31424f }), 0, 0),
-      ...moved(chalet({ w: 0.17, d: 0.28, floors: 5, plaster: 5, base: 0xfaf0d9, roof: 0x31424f }), -0.28, 0),
-      ...moved(chalet({ w: 0.17, d: 0.28, floors: 5, plaster: 5, base: 0xfaf0d9, roof: 0x31424f }), 0.28, 0),
-      box(0.16, 0.01, 0.1, 0, 0.075, 0.21, 0xc9a227),
-      ...flag(-0.13, 0.27, 0xc9a227),
-      ...flag(0.13, 0.27, 0xc9a227),
-    ),
-  restaurant: () => merged(...moved(chalet({ w: 0.24, d: 0.2, floors: 2 }), 0, -0.05), ...terrace(0.28, 0.12, 0.12, 0xd9482b)),
-  mountainRestaurant: () => merged(...moved(chalet({ w: 0.26, d: 0.18, floors: 1, plaster: 0, wall: DARK_WOOD }), 0, -0.05), ...terrace(0.3, 0.12, 0.11, 0xf2a71b), ...flag(0.16, -0.02, 0xe0402f)),
-  rental: () =>
-    merged(
-      ...chalet({ w: 0.24, d: 0.17, floors: 1, plaster: 0, wall: 0xa86b3c }),
-      ...sign(FLOOR + 0.012, 0.092, 0xe07a1f),
-      ...[0x2f7de1, 0xe0402f, 0x35a853, 0xf2c200, 0x8d5fb0].map((hex, i) => painted(new THREE.BoxGeometry(0.01, 0.1, 0.004).rotateX(-0.2).translate(-0.095 + i * 0.017, 0.048, 0.103), hex)),
-    ),
-  school: () =>
-    merged(
-      ...moved(chalet({ w: 0.22, d: 0.16, floors: 1, wall: 0xc9803f, base: 0xf0c879 }), 0, -0.04),
-      ...sign(FLOOR + 0.012, 0.052, 0xe0402f),
-      ...flag(-0.14, 0.1, 0xe0402f),
-      ...[-0.06, 0, 0.06, 0.12].map((x, i) => painted(new THREE.ConeGeometry(0.014, 0.04, 8).translate(x, 0.02, 0.12), i % 2 ? 0x2f7de1 : 0xf2a71b)),
-    ),
-  patrol: () => merged(...chalet({ w: 0.18, d: 0.15, floors: 1, plaster: 1, base: 0xd8392b }), box(0.045, 0.014, 0.008, 0, 0.115, 0.079, SNOW), box(0.014, 0.045, 0.009, 0, 0.115, 0.079, SNOW)),
-  groomer: () =>
-    merged(
-      ...moved(chalet({ w: 0.28, d: 0.18, floors: 1, plaster: 1, base: 0xaeb6c2, balconies: false, wide: true }), 0, -0.05),
-      ...[-0.07, 0.07].map(x => box(0.1, 0.07, 0.01, x, 0.036, 0.042, 0x5f6b7d)),
-      // The snow groomer itself: tracks, cab and blade.
-      box(0.022, 0.028, 0.11, -0.045, 0.014, 0.13, 0x20242e), box(0.022, 0.028, 0.11, 0.045, 0.014, 0.13, 0x20242e),
-      box(0.07, 0.03, 0.09, 0, 0.038, 0.125, 0xd8392b), box(0.06, 0.035, 0.035, 0, 0.068, 0.145, 0x9cc4e4), box(0.13, 0.03, 0.008, 0, 0.018, 0.2, 0xf2a71b),
-    ),
-  housing: () => merged(...chalet({ w: 0.34, d: 0.18, floors: 3, plaster: 3, base: 0xd9c9ae, wide: true, balconies: false, roof: 0x6b4a3c })),
-  power: () =>
-    merged(
-      box(0.24, 0.3, 0.17, -0.04, -0.03, 0, 0xc4cad3), box(0.25, 0.012, 0.18, -0.04, 0.126, 0, SNOW),
-      ...[-0.1, -0.02].map(x => box(0.05, 0.05, 0.006, x, 0.04, 0.087, 0x5f6b7d)),
-      painted(new THREE.CylinderGeometry(0.022, 0.028, 0.34, 12).translate(0.12, 0.13, -0.04), 0xb8574a), painted(new THREE.CylinderGeometry(0.023, 0.023, 0.03, 12).translate(0.12, 0.27, -0.04), SNOW),
-      ...[0.1, 0.16].map(x => box(0.035, 0.05, 0.035, x, 0.025, 0.07, 0x49705c)),
-    ),
+const RED = 0xa8402f;
+const SLATE = 0x3d4856;
+const COPPER = 0x4f8a76;
+const SHINGLE = 0x7a5238;
+
+/** Skis leaning against a wall. */
+const skis = (x: number, z: number): Geometry[] =>
+  [0x2f7de1, 0xe0402f, 0x35a853, 0xf2c200, 0x8d5fb0].map((hex, i) => painted(new THREE.BoxGeometry(0.01, 0.1, 0.004).rotateX(-0.2).translate(x + i * 0.017, 0.048, z), hex));
+
+/** Houses side by side, each in its own color. */
+const row = (walls: number[], floors: number, roofs: number[], w = 0.13): Geometry[] =>
+  walls.flatMap((base, i) =>
+    moved(chalet({ w, d: 0.17, floors: floors + (i % 2), plaster: floors + (i % 2), base, roof: roofs[i % roofs.length], snow: 0.5 + (i % 3) * 0.15, balconies: false, shutters: i % 2 ? 0x3f6b57 : undefined }), (i - (walls.length - 1) / 2) * (w + 0.005), (i % 2) * 0.012),
+  );
+
+/** The snow groomer: tracks, body, cab with lights, blade in front and tiller behind. */
+const groomerParts = (z: number): Geometry[] => [
+  box(0.022, 0.028, 0.11, -0.045, 0.014, z, 0x20242e), box(0.022, 0.028, 0.11, 0.045, 0.014, z, 0x20242e),
+  box(0.07, 0.03, 0.09, 0, 0.038, z - 0.005, 0xd8392b), box(0.06, 0.035, 0.035, 0, 0.068, z + 0.015, 0x9cc4e4), box(0.064, 0.006, 0.04, 0, 0.088, z + 0.015, 0xd8392b),
+  box(0.012, 0.012, 0.006, -0.02, 0.097, z + 0.03, GLASS), box(0.012, 0.012, 0.006, 0.02, 0.097, z + 0.03, GLASS),
+  box(0.13, 0.03, 0.008, 0, 0.018, z + 0.07, 0xf2a71b), box(0.12, 0.014, 0.03, 0, 0.01, z - 0.075, 0x4c5568),
+];
+export const groomer = (): Geometry => merged(...groomerParts(0));
+
+/** Several looks for each building, so two of a kind differ. */
+export const HOUSES: Record<BuildingType, (() => Geometry)[]> = {
+  budgetHotel: [
+    () => merged(...chalet({ w: 0.46, d: 0.24, floors: 3, plaster: 3, base: 0xe8b75a, wide: true, balconies: false, roof: RED, snow: 0.55, shutters: 0x7a3b2a }), ...sign(FLOOR * 1.02, 0.127, 0x2f7de1, 0.12)),
+    () => merged(...chalet({ w: 0.44, d: 0.23, floors: 4, plaster: 4, base: 0x9db9c9, shape: 'flat', balconies: false, roof: SLATE, snow: 0.5 }), ...sign(FLOOR * 1.02, 0.122, 0xe07a1f, 0.12)),
+    () => merged(...moved(chalet({ w: 0.3, d: 0.2, floors: 3, plaster: 3, base: 0xc9d5b0, wide: true, balconies: false, roof: SHINGLE, snow: 0.45, shutters: 0x44633f }), -0.07, -0.05), ...moved(chalet({ w: 0.18, d: 0.34, floors: 2, plaster: 2, base: 0xe9e1cc, balconies: false, roof: SHINGLE, snow: 0.6 }), 0.16, 0)),
+    () => merged(...chalet({ w: 0.42, d: 0.26, floors: 3, plaster: 3, base: 0xd98c74, shape: 'hip', balconies: false, roof: SLATE, snow: 0.5, shutters: 0xf3ead8 }), ...sign(FLOOR * 1.02, 0.137, 0x35a853, 0.12)),
+  ],
+  familyHotel: [
+    () => merged(...moved(chalet({ w: 0.38, d: 0.22, floors: 4, wide: true, roof: COPPER, snow: 0.55 }), 0.05, -0.05), ...moved(chalet({ w: 0.24, d: 0.32, floors: 4, roof: COPPER, snow: 0.6 }), -0.17, 0.03), ...flag(0.24, 0.16, 0xe0402f)),
+    () => merged(...chalet({ w: 0.44, d: 0.26, floors: 4, plaster: 2, base: 0xf5efe2, wall: 0xb9854f, shape: 'hip', roof: RED, snow: 0.45, shutters: 0xa8402f }), ...tower(0.22, 0.1, 0.062, 5, 0xf5efe2, RED), ...flag(-0.24, 0.17, 0x2f7de1)),
+    () => merged(...[-0.17, 0, 0.17].flatMap((x, i) => moved(chalet({ w: 0.17, d: 0.28, floors: 3 + (i % 2), plaster: 1, base: 0x9a948c, wall: [0x6d4229, 0x9c6b43, 0x6d4229][i], roof: SLATE, snow: 0.6, balcony: 0xd9b98a }), x, (i % 2) * 0.03))),
+    () => merged(...moved(chalet({ w: 0.46, d: 0.2, floors: 5, plaster: 5, base: 0xe7dccb, shape: 'flat', roof: 0x6b5546, snow: 0.7, balcony: 0xc9562f }), 0, -0.05), ...moved(chalet({ w: 0.28, d: 0.12, floors: 1, plaster: 1, base: 0xc9562f, shape: 'flat', balconies: false, snow: 0.8 }), 0, 0.12)),
+  ],
+  luxuryHotel: [
+    () =>
+      merged(
+        ...moved(chalet({ w: 0.62, d: 0.22, floors: 4, plaster: 4, base: 0xf7e8c9, wide: true, roof: COPPER, snow: 0.45 }), 0, -0.05),
+        ...moved(chalet({ w: 0.24, d: 0.34, floors: 6, plaster: 6, base: 0xfaf0d9, roof: COPPER, snow: 0.5 }), 0, 0),
+        ...tower(-0.31, 0.06, 0.075, 6, 0xfaf0d9, COPPER), ...tower(0.31, 0.06, 0.075, 6, 0xfaf0d9, COPPER),
+        box(0.16, 0.01, 0.1, 0, 0.075, 0.21, 0xc9a227), ...flag(-0.13, 0.27, 0xc9a227), ...flag(0.13, 0.27, 0xc9a227),
+      ),
+    () =>
+      merged(
+        ...moved(chalet({ w: 0.36, d: 0.24, floors: 7, plaster: 7, base: 0x4a4f5a, shape: 'flat', roof: 0xc9a227, snow: 0.6, balcony: 0xe9edf2 }), -0.12, -0.04),
+        ...moved(chalet({ w: 0.3, d: 0.28, floors: 4, plaster: 4, base: 0xf1ece2, shape: 'flat', roof: 0xc9a227, snow: 0.8, balcony: 0x4a4f5a }), 0.2, 0),
+        box(0.2, 0.012, 0.1, -0.1, 0.078, 0.14, 0xc9a227), box(0.26, 0.008, 0.09, 0.2, 0.012, 0.2, 0x4fb3d9),
+      ),
+    () =>
+      merged(
+        ...chalet({ w: 0.6, d: 0.28, floors: 5, plaster: 5, base: 0xe9c2b0, shape: 'hip', roof: SLATE, snow: 0.4, shutters: 0xfaf5ea, balcony: 0xfaf5ea }),
+        ...[-0.29, 0.29].flatMap(x => tower(x, 0.13, 0.065, 6, 0xf0d2c3, SLATE)), ...flag(0, 0.24, 0xc9a227),
+      ),
+  ],
+  restaurant: [
+    () => merged(...moved(chalet({ w: 0.24, d: 0.2, floors: 2, roof: RED, snow: 0.5, shutters: 0xa8402f }), 0, -0.05), ...terrace(0.28, 0.12, 0.12, 0xd9482b)),
+    () => merged(...moved(chalet({ w: 0.26, d: 0.18, floors: 1, plaster: 1, base: STONE, roof: SHINGLE, snow: 0.55, wide: true }), 0, -0.05), ...terrace(0.28, 0.12, 0.11, 0x35a853)),
+    () => merged(...moved(chalet({ w: 0.26, d: 0.2, floors: 2, plaster: 2, base: GLASS, shape: 'flat', roof: SLATE, snow: 0.6, balconies: false }), 0, -0.05), ...terrace(0.3, 0.12, 0.12, 0xf4f4f4)),
+    () => merged(...moved(chalet({ w: 0.24, d: 0.2, floors: 2, plaster: 2, base: 0xd9a441, shape: 'hip', roof: 0x5c3a24, snow: 0.5, shutters: 0x2f5d50, balconies: false }), 0, -0.05), ...terrace(0.28, 0.12, 0.12, 0x2f7de1)),
+  ],
+  mountainRestaurant: [
+    () => merged(...moved(chalet({ w: 0.26, d: 0.18, floors: 1, plaster: 0, wall: DARK_WOOD, snow: 0.85 }), 0, -0.05), ...terrace(0.3, 0.12, 0.11, 0xf2a71b), ...flag(0.16, -0.02, 0xe0402f)),
+    () => merged(...moved(chalet({ w: 0.28, d: 0.18, floors: 2, plaster: 1, base: STONE, wall: 0x9c6b43, roof: RED, wide: true, snow: 0.7 }), 0, -0.05), ...terrace(0.3, 0.12, 0.11, 0xd9482b), ...flag(-0.17, -0.02, 0x2f7de1)),
+    () => merged(...moved(chalet({ w: 0.2, d: 0.2, floors: 2, plaster: 2, base: STONE, shape: 'hip', roof: SLATE, balconies: false }), 0, -0.05), ...terrace(0.26, 0.12, 0.12, 0x2f7de1), ...flag(0.14, -0.02, 0xf2a71b)),
+  ],
+  rental: [
+    () => merged(...chalet({ w: 0.24, d: 0.17, floors: 1, plaster: 0, wall: 0xa86b3c, roof: 0x2f6fa8, snow: 0.5 }), ...sign(FLOOR + 0.012, 0.092, 0xe07a1f), ...skis(-0.095, 0.103)),
+    () => merged(...chalet({ w: 0.26, d: 0.17, floors: 1, base: 0x3f7fb5, shape: 'flat', roof: 0xf2c200, snow: 0.6 }), ...sign(FLOOR + 0.012, 0.102, 0xf2c200), ...skis(0.03, 0.103)),
+    () => merged(...chalet({ w: 0.22, d: 0.19, floors: 2, plaster: 1, base: 0xe07a1f, wall: 0xc08a55, roof: SLATE, snow: 0.6, balconies: false }), ...sign(FLOOR + 0.012, 0.102, 0x2f7de1), ...skis(-0.095, 0.113)),
+  ],
+  school: [
+    () => merged(...moved(chalet({ w: 0.22, d: 0.16, floors: 1, base: 0xf0c879, roof: 0xe0402f, snow: 0.5 }), 0, -0.04), ...sign(FLOOR + 0.012, 0.052, 0xe0402f), ...flag(-0.14, 0.1, 0xe0402f), ...cones()),
+    () => merged(...moved(chalet({ w: 0.2, d: 0.18, floors: 1, base: 0xe05a4a, shape: 'hip', roof: 0x2f7de1, snow: 0.45 }), 0, -0.04), ...sign(FLOOR + 0.012, 0.062, 0xf2c200), ...flag(0.14, 0.1, 0xf2c200), ...cones()),
+  ],
+  patrol: [() => merged(...chalet({ w: 0.18, d: 0.15, floors: 1, base: 0xd8392b, snow: 0.75 }), box(0.045, 0.014, 0.008, 0, 0.115, 0.079, SNOW), box(0.014, 0.045, 0.009, 0, 0.115, 0.079, SNOW))],
+  groomer: [
+    () => merged(...moved(chalet({ w: 0.28, d: 0.18, floors: 1, base: 0xaeb6c2, balconies: false, wide: true, roof: SLATE, snow: 0.6 }), 0, -0.05), ...[-0.07, 0.07].map(x => box(0.1, 0.07, 0.01, x, 0.036, 0.042, 0x5f6b7d)), ...groomerParts(0.125)),
+    () => merged(...moved(chalet({ w: 0.28, d: 0.18, floors: 1, base: 0xc7a24a, balconies: false, shape: 'flat', roof: 0x5f6b7d, snow: 0.7 }), 0, -0.05), ...[-0.07, 0.07].map(x => box(0.1, 0.07, 0.01, x, 0.036, 0.042, 0x47505f)), ...groomerParts(0.125)),
+  ],
+  housing: [
+    () => merged(...row([0xd9a441, 0xb5634a, 0x8fae9b], 2, [RED, SLATE])),
+    () => merged(...chalet({ w: 0.36, d: 0.18, floors: 4, plaster: 4, base: 0xcfd3d6, shape: 'flat', roof: 0x8a6f5a, snow: 0.6, balcony: 0xe0a13c })),
+    () => merged(...row([0x7f9fb8, 0xe9dcc0, 0xc77f5c], 2, [SHINGLE, COPPER])),
+    () => merged(...chalet({ w: 0.36, d: 0.19, floors: 3, plaster: 1, base: 0xb9b0a2, wall: 0x8d6a4a, wide: true, roof: COPPER, snow: 0.45 })),
+  ],
+  power: [
+    () =>
+      merged(
+        box(0.24, 0.3, 0.17, -0.04, -0.03, 0, 0xc4cad3), box(0.25, 0.012, 0.18, -0.04, 0.126, 0, SNOW),
+        ...[-0.1, -0.02].map(x => box(0.05, 0.05, 0.006, x, 0.04, 0.087, 0x5f6b7d)),
+        painted(new THREE.CylinderGeometry(0.022, 0.028, 0.34, 12).translate(0.12, 0.13, -0.04), 0xb8574a), painted(new THREE.CylinderGeometry(0.023, 0.023, 0.03, 12).translate(0.12, 0.27, -0.04), SNOW),
+        ...[0.1, 0.16].map(x => box(0.035, 0.05, 0.035, x, 0.025, 0.07, 0x49705c)),
+      ),
+  ],
 };
 
+function cones(): Geometry[] {
+  return [-0.06, 0, 0.06, 0.12].map((x, i) => painted(new THREE.ConeGeometry(0.014, 0.04, 8).translate(x, 0.02, 0.12), i % 2 ? 0x2f7de1 : 0xf2a71b));
+}
+
 /** Private houses that were there before the resort. */
-export const cottage = (style: number): Geometry =>
-  merged(...chalet([
-    { w: 0.17, d: 0.2, floors: 2 },
-    { w: 0.2, d: 0.17, floors: 2, wide: true, wall: 0x9c6b43 },
-    { w: 0.15, d: 0.17, floors: 1, plaster: 0, wall: 0x744a2e },
-  ][style % 3]));
+const COTTAGES: House[] = [
+  { w: 0.17, d: 0.2, floors: 2, base: 0xe9c46a, roof: RED, snow: 0.5, shutters: 0x3f6b57 },
+  { w: 0.2, d: 0.17, floors: 2, wide: true, wall: 0x9c6b43, roof: SLATE, snow: 0.65 },
+  { w: 0.15, d: 0.17, floors: 1, plaster: 0, wall: 0x744a2e, roof: SHINGLE, snow: 0.85 },
+  { w: 0.18, d: 0.18, floors: 2, plaster: 2, base: 0xc97b63, shape: 'hip', roof: 0x4b3a33, snow: 0.5, shutters: 0xf3ead8, balconies: false },
+  { w: 0.16, d: 0.19, floors: 2, plaster: 2, base: 0x9fb8c8, roof: SLATE, snow: 0.55, shutters: 0xfaf5ea, balconies: false },
+  { w: 0.22, d: 0.15, floors: 1, base: 0xf5efe2, wide: true, roof: RED, snow: 0.6, shutters: 0x2f6fa8 },
+  { w: 0.17, d: 0.17, floors: 2, plaster: 1, base: STONE, wall: 0xb9854f, roof: COPPER, snow: 0.5 },
+];
+export const cottage = (style: number): Geometry => {
+  const { w } = COTTAGES[style % COTTAGES.length];
+  const pile = [0, 1, 2].map(i => box(0.028, 0.012, 0.05 - i * 0.012, w / 2 + 0.02, 0.006 + i * 0.012, 0, i % 2 ? 0xb98a5a : 0x94663d));
+  return merged(...chalet(COTTAGES[style % COTTAGES.length]), ...pile);
+};
 
 export function church(): Geometry {
   const wall = 0xfaf5ea;
@@ -195,3 +301,54 @@ export const car = (): Geometry =>
     box(0.03, 0.014, 0.04, 0, 0.03, -0.004, 0x9fb4c9),
     ...[-0.024, 0.024].map(z => box(0.037, 0.012, 0.014, 0, 0.007, z, 0x222222)),
   );
+
+// Small things around the village
+
+const STALLS = [0xd9482b, 0x35a853, 0xf2a71b, 0x2f7de1];
+const stall = (style: number): Geometry =>
+  merged(
+    box(0.09, 0.035, 0.045, 0, 0.0175, 0, WOOD), ...[-0.042, 0.042].map(x => box(0.005, 0.085, 0.005, x, 0.042, 0.02, DARK_WOOD)),
+    ...[-2, -1, 0, 1, 2].map(i => painted(new THREE.BoxGeometry(0.021, 0.004, 0.075).rotateX(0.3).translate(i * 0.021, 0.09, 0.005), i % 2 ? SNOW : STALLS[style % STALLS.length])),
+    ...[-0.025, 0, 0.025].map((x, i) => box(0.014, 0.012, 0.014, x, 0.041, 0.008, [0xe0402f, 0xf2c200, 0x8d5fb0][i])),
+    box(0.01, 0.01, 0.01, 0, 0.076, 0.012, GLASS),
+  );
+
+const festiveTree = (): Geometry =>
+  merged(
+    box(0.02, 0.05, 0.02, 0, 0.02, 0, DARK_WOOD),
+    ...[[0.1, 0.13, 0.1], [0.08, 0.13, 0.18], [0.055, 0.12, 0.26]].map(([r, h, y]) => painted(new THREE.ConeGeometry(r, h, 9).translate(0, y, 0), 0x2f6b4f)),
+    ...Array.from({ length: 26 }, (_, i) => {
+      const f = i / 26;
+      const [r, a] = [0.094 * (1 - f) + 0.008, i * 2.4];
+      return box(0.009, 0.009, 0.009, Math.cos(a) * r, 0.055 + f * 0.25, Math.sin(a) * r, i % 3 ? GLASS : 0xe0402f);
+    }),
+    box(0.022, 0.022, 0.006, 0, 0.33, 0, GLASS),
+  );
+
+const snowman = (): Geometry =>
+  merged(
+    ...[[0.017, 0.013], [0.012, 0.035], [0.008, 0.051]].map(([r, y]) => painted(new THREE.SphereGeometry(r, 10, 8).translate(0, y, 0), 0xf6f9ff)),
+    painted(new THREE.ConeGeometry(0.002, 0.012, 6).rotateX(Math.PI / 2).translate(0, 0.051, 0.012), 0xf07a1f), box(0.014, 0.01, 0.014, 0, 0.062, 0, 0x20242e), box(0.02, 0.004, 0.02, 0, 0.043, 0, 0xd8392b),
+  );
+
+const bench = (): Geometry => merged(box(0.05, 0.004, 0.016, 0, 0.014, 0, WOOD), box(0.05, 0.014, 0.003, 0, 0.024, -0.008, WOOD), box(0.004, 0.014, 0.014, -0.02, 0.007, 0, DARK_WOOD), box(0.004, 0.014, 0.014, 0.02, 0.007, 0, DARK_WOOD));
+
+const parking = (): Geometry =>
+  merged(
+    box(0.27, 0.004, 0.12, 0, 0.002, 0, 0x7d8490),
+    ...[0xd8392b, 0x2f7de1, 0xf4f4f4, 0x30343f, 0xe2a72e].flatMap((hex, i) => {
+      const x = (i - 2) * 0.05;
+      return [box(0.032, 0.016, 0.07, x, 0.018, 0, hex), box(0.028, 0.013, 0.038, x, 0.032, -0.004, 0x9fb4c9), box(0.03, 0.005, 0.04, x, 0.041, -0.004, SNOW)];
+    }),
+  );
+
+const busStop = (): Geometry =>
+  merged(
+    box(0.1, 0.005, 0.045, 0, 0.075, 0, 0x2f6fa8), box(0.1, 0.06, 0.003, 0, 0.042, -0.02, 0x9cc4e4), box(0.07, 0.004, 0.014, 0, 0.018, -0.008, WOOD),
+    ...[-0.046, 0.046].map(x => box(0.004, 0.075, 0.004, x, 0.037, 0.018, 0x4c5568)), box(0.03, 0.004, 0.01, 0, 0.07, 0, GLASS), box(0.022, 0.022, 0.003, 0.065, 0.09, 0, 0xf2c200), box(0.003, 0.09, 0.003, 0.065, 0.045, 0, 0x4c5568),
+  );
+
+const fence = (): Geometry =>
+  merged(...[-2, -1, 0, 1, 2].map(i => box(0.006, 0.03, 0.006, i * 0.036, 0.013, 0, DARK_WOOD)), box(0.15, 0.005, 0.003, 0, 0.012, 0, WOOD), box(0.15, 0.005, 0.003, 0, 0.022, 0, WOOD));
+
+export const PROPS = { stall, festiveTree, snowman, bench, parking, busStop, fence };
