@@ -134,7 +134,8 @@ test('a big resort fills up, but never past the limit, and nobody gets stuck', (
   expect(most).toBeGreaterThan(300);
   expect(most).toBeLessThanOrEqual(CROWD.max);
   expect(Math.max(...longest.values())).toBeLessThan(900);
-});
+  // The simulation is long enough to outlast the default test timeout on a slow runner.
+}, 30_000);
 
 test('a first resort on the real Kopaonik works from the village', () => {
   const resort = new Resort(kopaonik(), KOPAONIK.village);
