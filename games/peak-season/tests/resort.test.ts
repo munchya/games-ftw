@@ -42,7 +42,7 @@ test('guests ride up, ski down, and go home', () => {
   const resort = small();
   const seen = new Set<string>();
   const ids = new Set<number>();
-  run(resort, 700, () => {
+  run(resort, 750, () => {
     for (const g of resort.guests) {
       seen.add(g.doing);
       ids.add(g.id);
@@ -85,13 +85,13 @@ test('removing things under guests strands nobody', () => {
 
 test('building more while guests ski keeps them on their way', () => {
   const resort = small();
-  run(resort, 150);
+  run(resort, 100);
   const before = resort.guests.filter(g => g.doing === 'skiing' || g.doing === 'riding').map(g => ({ id: g.id, at: { ...g.at } }));
   expect(before.length).toBeGreaterThan(10);
   resort.addSlope([{ x: 1960, z: 1900 }, { x: 1700, z: 2400 }, { x: 1950, z: 2950 }]);
   for (const { id, at } of before) expect(resort.guests.find(g => g.id === id)?.at).toEqual(at);
-  // Long enough to reach it, and over before the lifts close for the night.
-  run(resort, 120);
+  // Until the morning after the night, when it is open to everyone.
+  run(resort, 130);
   expect(resort.guests.some(g => g.edge?.kind === 'ski' && g.edge.slope.id === resort.slopes[1].id)).toBe(true);
 });
 

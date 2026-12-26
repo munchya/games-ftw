@@ -66,7 +66,10 @@ export class Night {
         resort.close();
       }
       this.evening += seconds;
-      if (resort.stepClosing() && this.evening < NIGHT.closing) return true;
+      const steps = this.evening > NIGHT.rush.after ? NIGHT.rush.times : 1;
+      let out = true;
+      for (let i = 0; i < steps && out; i++) out = resort.stepClosing();
+      if (out && this.evening < NIGHT.closing) return true;
       resort.fetchEveryone();
       this.from = this.dark;
       this.evening = null;

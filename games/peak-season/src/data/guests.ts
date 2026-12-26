@@ -64,8 +64,10 @@ export const NEEDS = {
   /** Part of the beginners who want a lesson. */
   lesson: 0.5,
   /** Seconds until a guest looks for food, and until they get cross. */
-  hungryAfter: 110,
-  crossAfter: 210,
+  hungryAfter: 100,
+  crossAfter: 200,
+  /** How many times each table is used in an evening. */
+  dinners: 3,
   /** Seconds a meal takes. */
   meal: 17,
   /** Chance of an accident on each run when ski patrol can't cover every slope. */

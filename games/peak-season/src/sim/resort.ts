@@ -625,7 +625,8 @@ export class Resort {
   /** Whether the evening before a night has come. */
   private get lastCall(): boolean {
     const { weeks, elapsed } = this.business;
-    return (weeks + 1) % NIGHT.every === 0 && elapsed > WEEK - NIGHT.lastCall && this.slopes.length > 0;
+    const left = (NIGHT.every - (weeks % NIGHT.every)) * WEEK - elapsed;
+    return left < NIGHT.lastCall && this.slopes.length > 0;
   }
 
   /** The end of the ski day: nobody gets on a lift any more, unless it is the only way home. */
@@ -678,6 +679,13 @@ export class Resort {
   }
 
   private sleep(guest: Guest): void {
+    // Dinner first, at a restaurant in the village if one still has room.
+    const eaten = (id: number) => this.asleep.reduce((sum, g) => sum + (g.fedBy === id ? 1 : 0), 0);
+    const dinner = this.buildings.find(b => b.type === 'restaurant' && eaten(b.id) < BUILDINGS.restaurant.room! * NEEDS.dinners);
+    if (dinner) {
+      guest.fedBy = dinner.id;
+      guest.hunger = 0;
+    }
     this.asleep.push({ ...guest, at: this.doorOf(guest), edge: null, table: null, doing: 'walking', stays: true, exit: undefined, speed: 0, done: 0, waited: 0 });
   }
 

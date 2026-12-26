@@ -40,12 +40,14 @@ export const SNOW = {
 export const NIGHT = {
   /** Weeks between two nights that are shown. */
   every: 4,
-  /** Seconds before the week ends when nobody gets on a lift any more. */
-  lastCall: 34,
+  /** Seconds before night falls when nobody gets on a lift any more. */
+  lastCall: 36,
   /** Seconds after it in which the last guests can still get home before ski patrol fetches them. */
-  closing: 100,
+  closing: 30,
+  /** After this many of those seconds, whoever is still up there moves faster. */
+  rush: { after: 6, times: 2 },
   /** How much faster lifts bring up the last guests, and how much faster those ski home. */
-  hurry: { lift: 3, ski: 1.35 },
+  hurry: { lift: 4, ski: 1.7 },
   /** Seconds the groomers work, with the evening and the morning. */
   seconds: 30,
   /** Seconds in which it gets dark, and light again. */

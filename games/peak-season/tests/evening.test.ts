@@ -18,5 +18,5 @@ test.each(Object.keys(MOUNTAINS) as MountainId[])('everyone gets home before the
   expect(resort.slopes.length).toBe(4);
   // The last one walked in; nobody had to be fetched.
   expect(last).toBeLessThanOrEqual(2);
-  expect(waited).toBeLessThan(NIGHT.closing - 20);
+  expect(waited).toBeLessThan(NIGHT.closing - 1);
 });
