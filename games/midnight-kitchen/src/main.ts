@@ -1,12 +1,14 @@
 import { Vector3 } from 'three';
+import { ClickTracker } from '../../shared/clicks';
+import { Loop } from '../../shared/loop';
+import { RULES } from './data/rules';
 import { Game, STEP } from './sim/game';
 import { isBuildable } from './sim/path';
 import type { Point } from './sim/types';
-import { Loop } from './ui/loop';
 import { Panel } from './ui/panel';
 import { Sound } from './ui/sound';
 import { Effects } from './view/effects';
-import { ClickTracker, pickTile } from './view/picking';
+import { pickTile } from './view/picking';
 import { createKitchen, type Kitchen } from './view/scene';
 import { type Selection, World } from './view/world';
 
@@ -86,7 +88,7 @@ function start(kitchen: Kitchen): void {
       flash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
     }
     world.sync(game, sel, time);
-    kitchen.setLives(game.lives);
+    kitchen.setBites(RULES.startLives - game.lives);
     kitchen.render();
     // After rendering, so the bubble follows this frame's camera.
     panel.update();

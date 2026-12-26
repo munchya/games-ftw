@@ -1,0 +1,66 @@
+import { LIFTS, type LiftType, MIN_LIFT_LENGTH, MIN_LIFT_RISE } from '../data/lifts';
+import { distance, type Point, type Terrain } from './terrain';
+
+export interface LiftPlan {
+  type: LiftType;
+  bottom: Point;
+  top: Point;
+  /** Meters along the ground in a straight line, seen from above. */
+  length: number;
+  rise: number;
+  /** Why it can't be built, or null. */
+  problem: string | null;
+}
+
+/** Plans a lift between two spots; the lower one becomes the bottom. */
+export function planLift(terrain: Terrain, type: LiftType, a: Point, b: Point): LiftPlan {
+  const climbs = terrain.height(b.x, b.z) >= terrain.height(a.x, a.z);
+  const bottom = climbs ? a : b;
+  const top = climbs ? b : a;
+  const length = distance(a, b);
+  const rise = terrain.height(top.x, top.z) - terrain.height(bottom.x, bottom.z);
+  const { name, maxLength, maxGrade } = LIFTS[type];
+  let problem: string | null = null;
+  if (!terrain.inside(a) || !terrain.inside(b)) problem = 'That is off the map';
+  else if (length < MIN_LIFT_LENGTH) problem = `Too short: needs at least ${MIN_LIFT_LENGTH} m`;
+  else if (length > maxLength) problem = `Too long: a ${name.toLowerCase()} reaches ${maxLength} m`;
+  else if (rise < MIN_LIFT_RISE) problem = 'Too flat: the top must be higher up';
+  else if (rise / length > maxGrade) problem = `Too steep for a ${name.toLowerCase()}`;
+  return { type, bottom, top, length, rise, problem };
+}
+
+export interface CablePoint extends Point {
+  /** Height of the cable in meters above sea level. */
+  y: number;
+}
+
+const TOWER_HEIGHT = 14;
+const CLEARANCE = 7;
+const LONGEST_SPAN = 240;
+const CHECK_EVERY = 15;
+
+/** Tower tops from bottom to top, placed so the cable between them stays clear of the ground. */
+export function cableTowers(terrain: Terrain, { bottom, top, length }: Pick<LiftPlan, 'bottom' | 'top' | 'length'>): CablePoint[] {
+  const count = Math.max(1, Math.ceil(length / CHECK_EVERY));
+  const ground = Array.from({ length: count + 1 }, (_, i) => {
+    const x = bottom.x + ((top.x - bottom.x) * i) / count;
+    const z = bottom.z + ((top.z - bottom.z) * i) / count;
+    return { x, z, y: terrain.height(x, z) };
+  });
+  const clear = (from: number, to: number): boolean => {
+    for (let i = from + 1; i < to; i++) {
+      const cable = ground[from].y + ((ground[to].y - ground[from].y) * (i - from)) / (to - from) + TOWER_HEIGHT;
+      if (cable < ground[i].y + CLEARANCE) return false;
+    }
+    return true;
+  };
+  const reach = Math.floor(LONGEST_SPAN / (length / count));
+  const towers = [0];
+  while (towers[towers.length - 1] < count) {
+    const from = towers[towers.length - 1];
+    let to = Math.min(count, from + reach);
+    while (to > from + 1 && !clear(from, to)) to--;
+    towers.push(to);
+  }
+  return towers.map(i => ({ ...ground[i], y: ground[i].y + TOWER_HEIGHT }));
+}

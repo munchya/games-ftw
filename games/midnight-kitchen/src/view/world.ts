@@ -4,6 +4,7 @@ import type { Enemy, Game, Tower } from '../sim/game';
 import { canBuild, pathLength, positionAt, ROUTE_NAMES } from '../sim/path';
 import { statsAt } from '../sim/stats';
 import type { EnemyKind, Point, Route, TowerKind } from '../sim/types';
+import { FluidSource } from './fluid';
 import { BAR_HEIGHT, enemyModel, icyMaterial, material, towerModel } from './models';
 
 export interface Selection {
@@ -15,6 +16,10 @@ export interface Selection {
 const RECOIL_SECONDS = 0.16;
 /** How long an entrance stays lit once its wave starts. */
 const ENTRANCE_SECONDS = 5;
+/** Tiles a bug walks while it climbs out of the goo at the start of its trail. */
+const EMERGE = 0.85;
+/** How far below the counter a bug starts, so it rises out of the goo. */
+const EMERGE_DEPTH = 0.45;
 /** Limb swings per tile walked, small bugs scurry. */
 const STRIDE: Record<EnemyKind, number> = { normal: 16, fast: 18, armored: 13, swarm: 0, boss: 7 };
 
@@ -65,20 +70,32 @@ export class World {
   private readonly marker = marker();
   private readonly range = rangeRing();
   private readonly arrows: Record<Route, THREE.Object3D> = { top: entranceArrows('top'), bottom: entranceArrows('bottom') };
+  /** The goo pools the bugs crawl out of, at the left end of each trail. */
+  private readonly fluids: Record<Route, FluidSource> = {
+    top: new FluidSource(positionAt(0, 'top')),
+    bottom: new FluidSource(positionAt(0, 'bottom')),
+  };
   private game: Game | null = null;
+  private time = 0;
 
   constructor(scene: THREE.Scene) {
-    scene.add(this.root, this.marker, this.range, this.arrows.top, this.arrows.bottom);
+    scene.add(
+      this.root, this.marker, this.range, this.arrows.top, this.arrows.bottom,
+      this.fluids.top.group, this.fluids.bottom.group,
+    );
   }
 
   /** `timeSeconds` is game time, so that everything stands still while paused. */
   sync(game: Game, sel: Selection, timeSeconds: number): void {
     if (game !== this.game) this.clear();
     this.game = game;
+    const dt = Math.max(0, timeSeconds - this.time);
+    this.time = timeSeconds;
     this.syncTowers(game);
     this.syncEnemies(game, timeSeconds);
     this.syncSelection(game, sel);
     this.syncArrows(game);
+    for (const fluid of Object.values(this.fluids)) fluid.update(timeSeconds, dt);
   }
 
   private clear(): void {
@@ -140,6 +157,8 @@ export class World {
     };
     this.root.add(model, view.bar.group);
     this.enemies.set(enemy.id, view);
+    // A bug that just appeared came out of the goo at the start of its trail.
+    this.fluids[enemy.route].splash();
     return view;
   }
 
@@ -151,11 +170,12 @@ export class World {
     model.rotation.y = Math.atan2(ahead.x - behind.x, ahead.y - behind.y);
 
     const [, limbsA, limbsB] = parts;
+    let height = 0.05;
     if (enemy.kind === 'swarm') {
       const flap = Math.sin(time * 55 + enemy.id) * 0.7;
       limbsA.rotation.z = -flap;
       limbsB.rotation.z = flap;
-      model.position.y = 0.05 + Math.sin(time * 5 + enemy.id * 1.7) * 0.1;
+      height += Math.sin(time * 5 + enemy.id * 1.7) * 0.1;
     } else {
       const phase = enemy.distance * STRIDE[enemy.kind] + enemy.id;
       const swing = Math.sin(phase);
@@ -166,12 +186,20 @@ export class World {
         limbsA.rotation.y = swing * 0.22;
         limbsB.rotation.y = -swing * 0.22;
       }
-      model.position.y = 0.05 + Math.abs(Math.cos(phase)) * 0.03;
+      height += Math.abs(Math.cos(phase)) * 0.03;
     }
+
+    // Climbs out of the goo instead of popping into being: it starts small and
+    // below the counter top, and is at full size by the time it leaves the pool.
+    const out = Math.min(1, enemy.distance / EMERGE);
+    const rise = out * out * (3 - 2 * out);
+    model.position.y = height - (1 - rise) * EMERGE_DEPTH;
+    model.scale.setScalar(0.35 + 0.65 * rise);
 
     const wanted = enemy.slowFactor < 1 ? icyMaterial : material;
     if (parts[0].material !== wanted) for (const p of parts) p.material = wanted;
     bar.set(enemy.hp / enemy.maxHp);
+    if (rise < 1) bar.group.visible = false;
     bar.group.position.set(at.x, BAR_HEIGHT[enemy.kind], at.y);
   }
 
@@ -232,7 +260,8 @@ function entranceArrows(route: Route): THREE.Object3D {
     new THREE.Vector2(-0.25, 0.38), new THREE.Vector2(0.02, 0.38), new THREE.Vector2(0.32, 0),
     new THREE.Vector2(0.02, -0.38), new THREE.Vector2(-0.25, -0.38), new THREE.Vector2(0.05, 0),
   ]);
-  for (const distance of [0.2, 0.9, 1.6]) {
+  // Past the pool of goo the bugs crawl out of.
+  for (const distance of [1.5, 2.2, 2.9]) {
     const arrow = flat(new THREE.ShapeGeometry(shape), 0xfff3a0, 1);
     const at = positionAt(distance, route);
     arrow.position.set(at.x, 0.13, at.y);

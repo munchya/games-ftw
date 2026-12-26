@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CAKE } from '../data/map';
 import type { GameEvent } from '../sim/game';
 import type { EnemyKind, Point, TowerKind } from '../sim/types';
 
@@ -114,8 +115,10 @@ export class Effects {
         this.burst(event.at, CRUMB, boss ? 40 : 5, boss ? 1.6 : 1);
         this.floatText(event.at, `+${event.amount}`, boss ? 1.8 : 1);
         if (boss) this.startShake();
-      } else if (event.type === 'leaked' && event.cost > 1) {
-        this.startShake();
+      } else if (event.type === 'leaked') {
+        // A bite of cake is gone.
+        this.burst(CAKE, CRUMB, 4 + event.cost * 3, 1);
+        if (event.cost > 1) this.startShake();
       }
     }
   }

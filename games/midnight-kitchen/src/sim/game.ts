@@ -3,7 +3,7 @@ import { RULES } from '../data/rules';
 import { TOWERS } from '../data/towers';
 import { hpScale, WAVES } from '../data/waves';
 import { canBuild, pathLength, positionAt, SHARED_LENGTH } from './path';
-import { seeded } from './random';
+import { seeded } from '../../../shared/random';
 import { statsAt } from './stats';
 import type { EnemyKind, Point, Route, TowerKind, TowerLevel } from './types';
 

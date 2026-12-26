@@ -27,6 +27,9 @@ export const ROUTES: Record<Route, Point[]> = {
   ],
 };
 
+/** Where the cake sits on the counter. */
+export const CAKE: Point = { x: 21.3, y: 9 };
+
 /** Zones as rectangles of whole tiles, both corners included. */
 export const ZONES: { zone: Zone; from: Point; to: Point }[] = [
   { zone: 'board', from: { x: 11, y: 4 }, to: { x: 12, y: 5 } },

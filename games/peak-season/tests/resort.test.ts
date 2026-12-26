@@ -1,0 +1,134 @@
+import { expect, test } from 'vitest';
+import { CROWD } from '../src/data/guests';
+import type { LiftType } from '../src/data/lifts';
+import { KOPAONIK } from '../src/data/mountains';
+import { perSecond, Resort, STEP } from '../src/sim/resort';
+import { kopaonik, ramp } from './helpers';
+
+const village = { x: 2000, z: 3000 };
+
+function run(resort: Resort, seconds: number, each?: () => void): void {
+  for (let i = 0; i < seconds / STEP; i++) {
+    resort.step();
+    each?.();
+  }
+}
+
+function small(seed = 1, type: LiftType = 'chair'): Resort {
+  const resort = new Resort(ramp(0.2), village, seed);
+  expect(resort.addLift(type, { x: 2000, z: 2900 }, { x: 2000, z: 1900 }).problem).toBeNull();
+  expect(resort.addSlope([{ x: 2040, z: 1900 }, { x: 2400, z: 2500 }, { x: 2100, z: 2950 }]).problem).toBeNull();
+  return resort;
+}
+
+test('nobody comes until there is a way up and back', () => {
+  const resort = new Resort(ramp(0.2), village);
+  run(resort, 20);
+  resort.addLift('chair', { x: 2000, z: 2900 }, { x: 2000, z: 1900 });
+  run(resort, 20);
+  expect(resort.guests).toHaveLength(0);
+});
+
+test('guests ride up, ski down, and go home', () => {
+  const resort = small();
+  const seen = new Set<string>();
+  const ids = new Set<number>();
+  run(resort, 400, () => {
+    for (const g of resort.guests) {
+      seen.add(g.doing);
+      ids.add(g.id);
+    }
+  });
+  expect([...seen].sort()).toEqual(['queuing', 'riding', 'skiing', 'walking']);
+  expect(resort.guests.length).toBeGreaterThan(20);
+  expect(ids.size).toBeGreaterThan(resort.guests.length * 1.5);
+  expect(resort.stars).toBeGreaterThan(1);
+});
+
+test('a lift never carries more than it can', () => {
+  const resort = small(1, 'button');
+  run(resort, 200);
+  expect(resort.lifts[0].carried).toBeGreaterThan(50);
+  expect(resort.lifts[0].carried).toBeLessThanOrEqual(perSecond('button') * 200 + 1);
+});
+
+test('the same seed gives the same day', () => {
+  const days = [small(7), small(7), small(8)].map(resort => {
+    run(resort, 120);
+    return JSON.stringify(resort.guests.map(g => [g.kind, g.at, g.mood]));
+  });
+  expect(days[0]).toBe(days[1]);
+  expect(days[0]).not.toBe(days[2]);
+});
+
+test('removing things under guests strands nobody', () => {
+  for (const which of ['lift', 'slope', 'both'] as const) {
+    const resort = small();
+    run(resort, 150);
+    const [lift, slope] = [resort.lifts[0].id, resort.slopes[0].id];
+    if (which !== 'slope') expect(resort.remove(lift)).toBe(true);
+    if (which !== 'lift') expect(resort.remove(slope)).toBe(true);
+    run(resort, 120);
+    expect(resort.guests).toHaveLength(0);
+    expect(resort.remove(999)).toBe(false);
+  }
+});
+
+test('building more while guests ski keeps them on their way', () => {
+  const resort = small();
+  run(resort, 150);
+  const before = resort.guests.filter(g => g.doing === 'skiing' || g.doing === 'riding').map(g => ({ id: g.id, at: { ...g.at } }));
+  expect(before.length).toBeGreaterThan(10);
+  resort.addSlope([{ x: 1960, z: 1900 }, { x: 1700, z: 2400 }, { x: 1950, z: 2950 }]);
+  for (const { id, at } of before) expect(resort.guests.find(g => g.id === id)?.at).toEqual(at);
+  run(resort, 200);
+  expect(resort.guests.some(g => g.edge?.kind === 'ski' && g.edge.slope.id === resort.slopes[1].id)).toBe(true);
+});
+
+test('variety makes guests happier than one slope', () => {
+  const plain = small();
+  const varied = small();
+  varied.addSlope([{ x: 1960, z: 1900 }, { x: 1600, z: 2400 }, { x: 1900, z: 2950 }]);
+  varied.addSlope([{ x: 1980, z: 1900 }, { x: 1850, z: 2400 }, { x: 1950, z: 2950 }]);
+  varied.addLift('chair', { x: 2060, z: 2900 }, { x: 2100, z: 1900 });
+  for (const resort of [plain, varied]) run(resort, 600);
+  expect(varied.stars!).toBeGreaterThan(plain.stars! + 0.3);
+  expect(plain.worries.map(w => w.complaint.kind)).toContain('fewSlopes');
+});
+
+test('guests who find nothing for them say so', () => {
+  const resort = new Resort(ramp(0.5), village);
+  resort.addLift('chair', { x: 2000, z: 2900 }, { x: 2000, z: 1900 });
+  resort.addSlope([{ x: 2040, z: 1900 }, { x: 2100, z: 2950 }]);
+  run(resort, 200);
+  expect(resort.worries).toContainEqual(expect.objectContaining({ complaint: { kind: 'noSlopes', guest: 'beginner' } }));
+});
+
+test('a big resort fills up, but never past the limit, and nobody gets stuck', () => {
+  const resort = small(1, 'gondola');
+  for (let i = 0; i < 8; i++) {
+    const x = 1500 + i * 130;
+    resort.addLift('fast', { x, z: 2950 }, { x, z: 1500 });
+    resort.addSlope([{ x: x + 20, z: 1500 }, { x: x + 60, z: 2200 }, { x: x + 20, z: 2950 }]);
+  }
+  const longest = new Map<number, number>();
+  let most = 0;
+  run(resort, 900, () => {
+    most = Math.max(most, resort.guests.length);
+    for (const g of resort.guests) longest.set(g.id, (longest.get(g.id) ?? 0) + STEP);
+  });
+  expect(most).toBeGreaterThan(300);
+  expect(most).toBeLessThanOrEqual(CROWD.max);
+  expect(Math.max(...longest.values())).toBeLessThan(600);
+});
+
+test('a first resort on the real Kopaonik works from the village', () => {
+  const resort = new Resort(kopaonik(), KOPAONIK.village);
+  const top = { x: 3000, z: 3100 };
+  expect(resort.addLift('chair', KOPAONIK.village, top).problem).toBeNull();
+  const slope = resort.addSlope([top, { x: 2500, z: 2850 }, KOPAONIK.village]);
+  expect(slope.problem).toBeNull();
+  run(resort, 200);
+  expect(resort.people).toBeGreaterThan(100);
+  expect(resort.network.problems.size).toBe(0);
+});

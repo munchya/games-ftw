@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { Loop } from '../src/ui/loop';
+import { Loop } from '../loop';
 
 function frames(loop: Loop, count: number, gapMs: number): void {
   for (let i = 0; i <= count; i++) loop.frame(1000 + i * gapMs);

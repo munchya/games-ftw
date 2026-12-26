@@ -69,3 +69,17 @@ test('upgrading right after a shot does not squash the tower', () => {
   const tower = models().find(m => m.getObjectByName('head'))!;
   expect(tower.getObjectByName('head')!.scale.z).toBeGreaterThanOrEqual(0.77);
 });
+
+test('a bug climbs out of the goo at the start of its trail', () => {
+  const { world, game, models } = setup();
+  const enemy = place(game, 'normal', 0);
+  world.sync(game, nothing, 0);
+  const model = models()[0];
+  const small = model.scale.x;
+  const low = model.position.y;
+  enemy.distance = 6;
+  world.sync(game, nothing, 0.1);
+  expect(small).toBeLessThan(0.6);
+  expect(model.scale.x).toBe(1);
+  expect(model.position.y).toBeGreaterThan(low + 0.2);
+});

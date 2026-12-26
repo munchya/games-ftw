@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { expect, test } from 'vitest';
-import { ClickTracker, pickTile, tileAt } from '../src/view/picking';
+import { ClickTracker } from '../../shared/clicks';
+import { pickTile, tileAt } from '../src/view/picking';
 
 function camera(x: number, y: number, z: number, aspect = 1.6): PerspectiveCamera {
   const cam = new PerspectiveCamera(45, aspect, 0.1, 200);

@@ -8,7 +8,7 @@ import { statsAt } from '../sim/stats';
 import type { Point, TowerKind, TowerLevel } from '../sim/types';
 import type { Selection } from '../view/world';
 import { type Best, loadBest, saveBest } from './best';
-import type { Loop } from './loop';
+import type { Loop } from '../../../shared/loop';
 import { placePopup } from './popup';
 import type { Sound } from './sound';
 import { waveStatus } from './status';

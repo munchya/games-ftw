@@ -51,3 +51,9 @@ test('nothing shakes when reduced motion is asked for', () => {
   effects.update(1 / 60);
   expect(scene.position.length()).toBe(0);
 });
+
+test('a leak throws crumbs off the cake', () => {
+  const { effects } = setup();
+  effects.add([{ type: 'leaked', cost: 1 }]);
+  expect(effects.liveParticles).toBeGreaterThan(0);
+});

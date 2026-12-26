@@ -1,24 +1,23 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { COLS, ROUTES, ROWS } from '../data/map';
-import { RULES } from '../data/rules';
+import { CAKE, COLS, ROUTES, ROWS } from '../data/map';
 import { pathLength, positionAt, ROUTE_NAMES } from '../sim/path';
 import { zoneModels } from './zones';
 
 export interface Kitchen {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  /** Shrinks the cake as lives are lost. */
-  setLives(lives: number): void;
+  /** Shows the bites the bugs have taken out of the cake. */
+  setBites(eaten: number): void;
   resetCamera(): void;
   resize(width: number, height: number): void;
   render(): void;
 }
 
-const CENTER = new THREE.Vector3(10.6, 0, 4.6);
+const CENTER = new THREE.Vector3(19.5, 0, 8);
 const HOME_DIRECTION = new THREE.Vector3(0, 1, 0.95).normalize();
-const HOME_DISTANCE = 23.5;
+const HOME_DISTANCE = 7;
 /** Aspect ratio at which the home view just fits the counter's width. */
 const FIT_ASPECT = 1.72;
 
@@ -92,9 +91,41 @@ function syrup(): THREE.Group {
   return group;
 }
 
-function cake(): { group: THREE.Group; slice: THREE.Group; cherry: THREE.Object3D } {
+/** Bites per row of the slice, from the point to the crust. */
+export const BITE_ROWS = [1, 2, 4, 5, 8];
+/** One bite for every life. */
+export const BITES = BITE_ROWS.reduce((sum, count) => sum + count, 0);
+
+interface CakeLayer {
+  color: number;
+  /** Bottom of the layer, in the slice's own coordinates. */
+  y: number;
+  height: number;
+  /** How much wider than the sponge the layer is. */
+  overhang: number;
+}
+
+const CAKE_LAYERS: CakeLayer[] = [
+  { color: 0x6b3520, y: 0.02, height: 0.4, overhang: 1 },
+  { color: 0xfff1dc, y: 0.4, height: 0.16, overhang: 1.02 },
+  { color: 0x6b3520, y: 0.54, height: 0.4, overhang: 1 },
+  { color: 0xff8fb8, y: 0.92, height: 0.19, overhang: 1.05 },
+];
+
+/** A cherry sitting on top of one bite. */
+function cherry(): THREE.Group {
   const group = new THREE.Group();
-  group.position.set(21.3, 0, 9);
+  group.add(mesh(new THREE.SphereGeometry(0.2, 20, 14), matte(0xd8122f, 0.2), 0, 1.32, 0));
+  const stem = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 6), matte(0x3f7a2c), 0.05, 1.62, 0);
+  stem.rotation.z = -0.3;
+  group.add(stem);
+  return group;
+}
+
+/** The slice cut into bites, listed in the order they get eaten. */
+function cake(): { group: THREE.Group; bites: THREE.Group[] } {
+  const group = new THREE.Group();
+  group.position.set(CAKE.x, 0, CAKE.y);
   const plate = mesh(new THREE.CylinderGeometry(1.75, 1.2, 0.14, 40), matte(0xe9eef5, 0.25), 0, 0.07, 0);
   const rim = mesh(new THREE.TorusGeometry(1.7, 0.06, 10, 40), matte(0x5b86c4, 0.3), 0, 0.15, 0);
   rim.rotation.x = Math.PI / 2;
@@ -102,26 +133,49 @@ function cake(): { group: THREE.Group; slice: THREE.Group; cherry: THREE.Object3
 
   const slice = new THREE.Group();
   slice.position.y = 0.14;
-  const wedge = new THREE.Shape([new THREE.Vector2(-1.25, 0), new THREE.Vector2(1, -0.85), new THREE.Vector2(1, 0.85)]);
-  const layer = (color: number, y: number, depth: number, scale = 1) => {
-    const geometry = new THREE.ExtrudeGeometry(wedge, { depth, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.03, bevelSegments: 2 });
-    geometry.rotateX(-Math.PI / 2);
-    const m = mesh(geometry, matte(color, 0.7), 0, y, 0);
-    m.scale.set(scale, 1, scale);
-    slice.add(m);
-  };
-  layer(0x6b3520, 0.03, 0.36);
-  layer(0xfff1dc, 0.42, 0.1, 1.02);
-  layer(0x6b3520, 0.55, 0.36);
-  layer(0xff8fb8, 0.94, 0.16, 1.05);
-  const cherry = new THREE.Group();
-  cherry.add(mesh(new THREE.SphereGeometry(0.2, 20, 14), matte(0xd8122f, 0.2), 0.5, 1.32, 0));
-  const stem = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 6), matte(0x3f7a2c), 0.55, 1.62, 0);
-  stem.rotation.z = -0.3;
-  cherry.add(stem);
-  slice.add(cherry);
   group.add(slice);
-  return { group, slice, cherry };
+
+  const block = new THREE.BoxGeometry(1, 1, 1);
+  const tones = new Map<number, THREE.Material>();
+  const tone = (color: number) => {
+    let material = tones.get(color);
+    if (!material) tones.set(color, (material = matte(color, 0.7)));
+    return material;
+  };
+
+  // The slice is a wedge, built from rows of bites that get narrower toward the point.
+  const APEX = -1.25;
+  const LENGTH = 2.25;
+  const BAND = LENGTH / BITE_ROWS.length;
+  const HALF_WIDTH = 0.85;
+  const GAP = 0.006;
+  const bites: THREE.Group[] = [];
+  for (const [row, count] of BITE_ROWS.entries()) {
+    const along = (row + 0.5) * BAND;
+    const width = (2 * HALF_WIDTH * along) / LENGTH;
+    const each = (width - GAP * (count - 1)) / count;
+    // The middle bite of a row goes last, so the cherry stays on until the end.
+    const order = [...Array(count).keys()].sort(
+      (a, b) => Math.abs(b - (count - 1) / 2) - Math.abs(a - (count - 1) / 2),
+    );
+    for (const i of order) {
+      const bite = new THREE.Group();
+      const u = APEX + along;
+      const v = (i - (count - 1) / 2) * (each + GAP);
+      for (const { color, y, height, overhang } of CAKE_LAYERS) {
+        const piece = mesh(block, tone(color), u, y + height / 2, v);
+        // A block spans its whole row in depth and only its own slice across.
+        piece.scale.set((BAND - GAP) * overhang, height, each * overhang);
+        bite.add(piece);
+      }
+      if (row === BITE_ROWS.length - 1 && i === order[order.length - 1]) {
+        bite.add(cherry().translateX(u).translateZ(v));
+      }
+      slice.add(bite);
+      bites.push(bite);
+    }
+  }
+  return { group, bites };
 }
 
 function mug(color: number, x: number, z: number, turn: number): THREE.Group {
@@ -239,7 +293,7 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
   scene.environmentIntensity = 0.12;
   pmrem.dispose();
 
-  const { group: cakeGroup, slice, cherry } = cake();
+  const { group: cakeGroup, bites } = cake();
   scene.add(counter(), syrup(), ...zoneModels(), cakeGroup, backdrop(), ...lights());
   scene.add(mug(0xc94f4f, 2.5, -2.4, 0.6), plates(6, -2.3), utensils(19, -2.5), mug(0x4f7fc9, 22.4, 3.2, -0.8));
 
@@ -269,11 +323,10 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
     scene,
     camera,
     resetCamera,
-    setLives(lives) {
-      const left = lives / RULES.startLives;
-      slice.visible = lives > 0;
-      slice.scale.setScalar(0.35 + 0.65 * left);
-      cherry.visible = left > 0.5;
+    setBites(eaten) {
+      bites.forEach((bite, i) => {
+        bite.visible = i >= eaten;
+      });
     },
     resize(width, height) {
       renderer.setSize(width, height, false);

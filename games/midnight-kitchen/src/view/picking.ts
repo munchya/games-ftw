@@ -2,7 +2,6 @@ import { Box3, type Camera, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { COLS, ROWS } from '../data/map';
 import type { Point } from '../sim/types';
 
-const CLICK_PIXELS = 5;
 const TOWER_HALF_WIDTH = 0.4;
 const TOWER_HEIGHT = 1;
 const counterTop = new Plane(new Vector3(0, 1, 0), 0);
@@ -37,25 +36,4 @@ export function pickTile(ndcX: number, ndcY: number, camera: Camera, towers: rea
     }
   }
   return nearest ?? tileAt(ndcX, ndcY, camera);
-}
-
-/** Tells clicks from camera drags, including drags that end where they began. */
-export class ClickTracker {
-  private start: Point | null = null;
-
-  down(at: Point): void {
-    this.start = at;
-  }
-
-  move(at: Point): void {
-    if (this.start && Math.hypot(at.x - this.start.x, at.y - this.start.y) > CLICK_PIXELS) this.start = null;
-  }
-
-  /** Whether the press that just ended was a click. */
-  up(at: Point): boolean {
-    this.move(at);
-    const clicked = this.start !== null;
-    this.start = null;
-    return clicked;
-  }
 }

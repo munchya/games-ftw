@@ -1,0 +1,114 @@
+import * as THREE from 'three';
+import { MapControls } from 'three/addons/controls/MapControls.js';
+import type { Point, Terrain } from '../sim/terrain';
+import { hitGround } from './picking';
+import { SCALE } from './world';
+
+const HOME_DISTANCE = 34;
+const FIT_ASPECT = 1.6;
+
+export interface Stage {
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  controls: MapControls;
+  resetCamera(): void;
+  /** Call after anything that casts a shadow changes. */
+  refreshShadows(): void;
+  resize(width: number, height: number): void;
+  render(): void;
+  /** The ground under a spot on the screen, in pixels from the top left. */
+  groundAt(x: number, y: number): Point | null;
+  toScreen(p: THREE.Vector3): { x: number; y: number };
+}
+
+/** Throws if the browser cannot create a WebGL context. */
+export function createStage(canvas: HTMLCanvasElement, terrain: Terrain, village: Point): Stage {
+  // Transparent, so the page's sky shows behind the mountain.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+
+  const scene = new THREE.Scene();
+  const middle = (terrain.size * SCALE) / 2;
+  const sun = new THREE.DirectionalLight(0xfff0d6, 2.5);
+  sun.position.set(middle - 45, 62, middle + 28);
+  sun.target.position.set(middle, 14, middle);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.05;
+  Object.assign(sun.shadow.camera, { left: -54, right: 54, top: 54, bottom: -54, near: 1, far: 170 });
+  scene.add(sun, sun.target, new THREE.HemisphereLight(0xe3f0ff, 0x9fb2d0, 1.35));
+
+  const camera = new THREE.PerspectiveCamera(38, FIT_ASPECT, 0.3, 400);
+  const controls = new MapControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.12;
+  controls.minDistance = 3;
+  controls.maxDistance = 130;
+  controls.maxPolarAngle = 1.38;
+  controls.zoomToCursor = true;
+
+  const size = { width: 1, height: 1 };
+  const raycaster = new THREE.Raycaster();
+  const keepOnMap = () => {
+    const t = controls.target;
+    const x = Math.min(terrain.size, Math.max(0, t.x / SCALE));
+    const z = Math.min(terrain.size, Math.max(0, t.z / SCALE));
+    // Moves the camera along, so the view slides instead of turning.
+    const shift = new THREE.Vector3(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE).sub(t);
+    t.add(shift);
+    camera.position.add(shift);
+    const [cx, cz] = [camera.position.x / SCALE, camera.position.z / SCALE];
+    if (terrain.inside({ x: cx, z: cz })) {
+      camera.position.y = Math.max(camera.position.y, terrain.height(cx, cz) * SCALE + 0.5);
+    }
+  };
+
+  return {
+    scene,
+    camera,
+    controls,
+    resetCamera() {
+      controls.enableDamping = false;
+      controls.update();
+      controls.enableDamping = true;
+      const x = village.x + 650;
+      const z = village.z;
+      controls.target.set(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE);
+      const away = HOME_DISTANCE * Math.max(1, FIT_ASPECT / camera.aspect);
+      camera.position.copy(controls.target).add(new THREE.Vector3(-0.42, 0.62, 0.66).normalize().multiplyScalar(away));
+      controls.update();
+    },
+    refreshShadows() {
+      renderer.shadowMap.needsUpdate = true;
+    },
+    resize(width, height) {
+      if (width === 0 || height === 0) return;
+      Object.assign(size, { width, height });
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    },
+    render() {
+      controls.update();
+      keepOnMap();
+      camera.updateMatrixWorld();
+      renderer.render(scene, camera);
+    },
+    groundAt(x, y) {
+      raycaster.setFromCamera(new THREE.Vector2((x / size.width) * 2 - 1, 1 - (y / size.height) * 2), camera);
+      const { origin, direction } = raycaster.ray;
+      return hitGround(terrain, { x: origin.x / SCALE, y: origin.y / SCALE, z: origin.z / SCALE }, direction);
+    },
+    toScreen(p) {
+      const s = p.clone().project(camera);
+      // Behind the camera counts as off the screen.
+      if (s.z > 1) return { x: -9999, y: -9999 };
+      return { x: ((s.x + 1) / 2) * size.width, y: ((1 - s.y) / 2) * size.height };
+    },
+  };
+}
