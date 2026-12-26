@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 const root = fileURLToPath(new URL('./games', import.meta.url));
 
@@ -25,6 +26,8 @@ export default defineConfig({
   plugins: [reloadOneGame],
   // Relative asset URLs, so the built site works from any folder or link.
   base: './',
+  // Some tests play whole winters, which takes GitHub's machines a while.
+  test: { testTimeout: 30_000 },
   build: {
     outDir: '../dist',
     emptyOutDir: true,
