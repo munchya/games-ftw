@@ -15,7 +15,7 @@ snow, transport and saved resort. Summer comes later
   money: the price next to the mouse says what is included.
 - Beginners need green or blue slopes. Everyone dislikes long queues and wants variety.
 - **Buildings** go inside the orange line, which is everywhere houses stand together, with some room around them. The
-  village grows when you build near its border, and guests take a ski bus across it; a mountain hut or ski patrol can also stand near a lift or slope up on
+  village grows when you build near its border, and yellow ski buses take guests across it on the real roads; a mountain hut or ski patrol can also stand near a lift or slope up on
   the mountain. Guests need ski rental and food. Hotels bring more guests. Staff housing and power stations let you
   build more.
 - **Money** has the ski pass price, room and food prices, service, loans, advertising and the weekly report.

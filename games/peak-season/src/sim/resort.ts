@@ -20,6 +20,7 @@ import { buildNetwork, closest, type Edge, type Lift, type Network, type Slope }
 import { findRoad, wayOut } from './road';
 import { along, type PathPoint, planSlope, type SlopePlan, smoothPath } from './slope';
 import { distance, type Point, type Terrain } from './terrain';
+import { Streets } from './streets';
 import { type SavedWeather, Weather } from './weather';
 
 export const STEP = 1 / 60;
@@ -184,6 +185,19 @@ const keyOf = (c: Complaint): string => `${c.kind}:${'id' in c ? c.id : 'guest' 
 export const villageOf = (mountain: Mountain, { village }: Pick<Saved, 'village'>): Point =>
   village && Number.isFinite(village.x) && Number.isFinite(village.z) ? village : mountain.id === 'kopaonik' ? OLD_VILLAGE : mountain.village;
 
+/** A trip by ski bus: on foot to the street, along it, and on foot to the door. */
+interface Trip {
+  to: Point;
+  /** Null if no street leads there. */
+  path: PathPoint[] | null;
+  /** Meters driven. */
+  at: number;
+  /** Where the guest was last, to notice a trip that was given up. */
+  spot: Point;
+}
+
+const streetsOf = new WeakMap<Land, Streets>();
+
 export class Resort {
   readonly lifts: LiftState[] = [];
   readonly slopes: SlopeState[] = [];
@@ -227,6 +241,7 @@ export class Resort {
   readonly land: Land | null;
   /** The resort as it was when this winter began. */
   seasonStart: Saved | null = null;
+  private readonly trips = new WeakMap<Guest, Trip>();
   private readonly random: () => number;
   private readonly complaints = new Map<string, { complaint: Complaint; weight: number }>();
   private nextId = 1;
@@ -1038,11 +1053,63 @@ export class Resort {
     }
   }
 
-  /** Moves a guest on foot; true once they are there. */
+  /** The ski buses on the road now, each with the way it drives. */
+  get skiBuses(): { path: PathPoint[]; at: number }[] {
+    const buses: { path: PathPoint[]; at: number; spot: Point }[] = [];
+    for (const guest of this.guests) {
+      const trip = guest.bus && this.trips.get(guest);
+      // Guests who are at the same spot sit in the same bus.
+      if (trip && trip.path && !buses.some(b => distance(b.spot, guest.at) < 30)) buses.push({ path: trip.path, at: trip.at, spot: guest.at });
+    }
+    return buses;
+  }
+
+  /** The bus trip a guest is on, or a new one if it is far; null if no street leads there. */
+  private tripOf(guest: Guest, to: Point): Trip | null {
+    const now = this.trips.get(guest);
+    if (now && distance(now.to, to) < 1 && distance(now.spot, guest.at) < 60) {
+      now.spot = { ...guest.at };
+      return now;
+    }
+    this.trips.delete(guest);
+    if (!this.land || distance(guest.at, to) <= CROWD.bus.from || !this.area.has(guest.at)) return null;
+    let streets = streetsOf.get(this.land);
+    if (!streets) streetsOf.set(this.land, (streets = new Streets(this.land)));
+    const path = streets.route(guest.at, to);
+    const trip = { to: { ...to }, path, at: 0, spot: { ...guest.at } };
+    this.trips.set(guest, trip);
+    return trip;
+  }
+
+  /** Moves a guest to a place in the village or next to a lift; true once they are there. */
   private walk(guest: Guest, to: Point): boolean {
+    const trip = this.tripOf(guest, to);
+    if (!trip?.path) return this.stroll(guest, to);
+    const length = trip.path[trip.path.length - 1].at;
+    if (trip.at === 0) {
+      guest.bus = false;
+      const every = this.closing ? CROWD.bus.evening : CROWD.bus.every;
+      if (!this.stroll(guest, trip.path[0]) || Math.floor(this.time / every) === Math.floor((this.time - STEP) / every)) return false;
+    }
+    if (trip.at < length) {
+      guest.bus = true;
+      trip.at = Math.min(length, trip.at + CROWD.bus.speed * STEP * CROWD.timeScale * (this.closing ? NIGHT.hurry.bus : 1));
+      guest.at = along(trip.path, trip.at);
+      return false;
+    }
+    guest.bus = false;
+    if (!this.stroll(guest, to, true)) return false;
+    this.trips.delete(guest);
+    return true;
+  }
+
+  /** Moves a guest on foot; true once they are there. */
+  private stroll(guest: Guest, to: Point, short = false): boolean {
     const left = distance(guest.at, to);
-    if (left > CROWD.bus.from && this.area.has(guest.at)) guest.bus = true;
-    const stride = (guest.bus ? CROWD.bus.speed : CROWD.walk) * STEP * CROWD.timeScale;
+    // Where no street leads, a bus nobody sees helps out.
+    if (!short && left > CROWD.bus.from && this.area.has(guest.at)) guest.bus = true;
+    const hurry = this.closing ? NIGHT.hurry[guest.bus ? 'bus' : 'walk'] : 1;
+    const stride = (guest.bus ? CROWD.bus.speed : CROWD.walk) * hurry * STEP * CROWD.timeScale;
     if (left > stride) {
       guest.at = { x: guest.at.x + ((to.x - guest.at.x) * stride) / left, z: guest.at.z + ((to.z - guest.at.z) * stride) / left };
       return false;

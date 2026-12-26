@@ -46,7 +46,8 @@ describe('the village', () => {
     // A hotel by the square: its guests take the bus.
     for (const type of ['housing', 'budgetHotel'] as const) expect(resort.addBuilding(type, { x: type === 'housing' ? 1150 : 1000, z: 4150 }).problem).toBeNull();
     let rode = false;
-    for (let i = 0; i < 160 / STEP; i++) {
+    // Until shortly before the first evening, when people go home.
+    for (let i = 0; i < 125 / STEP; i++) {
       resort.step();
       rode ||= resort.guests.some(g => g.bus);
     }

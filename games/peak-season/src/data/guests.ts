@@ -32,8 +32,8 @@ export const CROWD = {
   loading: 9,
   /** Meters per second on foot, before the time scale. */
   walk: 2.2,
-  /** Across the village guests take the ski bus if it is farther than this many meters. It is this fast. */
-  bus: { from: 350, speed: 9 },
+  /** Across the village guests take the ski bus if it is farther than `from` meters. One leaves every few seconds, more often in the evening. */
+  bus: { from: 350, speed: 9, every: 6, evening: 1.5 },
 };
 
 export const MOOD = {

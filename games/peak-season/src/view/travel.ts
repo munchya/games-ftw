@@ -7,6 +7,7 @@ import { box, dispose, GLASS, merged, painted, SCALE, toy } from './world';
 
 const COACHES = 4;
 const BUSES = 6;
+const SKI_BUSES = 24;
 
 const coach = (front: boolean): THREE.BufferGeometry =>
   merged(
@@ -24,6 +25,16 @@ const bus = (): THREE.BufferGeometry =>
     box(0.043, 0.016, 0.115, 0, 0.042, 0, GLASS),
     box(0.038, 0.004, 0.12, 0, 0.0585, 0, 0xf4f6fa),
     ...[-0.04, 0.04].map(z => box(0.044, 0.014, 0.018, 0, 0.008, z, 0x20242e)),
+  );
+
+/** A short yellow bus with skis on its back. */
+const skiBus = (): THREE.BufferGeometry =>
+  merged(
+    box(0.04, 0.044, 0.1, 0, 0.034, 0, 0xffb703),
+    box(0.041, 0.016, 0.086, 0, 0.042, 0, GLASS),
+    box(0.036, 0.004, 0.092, 0, 0.058, 0, 0xf4f6fa),
+    ...[-0.012, -0.004, 0.004, 0.012].map((x, i) => box(0.004, 0.05, 0.004, x, 0.038, -0.053, [0xe0402f, 0x2f7de1, 0x35a853, 0x23232e][i])),
+    ...[-0.03, 0.03].map(z => box(0.042, 0.014, 0.018, 0, 0.008, z, 0x20242e)),
   );
 
 const plane = (): THREE.BufferGeometry =>
@@ -46,6 +57,7 @@ export class TravelView {
   private shown: PathPoint[] | null = null;
   private readonly coaches = Array.from({ length: COACHES }, (_, i) => new THREE.Mesh(coach(i === 0), toy));
   private readonly buses = Array.from({ length: BUSES }, () => new THREE.Mesh(bus(), toy));
+  private readonly skiBuses = ((shape) => Array.from({ length: SKI_BUSES }, () => new THREE.Mesh(shape, toy)))(skiBus());
   private readonly plane = new THREE.Mesh(plane(), toy);
   private readonly rail = new THREE.MeshStandardMaterial({ ...onGround, roughness: 0.9 });
   private readonly sleepers = new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.9 });
@@ -55,7 +67,7 @@ export class TravelView {
     private readonly resort: Resort,
   ) {
     this.sky = Math.max(...terrain.heights) * SCALE + 9;
-    this.group.add(...this.coaches, ...this.buses, this.plane);
+    this.group.add(...this.coaches, ...this.buses, ...this.skiBuses, this.plane);
   }
 
   sync(): void {
@@ -120,6 +132,14 @@ export class TravelView {
       const covered = (time * 52 + (i * length) / BUSES) % length;
       this.place(mesh, road, climbing ? length - covered : covered, climbing ? -1 : 1, 3.6, 1.5);
       mesh.scale.setScalar(big);
+    });
+
+    const driving = resort.skiBuses;
+    this.skiBuses.forEach((mesh, i) => {
+      mesh.visible = i < driving.length;
+      if (!mesh.visible) return;
+      this.place(mesh, driving[i].path, driving[i].at, 1, 2.6, 1.5);
+      mesh.scale.setScalar(big * 1.15);
     });
 
     const trains = rail !== null && resort.trainRuns;
