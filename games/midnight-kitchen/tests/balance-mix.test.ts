@@ -31,3 +31,11 @@ test('spreading out beats defending only the middle or only the left', () => {
   expect(wins(half)).toBeGreaterThan(wins(none));
   expect(wins(half)).toBeGreaterThan(wins(all));
 });
+
+test('powers help as a last defence, but do not win on their own or save every bite', () => {
+  const helped = PLANS.flatMap(plan => SEEDS.map(seed => playBot(TOWER_KINDS, { ...plan, left: 'half', powersFrom: 3 }, seed)));
+  expect(wins(helped)).toBeGreaterThanOrEqual(wins(half));
+  expect(helped.every(r => r.lives < 20)).toBe(true);
+  expect(playBot([], { upgradeFrom: 8, early: false, powersFrom: 1 }).cleared).toBeLessThan(5);
+  // Many whole games, which take a while on a slow machine.
+}, 30_000);

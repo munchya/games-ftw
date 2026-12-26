@@ -7,14 +7,19 @@ const TOWER_HEIGHT = 1;
 const counterTop = new Plane(new Vector3(0, 1, 0), 0);
 const raycaster = new Raycaster();
 
-/** The tile under a pointer given in normalized device coordinates (-1 to 1). */
-export function tileAt(ndcX: number, ndcY: number, camera: Camera): Point | null {
+/** The spot on the counter under a pointer given in normalized device coordinates (-1 to 1). */
+export function spotAt(ndcX: number, ndcY: number, camera: Camera): Point | null {
   raycaster.setFromCamera(new Vector2(ndcX, ndcY), camera);
   const hit = raycaster.ray.intersectPlane(counterTop, new Vector3());
-  if (!hit) return null;
+  return hit && { x: hit.x, y: hit.z };
+}
+
+export function tileAt(ndcX: number, ndcY: number, camera: Camera): Point | null {
+  const spot = spotAt(ndcX, ndcY, camera);
+  if (!spot) return null;
   // Adding 0 turns -0 into 0.
-  const x = Math.round(hit.x) + 0;
-  const y = Math.round(hit.z) + 0;
+  const x = Math.round(spot.x) + 0;
+  const y = Math.round(spot.y) + 0;
   return x >= 0 && x < COLS && y >= 0 && y < ROWS ? { x, y } : null;
 }
 

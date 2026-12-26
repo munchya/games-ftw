@@ -8,7 +8,7 @@ import type { Point } from './sim/types';
 import { Panel } from './ui/panel';
 import { Sound } from './ui/sound';
 import { Effects } from './view/effects';
-import { pickTile } from './view/picking';
+import { pickTile, spotAt } from './view/picking';
 import { createKitchen, type Kitchen } from './view/scene';
 import { type Selection, World } from './view/world';
 
@@ -16,20 +16,20 @@ const stage = document.querySelector<HTMLElement>('#stage')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 
 function start(kitchen: Kitchen): void {
-  const newGame = () => new Game(Math.floor(Math.random() * 2 ** 32));
-  let game = newGame();
   const world = new World(kitchen.scene);
   const effects = new Effects(kitchen.scene, kitchen.camera, {
     calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   });
   const sound = new Sound();
   const flash = document.querySelector<HTMLElement>('#flash')!;
-  const sel: Selection = { tile: null, preview: null };
+  const sel: Selection = { tile: null, preview: null, power: null, aim: null };
   let time = 0;
   const loop = new Loop(() => {
     game.step();
     time += STEP;
   });
+  const newGame = () => new Game(Math.floor(Math.random() * 2 ** 32), () => loop.paused);
+  let game = newGame();
 
   const panel = new Panel(stage, () => game, loop, sel, sound, {
     restart() {
@@ -49,21 +49,29 @@ function start(kitchen: Kitchen): void {
 
   const clicks = new ClickTracker();
   const pointer = (event: PointerEvent): Point => ({ x: event.clientX, y: event.clientY });
+  /** In normalized device coordinates. */
+  const onCanvas = (event: PointerEvent): [number, number] => {
+    const rect = canvas.getBoundingClientRect();
+    return [((event.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((event.clientY - rect.top) / rect.height) * 2];
+  };
   canvas.addEventListener('pointerdown', event => {
     if (event.isPrimary && event.button === 0) clicks.down(pointer(event));
   });
   canvas.addEventListener('pointermove', event => {
     if (event.isPrimary) clicks.move(pointer(event));
+    sel.aim = spotAt(...onCanvas(event), kitchen.camera);
+  });
+  canvas.addEventListener('pointerleave', () => {
+    sel.aim = null;
   });
   canvas.addEventListener('pointerup', event => {
     if (!event.isPrimary || !clicks.up(pointer(event))) return;
-    const rect = canvas.getBoundingClientRect();
-    const tile = pickTile(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      1 - ((event.clientY - rect.top) / rect.height) * 2,
-      kitchen.camera,
-      game.towers,
-    );
+    if (sel.power) {
+      const spot = spotAt(...onCanvas(event), kitchen.camera);
+      if (spot) panel.usePower(spot);
+      return;
+    }
+    const tile = pickTile(...onCanvas(event), kitchen.camera, game.towers);
     panel.select(tile && isBuildable(tile.x, tile.y) ? tile : null);
   });
 

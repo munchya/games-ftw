@@ -1,4 +1,5 @@
 import { COLS, ROWS } from '../src/data/map';
+import { POWER_KINDS, POWERS } from '../src/data/powers';
 import { TOWERS } from '../src/data/towers';
 import { Game, type Phase } from '../src/sim/game';
 import { canBuild, pathLength, positionAt, ROUTE_NAMES, SHARED_LENGTH } from '../src/sim/path';
@@ -12,6 +13,8 @@ export interface Style {
   early: boolean;
   /** Which of its towers, by building order, go to the two trails on the left. */
   left?: 'none' | 'half' | 'all';
+  /** Uses a power when this many bugs fit in its circle on the last tiles before the cake. */
+  powersFrom?: number;
 }
 
 type Focus = 'middle' | 'left';
@@ -62,6 +65,21 @@ function buy(game: Game, kinds: TowerKind[], built: number, { upgradeFrom, left 
   return tile && game.build(kind, tile.x, tile.y) ? 'built' : null;
 }
 
+const LAST_TILES = 9;
+
+/** Uses each power on the thickest crowd near the cake, if there is one worth it. */
+function usePowers(game: Game, from: number): void {
+  for (const kind of POWER_KINDS) {
+    if (game.powerState(kind) !== 'ready') continue;
+    const places = game.enemies.filter(e => pathLength(e.route) - e.distance < LAST_TILES).map(e => positionAt(e.distance, e.route));
+    const crowd = (at: Point) => places.filter(p => Math.hypot(p.x - at.x, p.y - at.y) <= (POWERS[kind].radius || LAST_TILES)).length;
+    const best = places.map(at => ({ at, size: crowd(at) })).sort((a, b) => b.size - a.size)[0];
+    if (!best || best.size < from) continue;
+    if (kind === 'rush') game.usePower(kind);
+    else game.usePower(kind, best.at);
+  }
+}
+
 /** A plain, unclever player. */
 export function playBot(kinds: TowerKind[], style: Style = { upgradeFrom: 8, early: false }, seed = 1): { cleared: number; lives: number; phase: Phase } {
   const game = new Game(seed);
@@ -71,6 +89,7 @@ export function playBot(kinds: TowerKind[], style: Style = { upgradeFrom: 8, ear
       if (bought === 'built') built++;
     }
     if (game.phase === 'ready' || style.early) game.startWave();
+    if (style.powersFrom && game.enemies.length >= style.powersFrom) usePowers(game, style.powersFrom);
     game.step();
     game.drainEvents();
   }

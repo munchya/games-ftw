@@ -4,7 +4,7 @@ import { Game } from '../src/sim/game';
 import { type Selection, World } from '../src/view/world';
 import { place } from './helpers';
 
-const nothing: Selection = { tile: null, preview: null };
+const nothing: Selection = { tile: null, preview: null, power: null, aim: null };
 
 function setup() {
   const scene = new Scene();
@@ -66,8 +66,9 @@ test('upgrading right after a shot does not squash the tower', () => {
   game.step();
   game.upgrade(id);
   world.sync(game, nothing, 0);
-  const tower = models().find(m => m.getObjectByName('head'))!;
-  expect(tower.getObjectByName('head')!.scale.z).toBeGreaterThanOrEqual(0.77);
+  const gun = models().find(m => m.getObjectByName('head'))!.getObjectByName('gun')!;
+  expect(gun.scale.y).toBeGreaterThanOrEqual(0.75);
+  expect(Math.abs(gun.position.z)).toBeLessThan(0.3);
 });
 
 test('a bug climbs out of the goo at the start of its trail', () => {
@@ -82,4 +83,40 @@ test('a bug climbs out of the goo at the start of its trail', () => {
   expect(small).toBeLessThan(0.6);
   expect(model.scale.x).toBe(1);
   expect(model.position.y).toBeGreaterThan(low + 0.2);
+});
+
+test('a killed bug tumbles for a moment, one that leaks is gone at once', () => {
+  const { world, game, models } = setup();
+  const killed = place(game, 'normal', 5);
+  world.sync(game, nothing, 0);
+  killed.hp = 0;
+  game.enemies.length = 0;
+  world.sync(game, nothing, 0.1);
+  expect(models()).toHaveLength(1);
+  world.sync(game, nothing, 1);
+  expect(models()).toHaveLength(0);
+});
+
+test('a frozen bug sits in an ice cube until it thaws', () => {
+  const { world, game, models } = setup();
+  const enemy = place(game, 'fast', 5);
+  const cube = () => models()[0].getObjectByName('ice')!.visible;
+  world.sync(game, nothing, 0);
+  expect(cube()).toBe(false);
+  enemy.frozenLeft = 2;
+  world.sync(game, nothing, 0.1);
+  expect(cube()).toBe(true);
+  enemy.frozenLeft = 0;
+  world.sync(game, nothing, 0.2);
+  expect(cube()).toBe(false);
+});
+
+test('a tower turns to a bug before it fires', () => {
+  const { world, game, models } = setup();
+  game.build('sniper', 2, 2);
+  place(game, 'normal', 3);
+  for (let i = 0; i <= 60; i++) world.sync(game, nothing, i / 60);
+  // The bug is straight up the map, which is -z.
+  const { y } = models().find(m => m.getObjectByName('head'))!.getObjectByName('head')!.rotation;
+  expect(Math.abs(y)).toBeCloseTo(Math.PI, 1);
 });

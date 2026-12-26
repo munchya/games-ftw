@@ -314,6 +314,15 @@ p {
   font-weight: 650;
 }
 
+.paused-hint {
+  padding: 0.35rem 0.6rem;
+  border-radius: 8px;
+  background: #33203a;
+  color: #fff7e8;
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
 .on-board {
   background: #f0d3a4;
   color: #5a3510;
@@ -368,6 +377,107 @@ p {
 
 .dock > * {
   pointer-events: auto;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.powers {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.power {
+  --tone: #5cc4ff;
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 0.55rem;
+  align-items: center;
+  padding: 0.4rem 0.9rem 0.4rem 0.55rem;
+  overflow: hidden;
+  border-color: var(--tone);
+  border-radius: 14px;
+  background: rgb(15 22 44 / 0.92);
+  line-height: 1.25;
+  text-align: left;
+}
+
+.power.blast {
+  --tone: #ff9a4c;
+}
+
+.power.rush {
+  --tone: #ff6fb5;
+}
+
+.power.active {
+  background: color-mix(in srgb, var(--tone) 40%, #0f162c);
+  opacity: 1;
+}
+
+.power kbd {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 8px;
+  background: var(--tone);
+  color: #101830;
+  font: inherit;
+  font-weight: 800;
+}
+
+.power .name {
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.power .note {
+  color: #b9c5e6;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fills up while the power comes back. */
+.power::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--tone);
+  content: '';
+  transform: scaleX(calc(1 - var(--cooling, 0)));
+  transform-origin: left;
+}
+
+.power[data-state='locked']::after {
+  content: none;
+}
+
+.power[data-state='ready']:not(:disabled) {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--tone) 45%, transparent);
+}
+
+.power[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--tone) 35%, #0f162c);
+}
+
+.aiming-power #view {
+  cursor: crosshair;
+}
+
+.aiming {
+  padding: 0.5rem 1rem;
+  border-radius: 14px;
+  background: rgb(15 22 44 / 0.88);
+  font-size: 0.9375rem;
+  pointer-events: none;
 }
 
 .help {
@@ -440,5 +550,39 @@ p {
 
   .stat strong {
     font-size: 1.125rem;
+  }
+}
+
+/* One low row of controls, so they do not cover the counter. */
+@media (max-width: 800px), (max-height: 520px) {
+  .controls {
+    gap: 0.35rem;
+  }
+
+  .powers {
+    gap: 0.35rem;
+  }
+
+  .power {
+    grid-template-columns: auto;
+    padding: 0.2rem 0.6rem;
+  }
+
+  .power kbd {
+    display: none;
+  }
+
+  .power .name,
+  .power .note {
+    font-size: 0.75rem;
+  }
+
+  .toolbar button {
+    padding-inline: 0.55rem;
+    font-size: 0.8125rem;
+  }
+
+  .toolbar button.quiet {
+    padding-inline: 0.35rem;
   }
 }

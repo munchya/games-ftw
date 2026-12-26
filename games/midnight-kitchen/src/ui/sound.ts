@@ -1,5 +1,5 @@
 import type { GameEvent } from '../sim/game';
-import type { TowerKind } from '../sim/types';
+import type { PowerKind, TowerKind } from '../sim/types';
 
 const MAX_PER_FRAME = 6;
 /** Two sounds of one kind closer than this just get louder, so the second is dropped. */
@@ -7,7 +7,9 @@ const MIN_GAP_SECONDS = 0.045;
 const VOLUME = 0.32;
 
 /** Most important first. */
-const PRIORITY: GameEvent['type'][] = ['won', 'lost', 'leaked', 'waveStarted', 'waveCleared', 'killed', 'shot'];
+const PRIORITY: GameEvent['type'][] = [
+  'won', 'lost', 'power', 'unlocked', 'leaked', 'waveStarted', 'waveCleared', 'built', 'upgraded', 'sold', 'killed', 'shot',
+];
 
 /** The events worth hearing in one frame. */
 export function audible(events: GameEvent[]): GameEvent[] {
@@ -80,9 +82,31 @@ export class Sound {
         return this.tune([523, 659, 784, 1047, 784, 1047], 0.15);
       case 'lost':
         return this.tune([392, 330, 262, 196], 0.22);
+      case 'power':
+        return this.power(event.power);
+      case 'unlocked':
+        return this.tune([659, 784, 988, 1319], 0.09);
+      case 'built':
+        this.tone({ from: 170, to: 80, seconds: 0.1, gain: 0.35 });
+        return this.hiss(0.05, 0.12, 700);
+      case 'upgraded':
+        return this.tune([587, 880, 1175], 0.06);
+      case 'sold':
+        return this.tune([880, 660], 0.06);
       case 'hit':
         return;
     }
+  }
+
+  private power(kind: PowerKind): void {
+    if (kind === 'rush') return this.tune([523, 659, 784, 1047, 1319, 1568], 0.05);
+    if (kind === 'freeze') {
+      this.hiss(0.45, 0.4, 5200);
+      return [2093, 1568, 2637].forEach((f, i) => this.tone({ from: f, to: f * 0.7, seconds: 0.5, gain: 0.12, delay: i * 0.05 }));
+    }
+    this.tone({ from: 120, to: 34, seconds: 0.5, gain: 0.8 });
+    this.hiss(0.48, 0.6, 1100);
+    return this.tone({ from: 1900, to: 2500, seconds: 0.4, gain: 0.07 });
   }
 
   private shot(kind: TowerKind): void {

@@ -1,11 +1,12 @@
-import { MELTS, TOWER_HINTS, TOWER_NAMES, ZONE_HINTS } from '../data/names';
+import { MELTS, PAUSED, POWER_HINTS, POWER_NAMES, TOWER_HINTS, TOWER_NAMES, ZONE_HINTS } from '../data/names';
+import { POWER_KINDS, POWERS } from '../data/powers';
 import { RULES } from '../data/rules';
 import { TOWER_KINDS, TOWERS } from '../data/towers';
 import { WAVES } from '../data/waves';
 import type { Game, Tower } from '../sim/game';
 import { canBuild, zoneAt } from '../sim/path';
 import { statsAt } from '../sim/stats';
-import type { Point, TowerKind, TowerLevel } from '../sim/types';
+import type { Point, PowerKind, TowerKind, TowerLevel } from '../sim/types';
 import type { Selection } from '../view/world';
 import { type Best, loadBest, saveBest } from './best';
 import type { Loop } from '../../../shared/loop';
@@ -61,6 +62,8 @@ export class Panel {
   private readonly mute: HTMLButtonElement;
   private readonly restart: HTMLButtonElement;
   private readonly toolbar: HTMLElement;
+  private readonly powers: { kind: PowerKind; use: HTMLButtonElement; note: HTMLElement }[];
+  private readonly aiming = el('p', 'aiming');
   private readonly board: HTMLElement;
   private readonly help: HTMLElement;
   private readonly popup = el('section', 'popup');
@@ -105,7 +108,7 @@ export class Panel {
       el('div', 'stat', el('span', '', 'Wave'), this.wave),
       el('div', 'status', this.statusTitle, this.statusDetail, el('div', 'progress', this.progress)),
     );
-    this.pausedNote = button('paused-note', () => this.togglePause(), 'Paused. Click to carry on.');
+    this.pausedNote = button('paused-note', () => this.togglePause(), 'Paused. ', PAUSED);
     this.help = el(
       'div',
       'help',
@@ -122,11 +125,18 @@ export class Panel {
       this.mute,
       this.restart,
     );
+    this.powers = POWER_KINDS.map((kind, i) => {
+      const note = el('span', 'note');
+      const use = button(`power ${kind}`, () => this.choosePower(kind), el('kbd', '', String(i + 1)), el('span', 'name', POWER_NAMES[kind]), note);
+      return { kind, use, note };
+    });
     this.popup.setAttribute('aria-label', 'Tower');
-    root.append(this.board, this.popup, el('div', 'dock', this.help, this.pausedNote, this.toolbar), this.ending);
+    root.append(this.board, this.popup, el('div', 'dock', this.help, this.aiming, this.pausedNote, el('div', 'controls', el('div', 'powers', ...this.powers.map(p => p.use)), this.toolbar)), this.ending);
 
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') this.select(null);
+      const power = POWER_KINDS[Number(event.key) - 1];
+      if (power && !event.repeat && !event.metaKey && !event.ctrlKey) this.choosePower(power);
       if (event.key === ' ' && !(event.target instanceof HTMLButtonElement)) {
         event.preventDefault();
         if (!event.repeat) this.togglePause();
@@ -137,6 +147,25 @@ export class Panel {
   select(tile: Selection['tile']): void {
     this.sel.tile = tile;
     this.sel.preview = null;
+    this.sel.power = null;
+  }
+
+  /** Uses the chosen power on a spot. */
+  usePower(at: Point): void {
+    if (this.sel.power && this.game().usePower(this.sel.power, at)) this.sel.power = null;
+  }
+
+  /** The next click on the counter uses it, unless it needs no spot; choosing it again puts it back. */
+  private choosePower(kind: PowerKind): void {
+    const game = this.game();
+    if (!game.canChange || game.powerState(kind) !== 'ready') return;
+    if (kind === 'rush') {
+      game.usePower(kind);
+      return;
+    }
+    const chosen = this.sel.power === kind ? null : kind;
+    this.select(null);
+    this.sel.power = chosen;
   }
 
   update(): void {
@@ -150,10 +179,10 @@ export class Panel {
     setText(this.statusDetail, status.detail);
     this.progress.style.width = `${status.progress * 100}%`;
 
-    const canStart = game.phase === 'ready' || game.phase === 'countdown';
+    const between = game.phase === 'ready' || game.phase === 'countdown';
     const bonus = game.earlyBonus();
-    this.start.disabled = !canStart;
-    setText(this.start, game.over ? 'Game over' : !canStart ? 'Wave under way' : bonus > 0 ? `Start wave (+${bonus})` : 'Start wave');
+    this.start.disabled = !between || !game.canChange;
+    setText(this.start, game.over ? 'Game over' : !between ? 'Wave under way' : bonus > 0 ? `Start wave (+${bonus})` : 'Start wave');
     this.pause.disabled = game.over;
     setText(this.pause, this.loop.paused ? 'Resume' : 'Pause');
     setText(this.speed, this.loop.speed === 1 ? '1x' : '2x');
@@ -163,8 +192,29 @@ export class Panel {
     this.help.hidden = game.wave > 0 || this.sel.tile !== null || this.loop.paused;
     this.pausedNote.hidden = !this.loop.paused || game.over;
 
+    this.updatePowers(game);
     this.updatePopup(game);
     this.updateEnding(game);
+  }
+
+  private updatePowers(game: Game): void {
+    // The wave may end, or the game pause, while the player is still aiming.
+    if (this.sel.power && (!game.canChange || game.powerState(this.sel.power) !== 'ready')) this.sel.power = null;
+    this.root.classList.toggle('aiming-power', this.sel.power !== null);
+    this.aiming.hidden = this.sel.power === null;
+    if (this.sel.power) setText(this.aiming, `${POWER_HINTS[this.sel.power]} Escape cancels.`);
+    for (const { kind, use, note } of this.powers) {
+      const { cost, cooldown, unlockAfter } = POWERS[kind];
+      const state = game.powerState(kind);
+      const left = game.powerCooldown[kind];
+      use.disabled = state !== 'ready' || !game.canChange;
+      use.dataset.state = state;
+      const active = kind === 'rush' && game.rushLeft > 0;
+      use.classList.toggle('active', active);
+      use.setAttribute('aria-pressed', String(this.sel.power === kind));
+      use.style.setProperty('--cooling', String(left / cooldown));
+      setText(note, active ? `${Math.ceil(game.rushLeft)} s to go` : state === 'locked' ? `Clear wave ${unlockAfter}` : state === 'cooling' ? `${Math.ceil(left)} s` : `${cost} crumbs`);
+    }
   }
 
   /** A button in the popup, which changes under the pointer after every click. */
@@ -261,9 +311,12 @@ export class Panel {
       buy.addEventListener('focus', preview(kind));
       return { item, buy, cost, allowed: canBuild(kind, at.x, at.y) };
     });
-    this.popup.replaceChildren(this.header('Pick a tower'), ...zoneNote(at), el('ul', 'shop', ...items.map(i => i.item)), hint);
+    const paused = pausedHint();
+    this.popup.replaceChildren(this.header('Pick a tower'), ...zoneNote(at), el('ul', 'shop', ...items.map(i => i.item)), hint, paused);
     this.refreshPopup = () => {
-      for (const { buy, cost, allowed } of items) buy.disabled = !allowed || this.game().gold < cost;
+      for (const { buy, cost, allowed } of items) buy.disabled = !allowed || !this.game().canChange || this.game().gold < cost;
+      paused.hidden = !this.loop.paused;
+      hint.hidden = this.loop.paused;
       const { preview } = this.sel;
       setText(hint, !preview ? 'Point at one to see its range.' : canBuild(preview, at.x, at.y) ? TOWER_HINTS[preview] : MELTS);
     };
@@ -283,14 +336,19 @@ export class Panel {
       () => this.game().sell(tower.id),
       `Sell (+${this.game().sellValue(tower.id)})`,
     );
+    const paused = pausedHint();
     this.popup.replaceChildren(
       this.header(TOWER_NAMES[tower.kind], `Level ${tower.level + 1} of 3`),
       ...zoneNote(tower),
       statTable(stats, next),
       el('div', 'actions', upgrade, sell),
+      paused,
     );
     this.refreshPopup = () => {
-      upgrade.disabled = cost === null || this.game().gold < cost;
+      const { canChange, gold } = this.game();
+      upgrade.disabled = !canChange || cost === null || gold < cost;
+      sell.disabled = !canChange;
+      paused.hidden = !this.loop.paused;
     };
   }
 
@@ -314,6 +372,11 @@ export class Panel {
       ),
     );
   }
+}
+
+/** Stands in the popup while its buttons are off. */
+function pausedHint(): HTMLElement {
+  return el('p', 'paused-hint', PAUSED);
 }
 
 /** Names the tile's zone and what it does, if it has one. */

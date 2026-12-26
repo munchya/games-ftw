@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { GameEvent } from '../src/sim/game';
 import { audible } from '../src/ui/sound';
 
-const shot: GameEvent = { type: 'shot', kind: 'arrow', from: { x: 0, y: 0 }, to: { x: 1, y: 0 } };
+const shot: GameEvent = { type: 'shot', kind: 'arrow', level: 0, from: { x: 0, y: 0 }, to: { x: 1, y: 0 } };
 
 test('plays at most six sounds a frame and keeps the important ones', () => {
   const events: GameEvent[] = [...Array<GameEvent>(20).fill(shot), { type: 'leaked', cost: 1 }, { type: 'lost' }];

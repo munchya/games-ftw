@@ -1,4 +1,4 @@
-import type { EnemyKind, TowerKind, Zone } from '../sim/types';
+import type { AimedPower, EnemyKind, PowerKind, TowerKind, Zone } from '../sim/types';
 
 export const TOWER_NAMES: Record<TowerKind, string> = {
   arrow: 'Toothpick Launcher',
@@ -21,6 +21,19 @@ export const TOWER_HINTS: Record<TowerKind, string> = {
   frost: 'Slows bugs down.',
   sniper: 'Reaches far and pierces beetle shells.',
 };
+
+export const POWER_NAMES: Record<PowerKind, string> = {
+  freeze: 'Deep Freeze',
+  blast: 'Boiling Kettle',
+  rush: 'Sugar Rush',
+};
+
+export const POWER_HINTS: Record<AimedPower, string> = {
+  freeze: 'Click the counter to freeze every bug in the circle.',
+  blast: 'Click the counter to scald every bug in the circle.',
+};
+
+export const PAUSED = 'Resume the game to make changes.';
 
 /** Singular, then plural, for use inside a sentence. */
 export const ENEMY_COUNTED: Record<EnemyKind, [string, string]> = {

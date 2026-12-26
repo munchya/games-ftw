@@ -1,209 +1,24 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { EnemyKind, TowerKind } from '../sim/types';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import type { EnemyKind } from '../sim/types';
+import { bake, ball, box, cached, FORWARD, type Part, solid, tube, type Vec } from './bake';
 
 /*
- * Every model is baked into two or three meshes with vertex colors, so a big
- * swarm stays cheap to draw. Models face +z and stand on y = 0.
- *
- * Towers have a still 'base' and a turning 'head'.
- * Enemies have a 'body' and two limb sets, 'limbsA' and 'limbsB', that move in turn.
+ * The bugs. They face +z and stand on y = 0, and have a 'body' and two limb
+ * sets, 'limbsA' and 'limbsB', that move in turn.
  */
 
-type Vec = [number, number, number];
-
-interface Part {
-  geometry: THREE.BufferGeometry;
-  color: number;
-  at?: Vec;
-  turn?: Vec;
-  scale?: Vec;
-}
-
-export const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 });
-export const icyMaterial = new THREE.MeshStandardMaterial({
-  vertexColors: true,
-  color: 0x9fd8ff,
-  emissive: 0x2f8fe0,
-  emissiveIntensity: 0.75,
-  roughness: 0.2,
+/** Clear enough to see who is inside. */
+const cubeMaterial = new THREE.MeshPhysicalMaterial({
+  color: 0xc8edff,
+  emissive: 0x2a93e6,
+  emissiveIntensity: 0.35,
+  roughness: 0.05,
+  clearcoat: 1,
+  transparent: true,
+  opacity: 0.4,
+  depthWrite: false,
 });
-
-function bake(parts: Part[]): THREE.BufferGeometry {
-  const color = new THREE.Color();
-  const matrix = new THREE.Matrix4();
-  const pieces = parts.map(({ geometry, color: hex, at = [0, 0, 0], turn = [0, 0, 0], scale = [1, 1, 1] }) => {
-    const piece = geometry.index ? geometry.toNonIndexed() : geometry.clone();
-    piece.deleteAttribute('uv');
-    matrix.compose(
-      new THREE.Vector3(...at),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn)),
-      new THREE.Vector3(...scale),
-    );
-    piece.applyMatrix4(matrix);
-    color.set(hex);
-    const count = piece.getAttribute('position').count;
-    const colors = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) color.toArray(colors, i * 3);
-    piece.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    return piece;
-  });
-  return mergeGeometries(pieces);
-}
-
-const ball = (r: number) => new THREE.SphereGeometry(r, 16, 12);
-const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
-const tube = (top: number, bottom: number, h: number, sides = 20) => new THREE.CylinderGeometry(top, bottom, h, sides);
-const FORWARD: Vec = [Math.PI / 2, 0, 0];
-
-const GOLD = 0xffc83d;
-
-// ---------- Towers ----------
-
-interface TowerGeometry {
-  base: THREE.BufferGeometry;
-  head: THREE.BufferGeometry;
-  /** Height the head turns at. */
-  pivot: number;
-}
-
-/** One gold bead per upgrade, on the front of the base. */
-function beads(level: number, y: number, z: number): Part[] {
-  return Array.from({ length: level }, (_, i) => ({
-    geometry: ball(0.065),
-    color: GOLD,
-    at: [(i - (level - 1) / 2) * 0.18, y, z] as Vec,
-  }));
-}
-
-function toothpickLauncher(level: number): TowerGeometry {
-  const cork = 0xd9a56b;
-  const base = [
-    { geometry: tube(0.36, 0.42, 0.34), color: cork, at: [0, 0.17, 0] as Vec },
-    { geometry: tube(0.1, 0.1, 0.3), color: 0x6e4a30, at: [0, 0.45, 0] as Vec },
-    ...beads(level, 0.2, 0.4),
-  ];
-  const head: Part[] = [];
-  const barrels = level === 2 ? [-0.2, 0.2] : [0];
-  for (const x of barrels) {
-    head.push({ geometry: box(0.36, 0.34, 0.62), color: 0xe23d3d, at: [x, 0, 0] });
-    head.push({ geometry: box(0.37, 0.1, 0.63), color: 0xfff3df, at: [x, 0, 0] });
-    if (level > 0) head.push({ geometry: box(0.4, 0.38, 0.08), color: GOLD, at: [x, 0, 0.28] });
-    for (const [dx, dy] of [[-0.09, 0.08], [0.09, 0.08], [-0.09, -0.08], [0.09, -0.08], [0, 0]]) {
-      head.push({ geometry: tube(0.022, 0.022, 0.5, 6), color: 0xf3d9a4, at: [x + dx, dy, 0.45], turn: FORWARD });
-      head.push({ geometry: new THREE.ConeGeometry(0.022, 0.1, 6), color: 0xc99a5b, at: [x + dx, dy, 0.75], turn: FORWARD });
-    }
-  }
-  return { base: bake(base), head: bake(head), pivot: 0.72 };
-}
-
-function popcornPopper(level: number): TowerGeometry {
-  const base = [
-    { geometry: tube(0.4, 0.44, 0.16), color: 0x3b3f4c, at: [0, 0.08, 0] as Vec },
-    { geometry: tube(0.12, 0.2, 0.2), color: 0x6b7284, at: [0, 0.25, 0] as Vec },
-    ...beads(level, 0.1, 0.43),
-  ];
-  const tilt = 0.45;
-  const spin = (local: Vec): Vec => {
-    const v = new THREE.Vector3(...local).applyAxisAngle(new THREE.Vector3(1, 0, 0), tilt);
-    return [v.x, v.y, v.z];
-  };
-  const head: Part[] = [];
-  const size = 0.34 + level * 0.035;
-  // A striped bucket, one slat per stripe.
-  const slats = 12;
-  for (let i = 0; i < slats; i++) {
-    const angle = (i / slats) * Math.PI * 2;
-    const geometry = new THREE.CylinderGeometry(size, size * 0.75, 0.6, 3, 1, false, angle, (Math.PI * 2) / slats);
-    head.push({ geometry, color: i % 2 ? 0xfff6e6 : 0xd9312f, at: spin([0, 0.1, 0]), turn: [tilt, 0, 0] });
-  }
-  head.push({
-    geometry: new THREE.TorusGeometry(size, 0.035, 8, 28),
-    color: level > 0 ? GOLD : 0xfff6e6,
-    at: spin([0, 0.4, 0]),
-    turn: [Math.PI / 2 + tilt, 0, 0],
-  });
-  const kernels = 9 + level * 6;
-  for (let i = 0; i < kernels; i++) {
-    const angle = i * 2.4;
-    const r = size * 0.85 * Math.sqrt(i / kernels);
-    const lift = 0.44 + (1 - r / size) * (0.12 + level * 0.07);
-    const color = i % 3 === 0 ? 0xffe08a : 0xfff8e4;
-    head.push({ geometry: new THREE.IcosahedronGeometry(0.105, 0), color, at: spin([Math.cos(angle) * r, lift, Math.sin(angle) * r]), turn: [i, i * 2, 0] });
-  }
-  return { base: bake(base), head: bake(head), pivot: 0.5 };
-}
-
-function iceCubeTray(level: number): TowerGeometry {
-  const base = [
-    { geometry: tube(0.36, 0.42, 0.14), color: 0x2d5f8f, at: [0, 0.07, 0] as Vec },
-    { geometry: tube(0.09, 0.13, 0.4), color: 0x9cc7e8, at: [0, 0.3, 0] as Vec },
-    ...beads(level, 0.1, 0.4),
-  ];
-  const tilt = 0.95;
-  const place = (x: number, y: number, z: number): Vec => {
-    const v = new THREE.Vector3(x, y, z).applyAxisAngle(new THREE.Vector3(1, 0, 0), tilt);
-    return [v.x, v.y, v.z];
-  };
-  const head: Part[] = [
-    { geometry: box(0.76, 0.14, 0.56), color: 0x2f7fd6, at: place(0, 0, 0), turn: [tilt, 0, 0] },
-    { geometry: box(0.82, 0.05, 0.62), color: 0x74b5f2, at: place(0, 0.07, 0), turn: [tilt, 0, 0] },
-  ];
-  const cube = 0.17 + level * 0.02;
-  for (const x of [-0.24, 0, 0.24]) {
-    for (const z of [-0.13, 0.13]) {
-      head.push({ geometry: box(cube, cube, cube), color: 0xd9f4ff, at: place(x, 0.15, z), turn: [tilt, x * 0.5, 0] });
-    }
-  }
-  for (let i = 0; i < level * 3; i++) {
-    const x = [0, -0.36, 0.36, -0.18, 0.18, 0][i];
-    const z = [-0.32, -0.24, -0.24, -0.34, -0.34, -0.2][i];
-    head.push({ geometry: new THREE.ConeGeometry(0.075, 0.34 + level * 0.05, 5), color: 0xa8e6ff, at: place(x, 0.1, z), turn: [-0.25, 0, -x] });
-  }
-  return { base: bake(base), head: bake(head), pivot: 0.62 };
-}
-
-function chiliBlowgun(level: number): TowerGeometry {
-  const wood = 0xc48a52;
-  const base: Part[] = [0, 1, 2].map(i => {
-    const angle = (i / 3) * Math.PI * 2 + Math.PI / 6;
-    return {
-      geometry: tube(0.035, 0.05, 0.85, 8),
-      color: wood,
-      at: [Math.sin(angle) * 0.2, 0.38, Math.cos(angle) * 0.2],
-      turn: [-Math.cos(angle) * 0.5, 0, Math.sin(angle) * 0.5],
-    };
-  });
-  base.push({ geometry: tube(0.13, 0.13, 0.12), color: 0x6e4a30, at: [0, 0.74, 0] }, ...beads(level, 0.74, 0.14));
-  const reach = 1 + level * 0.14;
-  const head: Part[] = [
-    { geometry: tube(0.085, 0.085, reach, 14), color: 0x8fbf4d, at: [0, 0, 0.18], turn: FORWARD },
-    { geometry: tube(0.1, 0.1, 0.06, 14), color: 0x5f8f2c, at: [0, 0, 0.18 - reach * 0.25], turn: FORWARD },
-    { geometry: tube(0.1, 0.1, 0.06, 14), color: 0x5f8f2c, at: [0, 0, 0.18 + reach * 0.25], turn: FORWARD },
-    // The loaded chili pokes out of the front.
-    { geometry: new THREE.ConeGeometry(0.095, 0.42, 14), color: 0xf0261a, at: [0, 0, 0.36 + reach / 2], turn: FORWARD },
-    { geometry: ball(0.15), color: 0xf0261a, at: [0, 0, 0.12 - reach / 2], scale: [1, 1, 1.5] },
-    { geometry: tube(0.03, 0.05, 0.2, 8), color: 0x3f8a2e, at: [0, 0.05, -0.16 - reach / 2], turn: [1.2, 0, 0] },
-  ];
-  if (level > 0) {
-    head.push({ geometry: tube(0.06, 0.06, 0.34, 12), color: 0x2c2f3a, at: [0, 0.17, 0.05], turn: FORWARD });
-    head.push({ geometry: ball(0.062), color: 0x7fe0ff, at: [0, 0.17, 0.22] });
-  }
-  if (level === 2) {
-    for (const z of [0.02, 0.34]) head.push({ geometry: tube(0.11, 0.11, 0.07, 14), color: GOLD, at: [0, 0, z], turn: FORWARD });
-    for (const x of [-0.15, 0.15]) head.push({ geometry: new THREE.ConeGeometry(0.06, 0.4, 10), color: 0xff7a1a, at: [x, 0, 0.35], turn: FORWARD });
-  }
-  return { base: bake(base), head: bake(head), pivot: 0.88 };
-}
-
-const TOWER_BUILDERS: Record<TowerKind, (level: number) => TowerGeometry> = {
-  arrow: toothpickLauncher,
-  cannon: popcornPopper,
-  frost: iceCubeTray,
-  sniper: chiliBlowgun,
-};
-
-// ---------- Enemies ----------
 
 interface EnemyGeometry {
   body: THREE.BufferGeometry;
@@ -340,38 +155,32 @@ const ENEMY_BUILDERS: Record<EnemyKind, () => EnemyGeometry> = {
 /** Height of the health bar above the counter. */
 export const BAR_HEIGHT: Record<EnemyKind, number> = { normal: 0.85, fast: 0.7, armored: 0.95, swarm: 0.95, boss: 1.65 };
 
-// ---------- Assembly ----------
+/** Size of the ice cube a frozen bug sits in, and the height of its middle. */
+const CUBE: Record<EnemyKind, [size: number, height: number]> = {
+  normal: [0.72, 0.3],
+  fast: [0.8, 0.26],
+  armored: [0.95, 0.36],
+  swarm: [0.42, 0.55],
+  boss: [1.6, 0.66],
+};
 
-const cache = new Map<string, TowerGeometry | EnemyGeometry>();
-
-function cached<T extends TowerGeometry | EnemyGeometry>(key: string, make: () => T): T {
-  if (!cache.has(key)) cache.set(key, make());
-  return cache.get(key) as T;
-}
-
-function part(name: string, geometry: THREE.BufferGeometry): THREE.Mesh {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = name;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-export function towerModel(kind: TowerKind, level: 0 | 1 | 2): THREE.Group {
-  const { base, head, pivot } = cached(`${kind}${level}`, () => TOWER_BUILDERS[kind](level));
-  const model = new THREE.Group();
-  model.name = 'model';
-  const top = part('head', head);
-  top.position.y = pivot;
-  model.add(part('base', base), top);
-  return model;
+/** The cube a frozen bug sits in; hidden until then. */
+export function iceCube(kind: EnemyKind): THREE.Mesh {
+  const [size, height] = CUBE[kind];
+  const cube = solid('ice', cached('ice cube', () => new RoundedBoxGeometry(1, 0.85, 1, 2, 0.1)), cubeMaterial);
+  cube.castShadow = false;
+  cube.scale.setScalar(size);
+  cube.position.y = height;
+  cube.rotation.y = 0.35;
+  cube.visible = false;
+  return cube;
 }
 
 export function enemyModel(kind: EnemyKind): THREE.Group {
-  const { body, limbsA, limbsB } = cached(kind, ENEMY_BUILDERS[kind]);
+  const { body, limbsA, limbsB } = cached(`enemy ${kind}`, ENEMY_BUILDERS[kind]);
   const model = new THREE.Group();
   model.name = 'model';
-  const parts = [part('body', body), part('limbsA', limbsA), part('limbsB', limbsB)];
+  const parts = [solid('body', body), solid('limbsA', limbsA), solid('limbsB', limbsB)];
   if (kind === 'swarm') for (const p of parts) p.position.y = FLY_HEIGHT;
   model.add(...parts);
   return model;

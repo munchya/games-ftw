@@ -3,6 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CAKE, COLS, ROUTES, ROWS } from '../data/map';
 import { pathLength, positionAt, ROUTE_NAMES } from '../sim/path';
+import { setReflections } from './bake';
+import { createPost } from './post';
 import { zoneModels } from './zones';
 
 export interface Kitchen {
@@ -348,7 +350,7 @@ function lights(): THREE.Object3D[] {
 
 /** Throws if the browser cannot create a WebGL context. */
 export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -360,6 +362,7 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.12;
+  setReflections(scene.environment);
   pmrem.dispose();
 
   const { group: cakeGroup, bites } = cake();
@@ -367,6 +370,7 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
   scene.add(mug(0xc94f4f, 2.5, -2.4, 0.6), plates(6, -2.3), utensils(19, -2.5), mug(0x4f7fc9, 22.4, 3.2, -0.8));
 
   const camera = new THREE.PerspectiveCamera(40, FIT_ASPECT, 0.1, 150);
+  const post = createPost(renderer, scene, camera);
   const controls = new OrbitControls(camera, canvas);
   controls.enablePan = false;
   controls.enableDamping = true;
@@ -399,6 +403,7 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
     },
     resize(width, height) {
       renderer.setSize(width, height, false);
+      post.setSize(width, height);
       const before = homeDistance();
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
@@ -409,7 +414,7 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
     },
     render() {
       controls.update();
-      renderer.render(scene, camera);
+      post.render();
     },
   };
 }

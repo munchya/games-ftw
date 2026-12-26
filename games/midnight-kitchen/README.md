@@ -17,6 +17,9 @@ spilled syrup to the last slice of cake. Stop them with toothpicks, popcorn, ice
 - Bugs stopped before the trails meet drop 50% more crumbs.
 - Survive 20 waves. The board at the top shows your crumbs (money), the cake left, and the wave.
 - Start a wave early for bonus crumbs.
+- While the game is paused you can look around, but not build, upgrade, sell, start a wave or use a power.
+- Three powers unlock on the way. Pick one, then click the counter; Sugar Rush works at once. They cost crumbs and take time to
+  come back, so save them for bugs that get close to the cake.
 
 | Tower | Good at |
 |---|---|
@@ -25,7 +28,14 @@ spilled syrup to the last slice of cake. Stop them with toothpicks, popcorn, ice
 | Ice Cube Tray | Slowing bugs down |
 | Chili Blowgun | Long range, ignores armor |
 
-Drag to turn the camera and scroll to zoom. Space pauses, Escape clears the selection.
+| Power | Unlocks after | Does |
+|---|---|---|
+| Deep Freeze | Wave 3 | Freezes every bug in a circle for 3.5 seconds, a rat for half that |
+| Boiling Kettle | Wave 6 | Scalds every bug in a circle, right through shells |
+| Sugar Rush | Wave 9 | All towers fire twice as fast for 6 seconds |
+
+Drag to turn the camera and scroll to zoom. Space pauses, 1 to 3 pick a power, Escape
+clears the selection.
 
 ## Code
 

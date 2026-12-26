@@ -4,6 +4,10 @@ export type EnemyKind = 'normal' | 'fast' | 'armored' | 'swarm' | 'boss';
 /** The two trails, named after where they start on the left. */
 export type Route = 'top' | 'bottom';
 export type Zone = 'board' | 'stove' | 'water';
+/** What the player can do to the bugs directly. */
+export type PowerKind = AimedPower | 'rush';
+/** Powers that work on a spot the player picks. */
+export type AimedPower = 'freeze' | 'blast';
 
 export interface Point {
   x: number;
@@ -19,6 +23,23 @@ export interface TowerLevel {
   splash?: number;
   slow?: { factor: number; duration: number };
   ignoresArmor?: boolean;
+}
+
+export interface PowerStats {
+  /** Crumbs per use. */
+  cost: number;
+  /** Waves to clear before it can be used. */
+  unlockAfter: number;
+  /** Seconds between uses. */
+  cooldown: number;
+  /** 0 for a power that works everywhere, without picking a spot. */
+  radius: number;
+  /** On wave 1; grows with the health of the bugs, and shells do not help. */
+  damage?: number;
+  /** Seconds the bugs stand still. */
+  freeze?: number;
+  /** Seconds the towers reload faster. */
+  rush?: number;
 }
 
 export interface EnemyStats {
