@@ -1,5 +1,5 @@
-# Tests, builds and publishes the game to GitHub Pages.
-name: Publish game
+# Tests, builds and publishes the games to GitHub Pages.
+name: Publish games
 
 on:
   push:

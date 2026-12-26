@@ -1,0 +1,65 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 5vw, 4rem) 1.25rem;
+  background: #0c1222;
+  color: #fff3df;
+  font-family: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2.25rem, 7vw, 3.75rem);
+  line-height: 1.1;
+}
+
+header p {
+  margin: 0.5rem 0 2.5rem;
+  color: #b9c4e2;
+  font-size: 1.125rem;
+}
+
+main {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 1.5rem;
+}
+
+.game {
+  overflow: hidden;
+  border: 1px solid #4a5b86;
+  border-radius: 16px;
+  background: #18223f;
+  color: inherit;
+  text-decoration: none;
+}
+
+.game:hover {
+  border-color: #ffc83d;
+}
+
+.game:focus-visible {
+  outline: 3px solid #ffc83d;
+  outline-offset: 3px;
+}
+
+.game img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.game h2 {
+  margin: 1rem 1.25rem 0.25rem;
+  color: #ffc83d;
+  font-size: 1.375rem;
+}
+
+.game p {
+  margin: 0 1.25rem 1.25rem;
+}
