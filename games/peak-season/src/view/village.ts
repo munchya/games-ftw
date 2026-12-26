@@ -113,6 +113,14 @@ export class VillageView {
     this.group.add(this.smoke, this.glow);
   }
 
+  /** What still stands of the old village, with the room it needs, and the houses people live in. */
+  get standing(): { at: Point; room: number }[] {
+    return this.old.filter(o => o.mesh.visible).map(({ at, room }) => ({ at, room }));
+  }
+  get homes(): Point[] {
+    return [...(this.resort.land?.houses ?? []), ...this.standing.filter(o => o.room === 14).map(o => o.at)];
+  }
+
   /** The paved square in the middle of the village. */
   private square({ x, z }: Point): THREE.Mesh {
     const position: number[] = [];

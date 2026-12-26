@@ -43,6 +43,11 @@ export class Night {
     return this.passed < NIGHT.seconds;
   }
 
+  /** Seconds since night fell, or null by day. */
+  get hour(): number | null {
+    return this.active ? this.passed : null;
+  }
+
   /** Whether the lifts have stopped and guests are still on their way down. */
   get closing(): boolean {
     return this.resort.closing && !this.active;

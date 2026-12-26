@@ -20,7 +20,7 @@ import { buildNetwork, closest, type Edge, type Lift, type Network, type Slope }
 import { findRoad, wayOut } from './road';
 import { along, type PathPoint, planSlope, type SlopePlan, smoothPath } from './slope';
 import { distance, type Point, type Terrain } from './terrain';
-import { Streets } from './streets';
+import { streetsFor } from './streets';
 import { type SavedWeather, Weather } from './weather';
 
 export const STEP = 1 / 60;
@@ -195,8 +195,6 @@ interface Trip {
   /** Where the guest was last, to notice a trip that was given up. */
   spot: Point;
 }
-
-const streetsOf = new WeakMap<Land, Streets>();
 
 export class Resort {
   readonly lifts: LiftState[] = [];
@@ -701,6 +699,11 @@ export class Resort {
     return { ...(this.buildings.find(b => b.id === guest.hotel)?.at ?? guest.home ?? this.village) };
   }
 
+  /** Guests who stay the night. */
+  get sleepers(): readonly Guest[] {
+    return this.asleep;
+  }
+
   private sleep(guest: Guest): void {
     // Dinner first, at a restaurant in the village if one still has room.
     const eaten = (id: number) => this.asleep.reduce((sum, g) => sum + (g.fedBy === id ? 1 : 0), 0);
@@ -1073,9 +1076,7 @@ export class Resort {
     }
     this.trips.delete(guest);
     if (!this.land || distance(guest.at, to) <= CROWD.bus.from || !this.area.has(guest.at)) return null;
-    let streets = streetsOf.get(this.land);
-    if (!streets) streetsOf.set(this.land, (streets = new Streets(this.land)));
-    const path = streets.route(guest.at, to);
+    const path = streetsFor(this.land).route(guest.at, to);
     const trip = { to: { ...to }, path, at: 0, spot: { ...guest.at } };
     this.trips.set(guest, trip);
     return trip;

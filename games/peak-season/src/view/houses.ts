@@ -375,4 +375,37 @@ const busStop = (): Geometry =>
 const fence = (): Geometry =>
   merged(...[-2, -1, 0, 1, 2].map(i => box(0.006, 0.03, 0.006, i * 0.036, 0.013, 0, DARK_WOOD)), box(0.15, 0.005, 0.003, 0, 0.012, 0, WOOD), box(0.15, 0.005, 0.003, 0, 0.022, 0, WOOD));
 
+// Where people meet at night
+
+const bonfire = (): Geometry =>
+  merged(
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => painted(new THREE.DodecahedronGeometry(0.009).translate(Math.cos(i * 0.785) * 0.034, 0.005, Math.sin(i * 0.785) * 0.034), STONE)),
+    ...[0, 1, 2, 3].map(i => painted(new THREE.CylinderGeometry(0.0055, 0.0055, 0.05, 6).rotateZ(0.95).translate(0.012, 0.016, 0).rotateY(i * 1.57), i % 2 ? WOOD : DARK_WOOD)),
+  );
+const flame = (): Geometry =>
+  merged(...[[0, 0, 0.021, 0.07], [0.012, 0.006, 0.013, 0.045], [-0.01, 0.01, 0.012, 0.04], [0, -0.013, 0.012, 0.05]].map(([x, z, r, h]) => painted(new THREE.ConeGeometry(r, h, 6).translate(x, h / 2 + 0.008, z), GLASS)));
+const table = (): Geometry =>
+  merged(
+    painted(new THREE.CylinderGeometry(0.026, 0.026, 0.004, 14).translate(0, 0.036, 0), 0xb98a5a), box(0.006, 0.036, 0.006, 0, 0.018, 0, DARK_WOOD), box(0.007, 0.012, 0.007, 0, 0.044, 0, GLASS),
+    ...[0, 1, 2].map(i => painted(new THREE.CylinderGeometry(0.0045, 0.0035, 0.007, 8).translate(Math.sin(i * 2.1 + 0.4) * 0.017, 0.0415, Math.cos(i * 2.1 + 0.4) * 0.017), [0xd9482b, 0xf4f6fa, 0x8d5fb0][i])),
+  );
+const stool = (): Geometry => merged(painted(new THREE.CylinderGeometry(0.014, 0.014, 0.005, 10).translate(0, 0.021, 0), WOOD), box(0.005, 0.02, 0.005, 0, 0.01, 0, DARK_WOOD));
+/** Ice with a low fence and lights on strings. `x` and `z` are half its size. */
+const rink = (x: number, z: number): Geometry => {
+  const posts = [[-x, -z], [x, -z], [x, z], [-x, z]];
+  return merged(
+    box(x * 2 + 0.02, 0.16, z * 2 + 0.02, 0, -0.077, 0, 0xf3f7fc), box(x * 2, 0.004, z * 2, 0, 0.004, 0, 0xa9d6ee),
+    ...[-z, z].map(side => box(x * 2, 0.016, 0.005, 0, 0.012, side, WOOD)), box(0.005, 0.016, z * 2, x, 0.012, 0, WOOD), box(0.005, 0.016, z * 1.3, -x, 0.012, -z * 0.35, WOOD),
+    ...posts.map(([px, pz]) => box(0.006, 0.13, 0.006, px, 0.065, pz, 0x2a2f3c)),
+    ...posts.flatMap(([px, pz], i) => {
+      const [qx, qz] = posts[(i + 1) % 4];
+      return Array.from({ length: 9 }, (_, k) => {
+        const f = (k + 0.5) / 9;
+        return box(0.007, 0.007, 0.007, px + (qx - px) * f, 0.128 - Math.sin(f * Math.PI) * 0.025, pz + (qz - pz) * f, GLASS);
+      });
+    }),
+  );
+};
+export const MEETING = { bonfire, flame, table, stool, rink, stall };
+
 export const PROPS = { stall, festiveTree, snowman, bench, parking, busStop, fence };

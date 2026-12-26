@@ -108,3 +108,11 @@ export class Streets {
     return path.length > 1 && path[path.length - 1].at < distance(from, to) * 4 ? even(path) : null;
   }
 }
+
+const known = new WeakMap<Land, Streets>();
+/** The streets of a place, worked out once. */
+export function streetsFor(land: Land): Streets {
+  let streets = known.get(land);
+  if (!streets) known.set(land, (streets = new Streets(land)));
+  return streets;
+}

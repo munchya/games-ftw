@@ -277,7 +277,7 @@ export class MountainView {
   }
 
   /** Clears the trees from everything that has been built. */
-  clearFor(resort: Resort): void {
+  clearFor(resort: Resort, meeting: { x: number; z: number }[] = []): void {
     this.town.sync(resort);
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
@@ -296,6 +296,7 @@ export class MountainView {
         return { points: Array.from({ length: count + 1 }, (_, i) => step(i)), width: 26 };
       }),
       { points: [resort.village], width: 75 },
+      { points: meeting, width: 32 },
     ];
     // Marks the ground near each line, so thousands of trees need only one lookup each.
     const cell = 20;
