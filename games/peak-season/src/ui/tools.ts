@@ -12,7 +12,7 @@ import { houseModel } from '../view/village';
 import { dispose, FORBIDDEN, SCALE, toy } from '../view/world';
 import { euros } from './dom';
 import { fitLift, snap, stationAt } from './snap';
-import { describeWork } from './words';
+import { describeWork, roomOn } from './words';
 
 export type Tool = LiftType | 'slope' | BuildingType;
 
@@ -194,7 +194,7 @@ export class Tools {
       const finish = spot.to ? ` Click to finish at ${spot.to}.` : inside && !plan.problem ? ' Inside the village: click, then Finish slope.' : '';
       this.hint = bad
         ? { text: plan.problem! + '.' + here, bad: true }
-        : { text: `${this.use === 'ski' ? '' : `${USES[this.use].name}, `}${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${euros(resort.slopeCost(plan, this.use))}${also(plan.work)}.${here}${finish}`, bad: false };
+        : { text: `${this.use === 'ski' ? '' : `${USES[this.use].name}, `}${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, room for ${roomOn({ ...plan, use: this.use })} people, ${euros(resort.slopeCost(plan, this.use))}${also(plan.work)}.${here}${finish}`, bad: false };
       return;
     }
     if (!fit) return;

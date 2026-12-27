@@ -23,8 +23,9 @@ import { ResortPanel, running } from './status';
 import type { Tool, Tools } from './tools';
 import { type Peek, PeekView } from './peek';
 import { TravelPanel } from './travel';
+import { fullness } from '../sim/crowding';
 import { UsagePanel } from './usage';
-import { doing, feel, shape } from './words';
+import { crowd, doing, feel, roomOn, shape } from './words';
 
 export type Selected = { lift: number } | { slope: number } | { building: number } | { guest: number } | null;
 
@@ -358,7 +359,7 @@ export class Hud {
       case 'queue':
         return { text: `Queue too long at ${lifts.find(l => l.id === complaint.id)?.name}`, go: () => this.select({ lift: complaint.id }) };
       case 'crowded':
-        return { text: `${slopes.find(s => s.id === complaint.id)?.name} is too crowded`, go: () => this.select({ slope: complaint.id }) };
+        return { text: `${slopes.find(s => s.id === complaint.id)?.name} is too crowded. Make it wider or build another`, go: () => this.select({ slope: complaint.id }) };
       case 'noSlopes':
         return { text: `No good way around for ${GUESTS[complaint.guest].name.toLowerCase()}s`, go: null };
       case 'fewSlopes':
@@ -557,7 +558,8 @@ export class Hud {
         ['Condition', `${feel(resort.condition(slope))}, ${Math.round(resort.condition(slope) * 100)}%`],
         ['Snow', `${Math.round(resort.snowOn(slope))} cm`],
         ['Steepest', `${Math.round(slope.steepest * 100)}%`],
-        ['On it now', `${slope.skiers * CROWD.each} people`],
+        ['People on it', `${slope.skiers * CROWD.each} of ${roomOn(slope)}`],
+        ['Crowd', crowd(fullness(slope))],
       );
       week(slope.id);
       note = slope.closed > 0 ? 'Closed: snow could slide onto it. Ski patrol is making it safe.' : problem(slope.id);
@@ -606,7 +608,7 @@ export class Hud {
       setText(this.slopeWidth, `${slope.width} m`);
       this.narrower.disabled = slope.width <= WIDTHS.min;
       this.wider.disabled = slope.width >= WIDTHS.max;
-      this.wider.title = `Wider for ${euros(resort.widthCost(slope, slope.width + WIDTHS.step))}`;
+      this.wider.title = `Wider for ${euros(resort.widthCost(slope, slope.width + WIDTHS.step))}, with room for ${roomOn({ ...slope, width: slope.width + WIDTHS.step })} people`;
       setText(this.cannons, slope.cannons ? 'Has snow cannons' : `Add snow cannons, ${euros(resort.cannonCost(slope))}`);
       this.cannons.disabled = slope.cannons;
       if (this.problemShown) note = this.problemShown;

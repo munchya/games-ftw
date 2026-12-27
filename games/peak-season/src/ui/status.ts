@@ -4,6 +4,7 @@ import { SNOW } from '../data/weather';
 import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS } from '../data/buildings';
 import { CROWD } from '../data/guests';
 import { LIFT_COSTS, RUNNING, SERVICE } from '../data/money';
+import { fullness } from '../sim/crowding';
 import type { Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
 
@@ -78,6 +79,14 @@ const SPECS: Spec[] = [
     },
   },
   {
+    name: 'Fullest slope',
+    more: 'groomer',
+    read: ({ slopes }) => {
+      const [top] = [...slopes].sort((a, b) => fullness(b) - fullness(a));
+      return { used: top ? fullness(top) : 0, room: 1, text: top ? `${top.name}, ${Math.round(fullness(top) * 100)}% full` : 'No slopes yet', note: 'Wider slopes hold more people. On full ones guests ski slower and enjoy it less.' };
+    },
+  },
+  {
     name: 'Groomed each night',
     more: 'groomer',
     fullIsGood: true,
@@ -101,6 +110,8 @@ const SPECS: Spec[] = [
 ];
 
 const short = ({ fullIsGood, name }: Spec, { used, room }: Gauge): boolean =>
+  // One moment tells little: guests complain if it stays that way.
+  name === 'Fullest slope' ? false :
   name === 'Slope condition' || name === 'Lifts' ? room > 0 && used < 35 :
   room > 0 && (fullIsGood ? name !== 'Hotel beds' && used < room - 0.05 : used >= room * 0.92);
 
@@ -131,8 +142,8 @@ export class ResortPanel {
       const add = button('+', () => build(spec.more), 'add');
       add.title = `Build: ${BUILDINGS[spec.more].name}`;
       add.setAttribute('aria-label', add.title);
-      // A lift is serviced, not built.
-      add.hidden = spec.name === 'Lifts';
+      // A lift is serviced and a slope made wider, not built.
+      add.hidden = spec.name === 'Lifts' || spec.name === 'Fullest slope';
       row.append(el('strong', '', spec.name), text, add, track, note);
       this.rows.push({ spec, text, bar, note, row });
       this.node.append(row);

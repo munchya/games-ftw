@@ -14,6 +14,7 @@ import { VillageArea } from './area';
 import { type BuildingPlan, planBuilding } from './building';
 import { type Books, Business, emptyBooks, type Item, type Running } from './business';
 import { Events, type SavedEvents } from './events';
+import { fullness, pressure } from './crowding';
 import { GOALS } from './goals';
 import { tonight } from './grooming';
 import { type Land, pointsOf, type Work } from './land';
@@ -206,8 +207,6 @@ const startAt = (edge: Edge): number => (edge.kind === 'ski' ? edge.start : 0);
 /** Skiers a lift can pick up every second. */
 export const perSecond = (type: LiftType): number => ((LIFTS[type].capacity / 3600) * CROWD.loading) / CROWD.each;
 
-/** Meters of slope each skier needs before it feels crowded. */
-const ROOM = 22;
 /** Typical time from the top of a lift back to its queue. */
 const DOWNHILL_SECONDS = 29;
 /** Meters of slope that wear down together. */
@@ -1435,7 +1434,9 @@ export class Resort {
 
   private appeal(guest: Guest, edge: Edge): number {
     const enjoy = (e: Edge): number =>
-      e.kind === 'ski' ? (likesOf(guest.kind, e.slope) ?? 0) ** 2 * (guest.seen.has(e.slope.id) ? 1 : 1.8) : 0;
+      e.kind === 'ski' ? ((likesOf(guest.kind, e.slope) ?? 0) ** 2 * (guest.seen.has(e.slope.id) ? 1 : 1.8)) / (1 + crowded(e) * CROWD.avoid) : 0;
+    // Nobody knows how full the open mountain is.
+    const crowded = (e: Extract<Edge, { kind: 'ski' }>): number => (e.slope.use === 'powder' ? 0 : pressure(e.slope as SlopeState));
     if (edge.kind === 'ski') return 0.02 + enjoy(edge);
     if (edge.kind === 'down') return 0.02;
     const best = Math.max(0.05, ...this.open[guest.kind].from[edge.to].map(enjoy));
@@ -1607,7 +1608,9 @@ export class Resort {
         const grade = (this.terrain.height(a.x, a.z) - this.terrain.height(b.x, b.z)) / 16;
         // Faster where it is steep, slower on the flat, and braking before the end.
         const { use = 'ski' } = edge.slope;
-        const wanted = (use === 'sledge' ? 6.5 : GUESTS[guest.kind].speed) * clamp(0.5 + 2.2 * grade, 0.45, 1.5);
+        const wanted = (use === 'sledge' ? 6.5 : GUESTS[guest.kind].speed) * clamp(0.5 + 2.2 * grade, 0.45, 1.5)
+          // Everyone has to be careful between the others.
+          * (use === 'powder' || this.closing ? 1 : 1 - CROWD.slower * pressure(edge.slope as SlopeState));
         const target = Math.min(wanted, 2.5 + (length - from) * 0.09);
         guest.speed = Math.max(1.5, guest.speed + clamp(target - guest.speed, -5 * seconds, 2.2 * seconds));
         guest.done += guest.speed * seconds * (this.closing ? NIGHT.hurry.ski : 1);
@@ -1675,9 +1678,9 @@ export class Resort {
     if (this.random() < (1 - patrolled) * NEEDS.accident) {
       this.upset(guest, MOOD.accident, 'I fell, and nobody came to help.', { kind: 'accident' });
     }
-    if (slope.skiers * ROOM * (SLOPE_WIDTH / slope.width) > slope.length) {
-      this.upset(guest, -MOOD.crowdedSlope * share, 'Too many people on that slope.', { kind: 'crowded', id: slope.id });
-    }
+    const squeezed = pressure(slope) * MOOD.crowdedSlope * share;
+    if (fullness(slope) > 1) this.upset(guest, -squeezed, 'Too many people on that slope.', { kind: 'crowded', id: slope.id });
+    else guest.mood -= squeezed;
     guest.mood = Math.min(1, guest.mood);
   }
 

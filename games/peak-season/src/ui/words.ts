@@ -1,3 +1,5 @@
+import { CROWD } from '../data/guests';
+import { fits } from '../sim/crowding';
 import type { Guest } from '../sim/resort';
 import type { Work } from '../sim/land';
 
@@ -16,6 +18,12 @@ export function describeWork(work: Work | null): string {
 /** What a slope feels like to ski. */
 export const feel = (condition: number): string =>
   condition > 0.85 ? 'Fresh' : condition > 0.65 ? 'Good' : condition > 0.45 ? 'Full of tracks' : condition > 0.25 ? 'Bumpy' : 'Worn out';
+
+/** How full a slope is, where 1 is full. */
+export const crowd = (full: number): string => (full > 1 ? 'too crowded' : full > 0.75 ? 'nearly full' : full > 0.5 ? 'busy' : 'plenty of room');
+
+/** People a slope has room for, in round numbers. */
+export const roomOn = (slope: Parameters<typeof fits>[0]): number => Math.round((fits(slope) * CROWD.each) / 10) * 10;
 
 /** What shape a lift is in, from how old it has become. */
 export const shape = (age: number): string => (age < 0.25 ? 'like new' : age < 0.5 ? 'good' : age < 0.75 ? 'worn' : 'needs service');

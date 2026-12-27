@@ -38,6 +38,9 @@ export const CROWD = {
   timeScale: 7,
   /** Lifts load as if time ran this fast, so slower movement doesn't mean longer queues. */
   loading: 9,
+  /** On a full slope guests ski this much slower, and would rather go elsewhere. */
+  slower: 0.15,
+  avoid: 1,
   /** Meters per second on foot, before the time scale. */
   walk: 2.2,
   /** Across the village guests take the ski bus if it is farther than `from` meters. One leaves every few seconds, more often in the evening. */
@@ -54,7 +57,8 @@ export const MOOD = {
   repeat: 0.4,
   /** The first time down each slope. */
   newSlope: 0.06,
-  crowdedSlope: 0.05,
+  /** A run down a slope that is just full; half full costs nothing, far too full twice as much. */
+  crowdedSlope: 0.03,
   /** Fresh skis or a lesson. */
   lesson: 0.08,
   /** A good night's sleep. */

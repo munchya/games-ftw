@@ -5,7 +5,8 @@ import type { Meeting } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { el, euros } from './dom';
-import { feel } from './words';
+import { fullness } from '../sim/crowding';
+import { crowd, feel } from './words';
 
 export interface Peek {
   title: string;
@@ -69,7 +70,7 @@ export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; din
   return {
     title: `${slope.name}, ${slope.color}`,
     text: slope.closed > 0 ? 'Closed because of avalanche danger, until ski patrol makes it safe.' : problem ?? `${(slope.length / 1000).toFixed(1)} km long, ${Math.round(slope.steepest * 100)}% at its steepest.`,
-    facts: [`${feel(condition)}, ${Math.round(condition * 100)}%`, `${people(slope.skiers)} people on it`],
+    facts: [`${feel(condition)}, ${Math.round(condition * 100)}%`, `${people(slope.skiers)} people on it, ${crowd(fullness(slope))}`],
     more: true,
   };
 }

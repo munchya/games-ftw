@@ -94,11 +94,11 @@ export class SkierViews {
         const lean = sits ? 0.15 : TURNS[guest.kind].lean;
         // Long, even turns in deep snow.
         const long = use === 'powder' ? 62 : sits ? 70 : TURNS[guest.kind].long;
-        // Wider slopes leave room for wider turns.
+        // Wider slopes leave room for wider turns, and people spread out more.
         const wide = use === 'powder' ? 4.5 : sits ? 2 : use === 'park' ? 3 : TURNS[guest.kind].wide * Math.min(1.5, edge.slope.width / 36);
         const fade = Math.max(0, Math.min(1, at / 90, (length - at) / 90));
         const phase = (at / long) * Math.PI * 2 + guest.lane * 9;
-        const side = (Math.sin(phase) * wide + guest.lane * (sits ? 1.5 : 4)) * fade;
+        const side = (Math.sin(phase) * wide + guest.lane * (sits ? 1.5 : use === 'powder' ? 4 : edge.slope.width / 6)) * fade;
         x -= fz * side;
         z += fx * side;
         // The skis point where the curve goes, turned a bit further as in a real carve.
