@@ -113,6 +113,83 @@ function fruitFly(): EnemyGeometry {
   };
 }
 
+/** A pale night moth with broad wings and feathery feelers. */
+function moth(): EnemyGeometry {
+  const wing = (side: number) =>
+    bake([
+      { geometry: ball(0.2), color: 0xd9c7e8, at: [side * 0.25, 0.03, 0.06], turn: [0, side * 0.5, 0], scale: [1.35, 0.08, 0.95] },
+      { geometry: ball(0.15), color: 0xb79bd0, at: [side * 0.21, 0.02, -0.17], turn: [0, side * -0.4, 0], scale: [1.2, 0.08, 0.95] },
+      { geometry: ball(0.055), color: 0x5b3a78, at: [side * 0.32, 0.045, 0.08], scale: [1, 0.2, 1], glow: 0.6 },
+    ]);
+  return {
+    body: bake([
+      { geometry: ball(0.1), color: 0xf3e9d8, at: [0, 0, -0.1], scale: [0.85, 0.85, 1.9] },
+      { geometry: ball(0.12), color: 0xfff8ea, at: [0, 0.02, 0.1], rough: 0.95 },
+      ...eyes(0.065, 0.05, 0.19, 0.045),
+      ...feelers(0x8a6fa8, 0.26, 0.08, 0.16, 0.7),
+    ]),
+    limbsA: wing(-1),
+    limbsB: wing(1),
+  };
+}
+
+/** The two limb sets are its eye stalks, which sway as it glides along. */
+function snail(): EnemyGeometry {
+  const skin = 0xc9a878;
+  const stalk = (side: number) =>
+    bake([
+      { geometry: tube(0.025, 0.04, 0.32, 8), color: skin, at: [side * 0.1, 0.42, 0.42], turn: [0.35, 0, side * -0.25] },
+      { geometry: ball(0.065), color: 0xffffff, at: [side * 0.14, 0.59, 0.48] },
+      { geometry: ball(0.035), color: 0x111111, at: [side * 0.14, 0.6, 0.53] },
+    ]);
+  const coil: Part[] = [-1, 1].flatMap(side =>
+    [0.27, 0.17, 0.08].map((r, i) => ({
+      geometry: new THREE.TorusGeometry(r, 0.035, 8, 24),
+      color: i % 2 ? 0xff9ec4 : 0xffd6e6,
+      at: [side * (0.17 + i * 0.035), 0.45, -0.1] as Vec,
+      turn: [0, Math.PI / 2, 0] as Vec,
+      glow: 0.25,
+    })),
+  );
+  return {
+    body: bake([
+      { geometry: ball(0.2), color: skin, at: [0, 0.1, 0.02], scale: [0.95, 0.5, 2.5], rough: 0.25 },
+      { geometry: ball(0.16), color: skin, at: [0, 0.24, 0.36], rough: 0.25 },
+      { geometry: ball(0.36), color: 0xd8508a, at: [0, 0.45, -0.1], scale: [0.62, 1, 1], rough: 0.25 },
+      ...coil,
+    ]),
+    limbsA: stalk(-1),
+    limbsB: stalk(1),
+  };
+}
+
+function spider(): EnemyGeometry {
+  const dark = 0x2b2440;
+  const sets: [Part[], Part[]] = [[], []];
+  [-1.5, -0.5, 0.5, 1.5].forEach((row, i) => {
+    for (const side of [-1, 1]) {
+      const set = sets[(i + (side > 0 ? 1 : 0)) % 2];
+      const splay = -row * side * 0.42;
+      // A thigh going up and a shin coming down.
+      set.push(
+        { geometry: box(0.34, 0.045, 0.045), color: dark, at: [side * 0.24, 0.33, row * 0.12], turn: [0, splay, side * 0.6] },
+        { geometry: box(0.42, 0.035, 0.035), color: 0x4a3d6b, at: [side * 0.5, 0.22, row * 0.24], turn: [0, splay, side * -1.05] },
+      );
+    }
+  });
+  return {
+    body: bake([
+      { geometry: ball(0.27), color: dark, at: [0, 0.36, -0.24], scale: [1, 0.9, 1.15] },
+      { geometry: ball(0.09), color: 0xb7ff4a, at: [0, 0.57, -0.26], scale: [0.7, 0.35, 1.5], glow: 0.7 },
+      { geometry: ball(0.17), color: 0x3a3054, at: [0, 0.29, 0.12] },
+      ...eyes(0.07, 0.36, 0.24, 0.055),
+      ...eyes(0.13, 0.31, 0.2, 0.035),
+    ]),
+    limbsA: bake(sets[0]),
+    limbsB: bake(sets[1]),
+  };
+}
+
 function rat(): EnemyGeometry {
   const fur = 0x8a8f9e;
   const pink = 0xff9fb0;
@@ -149,11 +226,17 @@ const ENEMY_BUILDERS: Record<EnemyKind, () => EnemyGeometry> = {
   fast: cockroach,
   armored: beetle,
   swarm: fruitFly,
+  moth,
+  snail,
+  spider,
   boss: rat,
 };
 
 /** Height of the health bar above the counter. */
-export const BAR_HEIGHT: Record<EnemyKind, number> = { normal: 0.85, fast: 0.7, armored: 0.95, swarm: 0.95, boss: 1.65 };
+export const BAR_HEIGHT: Record<EnemyKind, number> = { normal: 0.85, fast: 0.7, armored: 0.95, swarm: 0.95, moth: 1.05, snail: 1.05, spider: 0.95, boss: 1.65 };
+
+/** Bugs that fly instead of walk. */
+export const FLIES: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['swarm', 'moth']);
 
 /** Size of the ice cube a frozen bug sits in, and the height of its middle. */
 const CUBE: Record<EnemyKind, [size: number, height: number]> = {
@@ -161,6 +244,9 @@ const CUBE: Record<EnemyKind, [size: number, height: number]> = {
   fast: [0.8, 0.26],
   armored: [0.95, 0.36],
   swarm: [0.42, 0.55],
+  moth: [0.7, 0.55],
+  snail: [1.05, 0.42],
+  spider: [1.05, 0.36],
   boss: [1.6, 0.66],
 };
 
@@ -181,7 +267,7 @@ export function enemyModel(kind: EnemyKind): THREE.Group {
   const model = new THREE.Group();
   model.name = 'model';
   const parts = [solid('body', body), solid('limbsA', limbsA), solid('limbsB', limbsB)];
-  if (kind === 'swarm') for (const p of parts) p.position.y = FLY_HEIGHT;
+  if (FLIES.has(kind)) for (const p of parts) p.position.y = FLY_HEIGHT;
   model.add(...parts);
   return model;
 }

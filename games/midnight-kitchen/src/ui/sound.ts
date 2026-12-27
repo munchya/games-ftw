@@ -1,14 +1,19 @@
 import type { GameEvent } from '../sim/game';
-import type { PowerKind, TowerKind } from '../sim/types';
+import type { MapId, PowerKind, TowerKind } from '../sim/types';
+import type { Store } from './best';
+import { Music } from './music';
 
 const MAX_PER_FRAME = 6;
 /** Two sounds of one kind closer than this just get louder, so the second is dropped. */
 const MIN_GAP_SECONDS = 0.045;
 const VOLUME = 0.32;
+/** Share of the music left while the game is paused. */
+const HUSHED = 0.45;
+const KEY = 'games-ftw.midnight-kitchen.sound';
 
 /** Most important first. */
 const PRIORITY: GameEvent['type'][] = [
-  'won', 'lost', 'power', 'unlocked', 'leaked', 'waveStarted', 'waveCleared', 'built', 'upgraded', 'sold', 'killed', 'shot',
+  'won', 'lost', 'power', 'unlocked', 'leaked', 'waveStarted', 'waveCleared', 'built', 'upgraded', 'sold', 'webbed', 'healed', 'killed', 'shot',
 ];
 
 /** The events worth hearing in one frame. */
@@ -30,11 +35,56 @@ interface Tone {
 
 /** All sounds are made on the spot; there are no audio files. */
 export class Sound {
-  muted = false;
+  private silent = false;
+  private musicWanted = true;
+  private music: Music | null = null;
   private ctx: AudioContext | null = null;
   private out: AudioNode | null = null;
   private noise: AudioBuffer | null = null;
   private readonly lastPlayed = new Map<string, number>();
+
+  constructor(private readonly store: () => Store) {
+    try {
+      const saved = JSON.parse(store().getItem(KEY) ?? 'null');
+      this.silent = saved?.muted === true;
+      this.musicWanted = saved?.music !== false;
+    } catch {
+      // Blocked or garbled: everything on, as for a new player.
+    }
+  }
+
+  /** No sound at all, music included. */
+  get muted(): boolean {
+    return this.silent;
+  }
+
+  set muted(value: boolean) {
+    this.silent = value;
+    this.remember();
+  }
+
+  get musicOn(): boolean {
+    return this.musicWanted;
+  }
+
+  set musicOn(value: boolean) {
+    this.musicWanted = value;
+    this.remember();
+  }
+
+  private remember(): void {
+    try {
+      this.store().setItem(KEY, JSON.stringify({ muted: this.silent, music: this.musicWanted }));
+    } catch {
+      // Then it is forgotten next time.
+    }
+  }
+
+  /** Keeps the music going; call once per frame. */
+  accompany(map: MapId, lively: boolean, paused: boolean): void {
+    if (this.ctx?.state !== 'running') return;
+    this.music?.update({ map, lively: lively && !paused, volume: this.silent || !this.musicWanted ? 0 : paused ? HUSHED : 1 });
+  }
 
   /** Browsers only allow sound after a click or key press. */
   unlock(): void {
@@ -49,6 +99,7 @@ export class Sound {
       this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate / 2, this.ctx.sampleRate);
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      this.music = new Music(this.ctx, limiter, this.noise);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
@@ -86,6 +137,11 @@ export class Sound {
         return this.power(event.power);
       case 'unlocked':
         return this.tune([659, 784, 988, 1319], 0.09);
+      case 'webbed':
+        this.tone({ from: 700, to: 240, seconds: 0.16, gain: 0.16, wave: 'triangle' });
+        return this.hiss(0.14, 0.14, 3200);
+      case 'healed':
+        return this.tone({ from: 520, to: 780, seconds: 0.22, gain: 0.07 });
       case 'built':
         this.tone({ from: 170, to: 80, seconds: 0.1, gain: 0.35 });
         return this.hiss(0.05, 0.12, 700);

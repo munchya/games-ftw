@@ -1,10 +1,9 @@
-import { COLS, ROWS } from '../src/data/map';
+import { COLS, ROWS } from '../src/data/maps';
 import { POWER_KINDS, POWERS } from '../src/data/powers';
 import { TOWERS } from '../src/data/towers';
 import { Game, type Phase } from '../src/sim/game';
-import { canBuild, pathLength, positionAt, ROUTE_NAMES, SHARED_LENGTH } from '../src/sim/path';
-import { statsAt } from '../src/sim/stats';
-import type { Point, TowerKind } from '../src/sim/types';
+import { ROUTE_NAMES, type Track } from '../src/sim/path';
+import type { Difficulty, MapId, Point, TowerKind } from '../src/sim/types';
 
 export interface Style {
   /** Upgrades come before new towers from this many towers on. */
@@ -15,6 +14,8 @@ export interface Style {
   left?: 'none' | 'half' | 'all';
   /** Uses a power when this many bugs fit in its circle on the last tiles before the cake. */
   powersFrom?: number;
+  map?: MapId;
+  difficulty?: Difficulty;
 }
 
 type Focus = 'middle' | 'left';
@@ -22,18 +23,18 @@ type Focus = 'middle' | 'left';
 /** Tiles from best to worst by how much of the focus area a new tower covers; ties go to the lowest y, then x. */
 const ranked = new Map<string, Point[]>();
 
-function rankTiles(kind: TowerKind, focus: Focus): Point[] {
+function rankTiles(track: Track, kind: TowerKind, focus: Focus): Point[] {
   const trail = ROUTE_NAMES.flatMap(route => {
-    const merge = pathLength(route) - SHARED_LENGTH;
-    return Array.from({ length: pathLength(route) + 1 }, (_, d) => positionAt(d, route)).filter(
+    const merge = track.pathLength(route) - track.sharedLength;
+    return Array.from({ length: track.pathLength(route) + 1 }, (_, d) => track.positionAt(d, route)).filter(
       (_, d) => focus === 'middle' || d < merge,
     );
   });
   const tiles: (Point & { cover: number })[] = [];
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
-      if (!canBuild(kind, x, y)) continue;
-      const { range } = statsAt(kind, 0, x, y);
+      if (!track.canBuild(kind, x, y)) continue;
+      const { range } = track.statsAt(kind, 0, x, y);
       const cover = trail.filter(p => Math.hypot(p.x - x, p.y - y) <= range).length;
       if (cover > 0) tiles.push({ x, y, cover });
     }
@@ -42,8 +43,8 @@ function rankTiles(kind: TowerKind, focus: Focus): Point[] {
 }
 
 function bestTile(game: Game, kind: TowerKind, focus: Focus): Point | undefined {
-  const key = `${kind} ${focus}`;
-  if (!ranked.has(key)) ranked.set(key, rankTiles(kind, focus));
+  const key = `${game.track.id} ${kind} ${focus}`;
+  if (!ranked.has(key)) ranked.set(key, rankTiles(game.track, kind, focus));
   return ranked.get(key)!.find(({ x, y }) => !game.towerAt(x, y));
 }
 
@@ -71,7 +72,7 @@ const LAST_TILES = 9;
 function usePowers(game: Game, from: number): void {
   for (const kind of POWER_KINDS) {
     if (game.powerState(kind) !== 'ready') continue;
-    const places = game.enemies.filter(e => pathLength(e.route) - e.distance < LAST_TILES).map(e => positionAt(e.distance, e.route));
+    const places = game.enemies.filter(e => game.tilesLeft(e) < LAST_TILES).map(e => game.placeOf(e));
     const crowd = (at: Point) => places.filter(p => Math.hypot(p.x - at.x, p.y - at.y) <= (POWERS[kind].radius || LAST_TILES)).length;
     const best = places.map(at => ({ at, size: crowd(at) })).sort((a, b) => b.size - a.size)[0];
     if (!best || best.size < from) continue;
@@ -82,7 +83,7 @@ function usePowers(game: Game, from: number): void {
 
 /** A plain, unclever player. */
 export function playBot(kinds: TowerKind[], style: Style = { upgradeFrom: 8, early: false }, seed = 1): { cleared: number; lives: number; phase: Phase } {
-  const game = new Game(seed);
+  const game = new Game(seed, { map: style.map, difficulty: style.difficulty });
   let built = 0;
   while (!game.over) {
     for (let bought = kinds.length > 0 ? buy(game, kinds, built, style) : null; bought; bought = buy(game, kinds, built, style)) {

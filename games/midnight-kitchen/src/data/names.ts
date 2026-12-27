@@ -1,4 +1,4 @@
-import type { AimedPower, EnemyKind, PowerKind, TowerKind, Zone } from '../sim/types';
+import type { AimedPower, Difficulty, EnemyKind, PowerKind, TowerKind, Zone } from '../sim/types';
 
 export const TOWER_NAMES: Record<TowerKind, string> = {
   arrow: 'Toothpick Launcher',
@@ -12,6 +12,9 @@ export const ENEMY_NAMES: Record<EnemyKind, string> = {
   fast: 'Cockroach',
   armored: 'Beetle',
   swarm: 'Fruit fly',
+  moth: 'Moth',
+  snail: 'Snail',
+  spider: 'Spider',
   boss: 'Rat',
 };
 
@@ -41,13 +44,40 @@ export const ENEMY_COUNTED: Record<EnemyKind, [string, string]> = {
   fast: ['cockroach', 'cockroaches'],
   armored: ['beetle', 'beetles'],
   swarm: ['fruit fly', 'fruit flies'],
+  moth: ['moth', 'moths'],
+  snail: ['snail', 'snails'],
+  spider: ['spider', 'spiders'],
   boss: ['rat', 'rats'],
 };
 
+/** What a zone does; its name comes from the map. */
 export const ZONE_HINTS: Record<Zone, string> = {
-  board: 'Wooden board: +20% range',
-  stove: 'Hot stove: +25% damage',
-  water: 'Puddle: too wet to build',
+  board: '+20% range',
+  stove: '+25% damage, but melts ice',
+  water: 'too wet to build',
+  sugar: 'fires 25% faster',
+  frost: 'ice hits 50% harder, but too cold for chili',
 };
 
-export const MELTS = 'Ice would melt on the hot stove.';
+/** What to expect of a bug, shown before its first wave. */
+export const ENEMY_HINTS: Record<EnemyKind, string> = {
+  normal: 'Nothing special, but there are many.',
+  fast: 'Quick. Do not let them slip past.',
+  armored: 'A hard shell. Chili goes right through it.',
+  swarm: 'Weak, but they come in clouds. Popcorn hits many at once.',
+  moth: 'Ice does not slow or freeze them.',
+  snail: 'Heals the bugs around it. Stop it first.',
+  spider: 'Ties up towers for a few seconds.',
+  boss: 'Takes a lot, and five bites of cake.',
+};
+
+export const DIFFICULTY_NAMES: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+
+export const DIFFICULTY_HINTS: Record<Difficulty, string> = {
+  easy: 'Weaker bugs and more crumbs to start with.',
+  normal: 'The way it is meant to be.',
+  hard: 'Tougher, faster bugs.',
+};
+
+export const MELTS = 'Ice would melt here.';
+export const TOO_COLD = 'Too cold for chili here.';

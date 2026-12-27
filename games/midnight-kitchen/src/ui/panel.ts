@@ -1,51 +1,24 @@
-import { MELTS, PAUSED, POWER_HINTS, POWER_NAMES, TOWER_HINTS, TOWER_NAMES, ZONE_HINTS } from '../data/names';
+import { MELTS, PAUSED, POWER_HINTS, POWER_NAMES, TOO_COLD, TOWER_HINTS, TOWER_NAMES, ZONE_HINTS } from '../data/names';
 import { POWER_KINDS, POWERS } from '../data/powers';
 import { RULES } from '../data/rules';
 import { TOWER_KINDS, TOWERS } from '../data/towers';
 import { WAVES } from '../data/waves';
 import type { Game, Tower } from '../sim/game';
-import { canBuild, zoneAt } from '../sim/path';
-import { statsAt } from '../sim/stats';
+import type { Track } from '../sim/path';
 import type { Point, PowerKind, TowerKind, TowerLevel } from '../sim/types';
 import type { Selection } from '../view/world';
-import { type Best, loadBest, saveBest } from './best';
+import { loadBest, saveBest, type Slot } from './best';
+import { button, type Child, el, setText } from './dom';
 import type { Loop } from '../../../shared/loop';
+import { bestText } from './menu';
 import { placePopup } from './popup';
 import type { Sound } from './sound';
-import { waveStatus } from './status';
+import { newcomers, waveStatus } from './status';
 
 const CONFIRM_MS = 3000;
 /** Clicks this soon after a button changed its meaning were meant for the old one. */
 const SETTLE_MS = 300;
 const storage = () => window.localStorage;
-
-function bestText(best: Best | null): string {
-  return best ? `Best: ${best.cleared} of ${WAVES.length} waves, ${best.lives} cake left` : 'Best: none yet';
-}
-
-type Child = Node | string;
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...children: Child[]): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  node.append(...children);
-  return node;
-}
-
-function button(className: string, onClick: () => void, ...children: Child[]): HTMLButtonElement {
-  const node = el('button', className, ...children);
-  node.type = 'button';
-  node.addEventListener('click', event => {
-    // After a mouse click, give the keyboard back so Space pauses instead of clicking again.
-    if (event.detail > 0) node.blur();
-    onClick();
-  });
-  return node;
-}
-
-function setText(node: Node, text: string): void {
-  if (node.textContent !== text) node.textContent = text;
-}
 
 /** The board across the top, the bubble by the chosen tile, the buttons below, and the end screen. */
 export class Panel {
@@ -60,6 +33,7 @@ export class Panel {
   private readonly pause: HTMLButtonElement;
   private readonly speed: HTMLButtonElement;
   private readonly mute: HTMLButtonElement;
+  private readonly music: HTMLButtonElement;
   private readonly restart: HTMLButtonElement;
   private readonly toolbar: HTMLElement;
   private readonly powers: { kind: PowerKind; use: HTMLButtonElement; note: HTMLElement }[];
@@ -69,7 +43,11 @@ export class Panel {
   private readonly popup = el('section', 'popup');
   private readonly pausedNote: HTMLElement;
   private readonly ending = el('div', 'ending');
-  private readonly best = el('p', 'hint', bestText(loadBest(storage)));
+  private readonly helpText = el('p');
+  private readonly best = el('p', 'hint');
+
+  /** While the menu is in front, the keys belong to it. */
+  covered = false;
 
   /** What the popup shows; it is rebuilt only when this changes. */
   private popupKey = '';
@@ -85,6 +63,9 @@ export class Panel {
     private readonly sound: Sound,
     private readonly actions: {
       restart(): void;
+      /** Goes on after a win. */
+      goOn(): void;
+      menu(): void;
       resetCamera(): void;
       /** Where a point `height` above a tile is on screen, in pixels from the stage's corner. */
       toScreen(tile: Point, height: number): Point;
@@ -97,6 +78,9 @@ export class Panel {
     });
     this.mute = button('quiet', () => {
       this.sound.muted = !this.sound.muted;
+    });
+    this.music = button('quiet', () => {
+      this.sound.musicOn = !this.sound.musicOn;
     });
     this.restart = button('quiet', () => this.askRestart());
 
@@ -112,7 +96,7 @@ export class Panel {
     this.help = el(
       'div',
       'help',
-      el('p', '', 'Click a tile to place a tower. Bugs may take either trail, and drop 50% more crumbs before the trails meet.'),
+      this.helpText,
       this.best,
     );
     this.toolbar = el(
@@ -123,7 +107,9 @@ export class Panel {
       this.speed,
       button('quiet', () => this.actions.resetCamera(), 'Reset view'),
       this.mute,
+      this.music,
       this.restart,
+      button('quiet', () => this.actions.menu(), 'Menu'),
     );
     this.powers = POWER_KINDS.map((kind, i) => {
       const note = el('span', 'note');
@@ -134,6 +120,7 @@ export class Panel {
     root.append(this.board, this.popup, el('div', 'dock', this.help, this.aiming, this.pausedNote, el('div', 'controls', el('div', 'powers', ...this.powers.map(p => p.use)), this.toolbar)), this.ending);
 
     document.addEventListener('keydown', event => {
+      if (this.covered) return;
       if (event.key === 'Escape') this.select(null);
       const power = POWER_KINDS[Number(event.key) - 1];
       if (power && !event.repeat && !event.metaKey && !event.ctrlKey) this.choosePower(power);
@@ -173,7 +160,7 @@ export class Panel {
     setText(this.crumbs, String(game.gold));
     setText(this.cake, `${game.lives} / ${RULES.startLives}`);
     this.cake.parentElement!.classList.toggle('low', game.lives <= 5);
-    setText(this.wave, `${game.wave} / ${WAVES.length}`);
+    setText(this.wave, game.endless ? `${game.wave}, endless` : `${game.wave} / ${WAVES.length}`);
     const status = waveStatus(game);
     setText(this.statusTitle, status.title);
     setText(this.statusDetail, status.detail);
@@ -188,13 +175,28 @@ export class Panel {
     setText(this.speed, this.loop.speed === 1 ? '1x' : '2x');
     this.speed.setAttribute('aria-label', `Speed ${this.loop.speed}x`);
     setText(this.mute, this.sound.muted ? 'Unmute' : 'Mute');
+    setText(this.music, this.sound.musicOn ? 'Music off' : 'Music on');
+    this.music.disabled = this.sound.muted;
     setText(this.restart, performance.now() < this.confirmUntil ? 'Sure?' : 'Restart');
-    this.help.hidden = game.wave > 0 || this.sel.tile !== null || this.loop.paused;
+    this.updateHelp(game);
     this.pausedNote.hidden = !this.loop.paused || game.over;
 
     this.updatePowers(game);
     this.updatePopup(game);
     this.updateEnding(game);
+  }
+
+  /** How to play before the first wave, and later who is new in the next one. */
+  private updateHelp(game: Game): void {
+    const first = game.wave === 0;
+    const text = first
+      ? 'Click a tile to place a tower. Bugs may take either trail, and drop 50% more crumbs before the trails meet.'
+      : newcomers(game);
+    this.help.hidden = !text || this.sel.tile !== null || this.loop.paused;
+    this.best.hidden = !first;
+    if (this.help.hidden) return;
+    setText(this.helpText, text);
+    if (first) setText(this.best, bestText(loadBest(storage, slotOf(game))));
   }
 
   private updatePowers(game: Game): void {
@@ -289,6 +291,7 @@ export class Panel {
   }
 
   private showShop(at: Point): void {
+    const { track } = this.game();
     const hint = el('p', 'hint');
     const items = TOWER_KINDS.map(kind => {
       const { cost } = TOWERS[kind][0];
@@ -309,22 +312,23 @@ export class Panel {
       item.addEventListener('pointerenter', preview(kind));
       item.addEventListener('pointerleave', preview(null));
       buy.addEventListener('focus', preview(kind));
-      return { item, buy, cost, allowed: canBuild(kind, at.x, at.y) };
+      return { item, buy, cost, allowed: track.canBuild(kind, at.x, at.y) };
     });
     const paused = pausedHint();
-    this.popup.replaceChildren(this.header('Pick a tower'), ...zoneNote(at), el('ul', 'shop', ...items.map(i => i.item)), hint, paused);
+    this.popup.replaceChildren(this.header('Pick a tower'), ...zoneNote(track, at), el('ul', 'shop', ...items.map(i => i.item)), hint, paused);
     this.refreshPopup = () => {
       for (const { buy, cost, allowed } of items) buy.disabled = !allowed || !this.game().canChange || this.game().gold < cost;
       paused.hidden = !this.loop.paused;
       hint.hidden = this.loop.paused;
       const { preview } = this.sel;
-      setText(hint, !preview ? 'Point at one to see its range.' : canBuild(preview, at.x, at.y) ? TOWER_HINTS[preview] : MELTS);
+      setText(hint, !preview ? 'Point at one to see its range.' : track.canBuild(preview, at.x, at.y) ? TOWER_HINTS[preview] : preview === 'frost' ? MELTS : TOO_COLD);
     };
   }
 
   private showTower(tower: Tower): void {
-    const stats = statsAt(tower.kind, tower.level, tower.x, tower.y);
-    const next = tower.level < 2 ? statsAt(tower.kind, (tower.level + 1) as 1 | 2, tower.x, tower.y) : null;
+    const { track } = this.game();
+    const stats = track.statsAt(tower.kind, tower.level, tower.x, tower.y);
+    const next = tower.level < 2 ? track.statsAt(tower.kind, (tower.level + 1) as 1 | 2, tower.x, tower.y) : null;
     const cost = this.game().upgradeCost(tower.id);
     const upgrade = this.popupButton(
       'primary',
@@ -339,7 +343,7 @@ export class Panel {
     const paused = pausedHint();
     this.popup.replaceChildren(
       this.header(TOWER_NAMES[tower.kind], `Level ${tower.level + 1} of 3`),
-      ...zoneNote(tower),
+      ...zoneNote(track, tower),
       statTable(stats, next),
       el('div', 'actions', upgrade, sell),
       paused,
@@ -357,22 +361,26 @@ export class Panel {
     this.ending.hidden = !game.over;
     if (!game.over) return;
     const { title } = waveStatus(game);
-    const isBest = saveBest(storage, { cleared: game.cleared, lives: game.lives });
-    if (isBest) setText(this.best, bestText({ cleared: game.cleared, lives: game.lives }));
+    const won = game.phase === 'won';
+    const isBest = saveBest(storage, slotOf(game), { cleared: game.cleared, lives: game.lives });
     this.ending.replaceChildren(
       el(
         'div',
         'ending-card',
         el('h1', '', title),
         ...(isBest ? [el('p', 'new-best', 'New best!')] : []),
-        el('p', '', `Waves cleared: ${game.cleared} of ${WAVES.length}`),
+        el('p', '', game.endless ? `Waves cleared: ${game.cleared}, endless` : `Waves cleared: ${game.cleared} of ${WAVES.length}`),
         el('p', '', `Cake left: ${game.lives} of ${RULES.startLives}`),
-        ...(isBest ? [] : [el('p', 'hint', this.best.textContent ?? '')]),
-        button('primary', () => this.actions.restart(), 'Play again'),
+        ...(isBest ? [] : [el('p', 'hint', bestText(loadBest(storage, slotOf(game))))]),
+        ...(won ? [button('primary', () => this.actions.goOn(), 'Keep going, endless')] : []),
+        button(won ? '' : 'primary', () => this.actions.restart(), 'Play again'),
+        button('quiet', () => this.actions.menu(), 'Menu'),
       ),
     );
   }
 }
+
+const slotOf = ({ track, difficulty }: Game): Slot => ({ map: track.id, difficulty });
 
 /** Stands in the popup while its buttons are off. */
 function pausedHint(): HTMLElement {
@@ -380,9 +388,9 @@ function pausedHint(): HTMLElement {
 }
 
 /** Names the tile's zone and what it does, if it has one. */
-function zoneNote({ x, y }: Point): HTMLElement[] {
-  const zone = zoneAt(x, y);
-  return zone ? [el('p', `zone on-${zone}`, ZONE_HINTS[zone])] : [];
+function zoneNote(track: Track, { x, y }: Point): HTMLElement[] {
+  const found = track.zoneAt(x, y);
+  return found ? [el('p', `zone on-${found.zone}`, `${found.name}: ${ZONE_HINTS[found.zone]}`)] : [];
 }
 
 /** At most one decimal, without a trailing zero. */

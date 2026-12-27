@@ -1,15 +1,22 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CAKE, COLS, ROUTES, ROWS } from '../data/map';
-import { pathLength, positionAt, ROUTE_NAMES } from '../sim/path';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ROUTE_NAMES, type Track } from '../sim/path';
+import type { MapId } from '../sim/types';
 import { setReflections } from './bake';
+import { PLACES } from './places';
+import { glowLamp, matte, mesh, type Place } from './places/common';
 import { createPost } from './post';
+import { dressed, sticky } from './textures';
+import { tilePads } from './tiles';
 import { zoneModels } from './zones';
 
 export interface Kitchen {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
+  /** Shows another map. */
+  setMap(track: Track): void;
   /** Shows the bites the bugs have taken out of the cake. */
   setBites(eaten: number): void;
   resetCamera(): void;
@@ -23,72 +30,52 @@ const HOME_DISTANCE = 23.5;
 /** Aspect ratio at which the home view just fits the counter's width. */
 const FIT_ASPECT = 1.72;
 
-function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
-  const m = new THREE.Mesh(geometry, material);
-  m.position.set(x, y, z);
-  m.castShadow = true;
-  m.receiveShadow = true;
-  return m;
-}
-
-const matte = (color: number, roughness = 0.8) => new THREE.MeshStandardMaterial({ color, roughness });
-
-function counter(): THREE.Group {
+/** The sticky trails of a map: a thin spill at the edge and a thicker, glossier run down the middle. */
+function trails(track: Track, look: Place['trail']): THREE.Group {
   const group = new THREE.Group();
-  const tones = [0x5f3d28, 0x553523, 0x68452e, 0x5a3926];
-  const plank = 1.5;
-  for (let i = 0; i < 12; i++) {
-    const z = -4 + plank / 2 + i * plank;
-    group.add(mesh(new THREE.BoxGeometry(34, 1, plank - 0.02), matte(tones[(i * 7) % 4], 0.65), 10, -0.5, z));
-  }
-  const points: number[] = [];
-  for (let x = 0; x <= COLS; x++) points.push(x - 0.5, 0.006, -0.5, x - 0.5, 0.006, ROWS - 0.5);
-  for (let y = 0; y <= ROWS; y++) points.push(-0.5, 0.006, y - 0.5, COLS - 0.5, 0.006, y - 0.5);
-  const lines = new THREE.BufferGeometry();
-  lines.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  group.add(
-    new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: 0xffe2b8, transparent: true, opacity: 0.16 })),
-  );
-  return group;
-}
-
-function syrup(): THREE.Group {
-  const group = new THREE.Group();
-  const material = new THREE.MeshPhysicalMaterial({
-    color: 0xa84a04,
-    roughness: 0.34,
-    specularColor: 0xff9a3c,
-    specularIntensity: 0.55,
-    emissive: 0x5a2300,
-    emissiveIntensity: 0.55,
-  });
-  const width = 0.74;
-  const height = 0.05;
-  const add = (geometry: THREE.BufferGeometry, x: number, z: number) => {
-    const m = mesh(geometry, material, x, height / 2, z);
-    m.castShadow = false;
-    group.add(m);
-  };
-  for (const route of ROUTE_NAMES) {
-    const points = ROUTES[route];
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1];
-      const b = points[i];
-      const w = Math.abs(b.x - a.x) || width;
-      const d = Math.abs(b.y - a.y) || width;
-      add(new THREE.BoxGeometry(w, height, d), (a.x + b.x) / 2, (a.y + b.y) / 2);
-      add(new THREE.CylinderGeometry(width / 2, width / 2, height, 24), a.x, a.y);
+  const painting = sticky(512, look.color, look.seeds ?? null);
+  const layers = [
+    { width: 0.76, height: 0.045, tint: 0x9a8a80 },
+    { width: 0.56, height: 0.06, tint: 0xffffff },
+  ];
+  for (const [n, { width, height, tint }] of layers.entries()) {
+    const pieces: THREE.BufferGeometry[] = [];
+    const add = (geometry: THREE.BufferGeometry, x: number, z: number) => {
+      geometry.translate(x, height / 2, z);
+      // Painted by where it is on the map, so the pieces join up.
+      const at = geometry.getAttribute('position');
+      const uv = geometry.getAttribute('uv');
+      for (let i = 0; i < at.count; i++) uv.setXY(i, at.getX(i) / 3.2, at.getZ(i) / 3.2);
+      pieces.push(geometry);
+    };
+    for (const route of ROUTE_NAMES) {
+      const points = track.routes[route];
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1];
+        const b = points[i];
+        const w = Math.abs(b.x - a.x) || width;
+        const d = Math.abs(b.y - a.y) || width;
+        add(new THREE.BoxGeometry(w, height, d), (a.x + b.x) / 2, (a.y + b.y) / 2);
+        add(new THREE.CylinderGeometry(width / 2, width / 2, height, 24), a.x, a.y);
+      }
+      // Uneven edges, so it reads as a spill and not a road.
+      const step = n ? 0.41 : 0.31;
+      for (let d = 0.4, i = 0; d < track.pathLength(route); d += step, i++) {
+        const p = track.positionAt(d, route);
+        const q = track.positionAt(d + 0.05, route);
+        const side = i % 2 ? 1 : -1;
+        const r = 0.09 + ((i * 37) % 11) / 75;
+        const off = (width / 2 - 0.1 + ((i * 53) % 7) / 90) * side;
+        const alongX = Math.abs(q.x - p.x) > Math.abs(q.y - p.y);
+        add(new THREE.CylinderGeometry(r, r + 0.02, height, 14), p.x + (alongX ? 0 : off), p.y + (alongX ? off : 0));
+      }
     }
-    // Uneven edges, so it reads as a spill and not a road.
-    for (let d = 0.4, i = 0; d < pathLength(route); d += 0.62, i++) {
-      const p = positionAt(d, route);
-      const q = positionAt(d + 0.05, route);
-      const side = i % 2 ? 1 : -1;
-      const r = 0.16 + ((i * 37) % 11) / 90;
-      const off = 0.27 * side;
-      const alongX = Math.abs(q.x - p.x) > Math.abs(q.y - p.y);
-      add(new THREE.CylinderGeometry(r, r, height, 16), p.x + (alongX ? 0 : off), p.y + (alongX ? off : 0));
-    }
+    const material = dressed(painting, [1, 1], 1.1, {
+      color: tint, specularColor: look.shine, specularIntensity: 0.45, emissive: look.glow, emissiveIntensity: 0.4,
+    });
+    const merged = new THREE.Mesh(mergeGeometries(pieces), material);
+    merged.receiveShadow = true;
+    group.add(merged);
   }
   return group;
 }
@@ -191,11 +178,10 @@ function shapeOf(outline: Side[], centre: THREE.Vector2, scale: number): THREE.S
 /** The slice cut into bites, listed in the order they get eaten. */
 function cake(): { group: THREE.Group; bites: THREE.Group[] } {
   const group = new THREE.Group();
-  group.position.set(CAKE.x, 0, CAKE.y);
   const plate = mesh(new THREE.CylinderGeometry(1.75, 1.2, 0.14, 40), matte(0xe9eef5, 0.25), 0, 0.07, 0);
   const rim = mesh(new THREE.TorusGeometry(1.7, 0.06, 10, 40), matte(0x5b86c4, 0.3), 0, 0.15, 0);
   rim.rotation.x = Math.PI / 2;
-  group.add(plate, rim);
+  group.add(plate, rim, glowLamp(0xffc9a0, 14, 7, 0.7, 3.6, 2));
 
   const slice = new THREE.Group();
   slice.position.y = 0.14;
@@ -249,105 +235,6 @@ function cake(): { group: THREE.Group; bites: THREE.Group[] } {
   return { group, bites };
 }
 
-function mug(color: number, x: number, z: number, turn: number): THREE.Group {
-  const group = new THREE.Group();
-  const material = matte(color, 0.3);
-  const wall = new THREE.LatheGeometry(
-    [[0, 0], [0.75, 0], [0.8, 0.1], [0.8, 1.7], [0.7, 1.7], [0.7, 0.15], [0, 0.15]].map(([r, y]) => new THREE.Vector2(r, y)),
-    32,
-  );
-  group.add(mesh(wall, material, 0, 0, 0));
-  group.add(mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.05, 24), matte(0x3a1d0e, 0.15), 0, 1.35, 0));
-  group.add(mesh(new THREE.TorusGeometry(0.45, 0.11, 10, 24), material, 0.95, 0.9, 0));
-  group.position.set(x, 0, z);
-  group.rotation.y = turn;
-  return group;
-}
-
-function plates(x: number, z: number): THREE.Group {
-  const group = new THREE.Group();
-  for (let i = 0; i < 5; i++) {
-    const tone = i % 2 ? 0xdfe8f2 : 0xf4d9c6;
-    group.add(mesh(new THREE.CylinderGeometry(1.3, 0.9, 0.12, 36), matte(tone, 0.3), (i % 3) * 0.05, 0.07 + i * 0.16, 0));
-  }
-  group.position.set(x, 0, z);
-  return group;
-}
-
-function utensils(x: number, z: number): THREE.Group {
-  const group = new THREE.Group();
-  group.add(mesh(new THREE.CylinderGeometry(0.7, 0.6, 1.6, 24), matte(0x4d8a86, 0.4), 0, 0.8, 0));
-  const wood = matte(0xb98352);
-  [-0.35, 0, 0.35].forEach((tilt, i) => {
-    const spoon = new THREE.Group();
-    spoon.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), wood, 0, 1.2, 0));
-    const head = mesh(new THREE.SphereGeometry(0.28, 16, 12), wood, 0, 2.5, 0);
-    head.scale.set(1, 1.3, 0.4);
-    spoon.add(head);
-    spoon.position.set(tilt * 0.5, 0.5, i === 1 ? -0.2 : 0.1);
-    spoon.rotation.z = -tilt * 0.8;
-    group.add(spoon);
-  });
-  group.position.set(x, 0, z);
-  return group;
-}
-
-/** Tiled wall with a moonlit window, and the open fridge on the left. */
-function backdrop(): THREE.Group {
-  const group = new THREE.Group();
-  const grout = mesh(new THREE.BoxGeometry(60, 16, 0.4), matte(0x1d2740), 10, 4, -4.6);
-  grout.castShadow = false;
-  group.add(grout);
-  const tile = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9, 0.92, 0.1), matte(0x3c5277, 0.35), 32 * 8);
-  const matrix = new THREE.Matrix4();
-  for (let row = 0; row < 8; row++) {
-    for (let col = 0; col < 32; col++) {
-      tile.setMatrixAt(row * 32 + col, matrix.makeTranslation(-20 + col * 2 + (row % 2), 0.5 + row, -4.36));
-    }
-  }
-  tile.receiveShadow = true;
-  group.add(tile);
-
-  const night = new THREE.MeshBasicMaterial({ color: 0x27477f });
-  group.add(new THREE.Mesh(new THREE.PlaneGeometry(7, 5), night).translateX(13).translateY(3.9).translateZ(-4.2));
-  const moon = new THREE.Mesh(new THREE.CircleGeometry(0.8, 32), new THREE.MeshBasicMaterial({ color: 0xfdf6d8 }));
-  moon.position.set(14.9, 4.2, -4.15);
-  group.add(moon);
-  const frame = matte(0xcfd6e2, 0.5);
-  for (const [w, h, x, y] of [[7.4, 0.3, 13, 1.4], [7.4, 0.3, 13, 6.4], [0.3, 5, 9.5, 3.9], [0.3, 5, 16.5, 3.9], [0.15, 5, 13, 3.9]]) {
-    group.add(mesh(new THREE.BoxGeometry(w, h, 0.3), frame, x, y, -4.1));
-  }
-
-  const shell = matte(0xb9c4d2, 0.35);
-  const glow = new THREE.MeshBasicMaterial({ color: 0xffd79a });
-  const fridge = new THREE.Group();
-  fridge.add(mesh(new THREE.BoxGeometry(0.4, 14, 6), shell, -1.8, 3, 0));
-  fridge.add(new THREE.Mesh(new THREE.PlaneGeometry(6, 13), glow).rotateY(Math.PI / 2).translateZ(-1.55).translateY(3));
-  for (const y of [1, 3.4, 5.8]) fridge.add(mesh(new THREE.BoxGeometry(1.6, 0.1, 5.8), matte(0xffe9c4, 0.3), -0.8, y, 0));
-  const foods: [number, number, number][] = [[0x6fae4f, 1.5, -1.5], [0xd9483b, 1.45, 0.4], [0xf2c14e, 3.9, -0.8], [0x8d5fb0, 3.9, 1.3]];
-  for (const [color, y, z] of foods) fridge.add(mesh(new THREE.SphereGeometry(0.45, 18, 14), matte(color, 0.4), -0.7, y, z));
-  fridge.position.set(-6.2, 0, 1.5);
-  group.add(fridge);
-  return group;
-}
-
-function lights(): THREE.Object3D[] {
-  const sky = new THREE.HemisphereLight(0x8fb0ff, 0x4a3020, 0.8);
-  const moon = new THREE.DirectionalLight(0x9dbcff, 2.1);
-  moon.position.set(17, 17, -5);
-  moon.target.position.set(9.5, 0, 6);
-  moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
-  moon.shadow.bias = -0.0004;
-  moon.shadow.normalBias = 0.03;
-  Object.assign(moon.shadow.camera, { left: -17, right: 17, top: 14, bottom: -14, near: 1, far: 45 });
-  const fridge = new THREE.PointLight(0xffa94d, 120, 30, 1.7);
-  fridge.position.set(-4.5, 5, 3);
-  const cakeGlow = new THREE.PointLight(0xffc9a0, 14, 7, 1.8);
-  cakeGlow.position.set(22, 3.6, 11);
-  return [sky, moon, moon.target, fridge, cakeGlow];
-}
-
 /** Throws if the browser cannot create a WebGL context. */
 export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
   const renderer = new THREE.WebGLRenderer({ canvas });
@@ -358,16 +245,15 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
   renderer.toneMappingExposure = 1.15;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0c1222);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.12;
   setReflections(scene.environment);
   pmrem.dispose();
 
   const { group: cakeGroup, bites } = cake();
-  scene.add(counter(), syrup(), ...zoneModels(), cakeGroup, backdrop(), ...lights());
-  scene.add(mug(0xc94f4f, 2.5, -2.4, 0.6), plates(6, -2.3), utensils(19, -2.5), mug(0x4f7fc9, 22.4, 3.2, -0.8));
+  scene.add(cakeGroup);
+  /** Made when first shown, then kept: building one takes a moment. */
+  const sets = new Map<MapId, THREE.Group>();
 
   const camera = new THREE.PerspectiveCamera(40, FIT_ASPECT, 0.1, 150);
   const post = createPost(renderer, scene, camera);
@@ -396,6 +282,19 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
     scene,
     camera,
     resetCamera,
+    setMap(track) {
+      const place = PLACES[track.id];
+      if (!sets.has(track.id)) {
+        const set = new THREE.Group().add(...place.build(), trails(track, place.trail), ...zoneModels(track), ...tilePads(track, place.pads));
+        sets.set(track.id, set);
+        scene.add(set);
+      }
+      for (const [id, set] of sets) set.visible = id === track.id;
+      scene.background = new THREE.Color(place.background);
+      scene.environmentIntensity = place.ambient;
+      const { x, y } = track.map.cake;
+      cakeGroup.position.set(x, 0, y);
+    },
     setBites(eaten) {
       bites.forEach((bite, i) => {
         bite.visible = i >= eaten;
