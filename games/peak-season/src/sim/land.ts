@@ -66,6 +66,7 @@ export class Land {
   private readonly houseFinder = new Finder<House>();
   private readonly roadFinder = new Finder<Piece>();
   private readonly streamFinder = new Finder<Piece>();
+  private readonly laneFinder = new Finder<Piece>();
 
   constructor(
     readonly kinds: Uint8Array,
@@ -92,6 +93,7 @@ export class Land {
     };
     lay(this.roadFinder, map.main);
     lay(this.streamFinder, map.streams);
+    lay(this.laneFinder, [map.road, ...map.small]);
   }
 
   at({ x, z }: Point): Ground {
@@ -111,6 +113,11 @@ export class Land {
 
   roadNear(p: Point, room: number): boolean {
     return this.roadFinder.at(p).some(piece => awayFrom(piece, p) < room);
+  }
+
+  /** Small streets, which may be built on. */
+  laneNear(p: Point, room: number): boolean {
+    return this.laneFinder.at(p).some(piece => awayFrom(piece, p) < room);
   }
 
   streamNear(p: Point, room: number): boolean {

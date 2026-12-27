@@ -67,9 +67,9 @@ export class Streets {
     return best;
   }
 
-  /** The shortest ways to one point, from everywhere. */
-  private waysTo(end: number): Int32Array {
-    let next = this.ways.get(end);
+  /** The shortest ways to one point, from everywhere up to `limit` meters away. */
+  private waysTo(end: number, limit: number): Int32Array {
+    let next = limit === Infinity ? this.ways.get(end) : undefined;
     if (next) return next;
     next = new Int32Array(this.points.length).fill(-1);
     const far = new Float64Array(this.points.length).fill(Infinity);
@@ -82,22 +82,22 @@ export class Streets {
         if (Math.floor(far[i] / GAP) !== k) continue;
         for (const { to, far: step } of this.links[i]) {
           const total = far[i] + step;
-          if (total >= far[to] - 1e-6) continue;
+          if (total >= far[to] - 1e-6 || total > limit) continue;
           far[to] = total;
           next[to] = i;
           (buckets[Math.floor(total / GAP)] ??= []).push(to);
         }
       }
     }
-    this.ways.set(end, next);
+    if (limit === Infinity) this.ways.set(end, next);
     return next;
   }
 
-  /** A way along the streets, or null if there is none that makes sense. */
-  route(from: Point, to: Point): PathPoint[] | null {
+  /** A way along the streets, or null if there is none that makes sense. Short ways with a `limit` are not remembered. */
+  route(from: Point, to: Point, limit = Infinity): PathPoint[] | null {
     const [start, end] = [this.nearest(from), this.nearest(to)];
     if (start < 0 || end < 0 || start === end) return null;
-    const next = this.waysTo(end);
+    const next = this.waysTo(end, limit);
     if (next[start] < 0) return null;
     const path: PathPoint[] = [{ ...this.points[start], at: 0 }];
     for (let i = next[start]; i >= 0; i = next[i]) {

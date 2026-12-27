@@ -118,7 +118,11 @@ export class VillageView {
     return this.old.filter(o => o.mesh.visible).map(({ at, room }) => ({ at, room }));
   }
   get homes(): Point[] {
-    return [...(this.resort.land?.houses ?? []), ...this.standing.filter(o => o.room === 14).map(o => o.at)];
+    return [...(this.resort.land?.houses ?? []), ...this.cottages];
+  }
+  /** The old houses around the square. */
+  get cottages(): Point[] {
+    return this.standing.filter(o => o.room === 14).map(o => o.at);
   }
 
   /** The paved square in the middle of the village. */

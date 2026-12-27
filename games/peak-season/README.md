@@ -23,7 +23,8 @@ snow, transport and saved resort. Summer comes later
   running short.
 - Skiers wear the slopes down, from smooth snow to tracks to bumps. Every four weeks the lifts stop, the last guests ski
   home, night falls and the groomers smooth them again. Meanwhile hotel guests and locals go out in the village: dinner at your
-  restaurants, a bonfire, a market and an ice rink. In the morning the guests come back. Garages bring more groomers.
+  restaurants, a bonfire, a market and an ice rink. Day and night, locals are out wherever there are houses: they walk the
+  streets, visit each other, meet at small fires, markets, rinks and tables, and their children build snowmen. In the morning the guests come back. Garages bring more groomers.
 - Slopes can be 24 to 60 m wide. Choose while drawing, or click a slope later. Wide ones cost more but wear more slowly.
 - The weather changes: sun, clouds, snow, storms that slow the lifts, and thaws. Snow cannons (click a slope) help when it
   is cold but snow is thin.

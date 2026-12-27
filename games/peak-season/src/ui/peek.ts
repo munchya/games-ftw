@@ -1,6 +1,7 @@
 import { BUILDINGS } from '../data/buildings';
 import { CROWD } from '../data/guests';
 import { LIFTS } from '../data/lifts';
+import type { Meeting } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { el, euros } from './dom';
@@ -15,7 +16,15 @@ export interface Peek {
 }
 
 /** What the pointer is on: something the player built, or part of the old village. */
-export type Hovered = { id: number } | { at: Point; radius: number; what: 'square' | 'house' | 'church' | 'rink' };
+export type Hovered = { id: number } | { at: Point; radius: number; what: 'square' | 'house' | 'church' } | { at: Point; radius: number; what: 'meeting'; kind: Meeting['what']; here: number };
+
+const MEETINGS: Partial<Record<Meeting['what'], [string, string]>> = {
+  rink: ['Ice rink', 'Locals and guests skate here.'],
+  fire: ['Bonfire', 'People warm up here and talk.'],
+  market: ['Small market', 'Hot drinks and something to eat.'],
+  snowman: ['Snowman', 'Children from the houses nearby built it.'],
+  tag: ['Playground', 'Children play tag in the snow.'],
+};
 
 /** The village square and the houses that were here before, if the spot is on one of them. */
 export function villageThing(resort: Resort, p: Point): Hovered | null {
@@ -26,11 +35,14 @@ export function villageThing(resort: Resort, p: Point): Hovered | null {
 
 const people = (skiers: number): string => (skiers * CROWD.each).toLocaleString('en');
 
-/** `out` is how many people are out at night, and how many of them at each building; null by day. */
-export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; at: Map<number, number>; ice: number } | null = null): Peek | null {
+/** `out` is how many people are out in the village, and how many are at dinner in each restaurant; by day `dinner` is null. */
+export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; dinner: Map<number, number> | null } | null = null): Peek | null {
   if ('what' in hovered) {
-    if (hovered.what === 'square') return { title: 'Village square', text: 'Day guests arrive and go home here. Lifts and slopes nearby are joined to it.', facts: out ? [`${people(out.all)} people are out tonight`] : [], more: false };
-    if (hovered.what === 'rink') return { title: 'Ice rink', text: 'Guests and locals skate here at night. It moves if you build on it.', facts: out ? [`${people(out.ice)} people on the ice`] : [], more: false };
+    if (hovered.what === 'square') return { title: 'Village square', text: 'Day guests arrive and go home here. Lifts and slopes nearby are joined to it.', facts: out ? [`${people(out.all)} people are out in the village now`] : [], more: false };
+    if (hovered.what === 'meeting') {
+      const [title, text] = MEETINGS[hovered.kind] ?? ['Meeting place', 'People meet here.'];
+      return { title, text: `${text} It makes room if you build here.`, facts: [hovered.here > 0 ? `${people(hovered.here)} people here now` : 'Nobody here right now'], more: false };
+    }
     if (hovered.what === 'church') return { title: 'Church', text: 'It has stood here for a long time, and it stays.', facts: [], more: false };
     return { title: 'Village house', text: 'People live here, so you can’t build on it.', facts: [], more: false };
   }
@@ -42,7 +54,7 @@ export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; at:
   if (building) {
     const { hint, room } = BUILDINGS[building.type];
     const wait = (building.opens ?? 0) - resort.business.weeks;
-    const state = wait > 0 ? [`Opens in ${wait} ${wait === 1 ? 'week' : 'weeks'}`] : out && building.type === 'restaurant' ? [`${people(out.at.get(id) ?? 0)} people at dinner`] : room ? [`${people(building.guests)} of ${people(room)} guests now`] : [];
+    const state = wait > 0 ? [`Opens in ${wait} ${wait === 1 ? 'week' : 'weeks'}`] : out?.dinner && building.type === 'restaurant' ? [`${people(out.dinner.get(id) ?? 0)} people at dinner`] : room ? [`${people(building.guests)} of ${people(room)} guests now`] : [];
     return { title: building.name, text: `${hint}.`.replace('..', '.'), facts: [...state, ...money], more: true };
   }
   const lift = resort.lifts.find(l => l.id === id);

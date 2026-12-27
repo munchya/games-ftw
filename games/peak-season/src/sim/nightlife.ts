@@ -5,7 +5,7 @@ import { NIGHT } from '../data/weather';
 import { closest } from './network';
 import type { BuildingState, Guest, Resort } from './resort';
 import { streetsFor } from './streets';
-import { distance, type Point } from './terrain';
+import { distance, type Point, type Terrain } from './terrain';
 
 /** Where someone stands, sits or skates. */
 export interface Seat extends Point {
@@ -16,11 +16,13 @@ export interface Seat extends Point {
   inside?: boolean;
   /** Skates around this rink, starting at this part of a round. */
   round?: { rink: Meeting; from: number };
+  /** Only children play here. */
+  child?: boolean;
 }
 
 /** A place where people meet at night. */
 export interface Meeting {
-  what: 'fire' | 'market' | 'rink' | 'dinner';
+  what: 'fire' | 'market' | 'rink' | 'dinner' | 'table' | 'chat' | 'snowman' | 'tag';
   at: Point;
   turn: number;
   /** Tables, for dinner and the market. */
@@ -31,12 +33,12 @@ export interface Meeting {
 }
 
 /** Meters from its middle that each needs. */
-const ROOM = { fire: 13, market: 17, rink: 21 };
+export const ROOM = { fire: 13, market: 17, rink: 21 };
 /** Half the length and width of the ice, and how wide the skaters go. */
 export const ICE = { x: 19, z: 13, skateX: 14, skateZ: 8.5 };
 /** Meters of climb across a place that is still flat enough. The ice has a base that makes it level. */
-const FLAT = 5;
-const FLAT_ICE = 10;
+export const FLAT = 5;
+export const FLAT_ICE = 10;
 /** Nobody walks farther than this at night. */
 const REACH = 190;
 const LOCALS = 16;
@@ -46,27 +48,43 @@ const WALK = { speed: 26, least: 1.4, most: 6 };
 
 const turned = (at: Point, turn: number, x: number, z: number): Point => ({ x: at.x + Math.cos(turn) * x + Math.sin(turn) * z, z: at.z - Math.sin(turn) * x + Math.cos(turn) * z });
 /** Seats in a ring, everyone looking at the middle. */
-const ring = (at: Point, away: number, count: number, sits = false, from = 0): Seat[] =>
+export const ring = (at: Point, away: number, count: number, sits = false, from = 0): Seat[] =>
   Array.from({ length: count }, (_, i) => {
     const a = from + (i / count) * Math.PI * 2;
     return { x: at.x + Math.sin(a) * away, z: at.z + Math.cos(a) * away, face: a + Math.PI, sits };
   });
 
+/** Meters between the lowest and the highest ground of a place. */
+export function climb(terrain: Terrain, p: Point, room: number): number {
+  const heights = [-1, 0, 1].flatMap(i => [-1, 0, 1].map(k => terrain.height(p.x + i * room * 0.7, p.z + k * room * 0.7)));
+  return Math.max(...heights) - Math.min(...heights);
+}
+
+/** Tells whether a place is clear of everything the player built. */
+export function unbuilt({ buildings, lifts, slopes, road, rail }: Resort): (p: Point, room: number, own?: number) => boolean {
+  const paths = [...slopes.map(s => ({ path: s.path, room: s.width / 2 })), ...lifts.map(l => ({ path: [{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }], room: 6 })), { path: road.filter(p => p.at > 40), room: 8 }, ...(rail ? [{ path: rail, room: 8 }] : [])];
+  return (p, room, own) => buildings.every(b => b.id === own || distance(b.at, p) >= BUILDINGS[b.type].radius + room) && paths.every(({ path, room: wide }) => closest(path, p).away >= wide + room);
+}
+
+/** A market with two tables. */
+export function marketAt(at: Point, turn: number): Meeting {
+  const tables = [-8.5, 8.5].map(x => turned(at, turn, x, 6));
+  return { what: 'market', at, turn, tables, seats: tables.flatMap((t, i) => ring(t, 5.2, 4, false, i + 0.4)) };
+}
+export const fireAt = (at: Point): Meeting => ({ what: 'fire', at, turn: 0, tables: [], seats: ring(at, 9.5, 9) });
+export function rinkAt(at: Point, turn: number): Meeting {
+  const rink: Meeting = { what: 'rink', at, turn, tables: [], seats: [] };
+  for (let i = 0; i < 8; i++) rink.seats.push({ ...skating(rink, i / 8), round: { rink, from: i / 8 } });
+  return rink;
+}
+
 /** Where people can meet: on free, flat ground close to the square, and at the player's restaurants and hotels. */
 export function meetings(resort: Resort, taken: { at: Point; room: number }[]): Meeting[] {
-  const { village, land, terrain, buildings, lifts, slopes, road, rail } = resort;
+  const { village, land, terrain, buildings } = resort;
   const used = [...taken];
-  const paths = [...slopes.map(s => ({ path: s.path, room: s.width / 2 })), ...lifts.map(l => ({ path: [{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }], room: 6 })), { path: road.filter(p => p.at > 40), room: 8 }, ...(rail ? [{ path: rail, room: 8 }] : [])];
+  const clear = unbuilt(resort);
   const free = (p: Point, room: number, own?: number): boolean =>
-    terrain.inside(p) &&
-    !(land && (land.houseNear(p, room) || land.at(p) === 'water' || land.roadNear(p, room + 4))) &&
-    used.every(u => distance(u.at, p) >= u.room + room) &&
-    buildings.every(b => b.id === own || distance(b.at, p) >= BUILDINGS[b.type].radius + room) &&
-    paths.every(({ path, room: wide }) => closest(path, p).away >= wide + room);
-  const climb = (p: Point, room: number): number => {
-    const heights = [-1, 0, 1].flatMap(i => [-1, 0, 1].map(k => terrain.height(p.x + i * room * 0.7, p.z + k * room * 0.7)));
-    return Math.max(...heights) - Math.min(...heights);
-  };
+    terrain.inside(p) && !(land && (land.houseNear(p, room) || land.at(p) === 'water' || land.roadNear(p, room + 4))) && used.every(u => distance(u.at, p) >= u.room + room) && clear(p, room, own);
   const find = (room: number, flat = FLAT): Point | null => {
     let best: Point | null = null;
     let least = Infinity;
@@ -74,7 +92,7 @@ export function meetings(resort: Resort, taken: { at: Point; room: number }[]): 
       for (let k = 0; k < (away ? 20 : 1); k++) {
         const a = (k / 20) * Math.PI * 2;
         const p = { x: village.x + Math.sin(a) * away, z: village.z + Math.cos(a) * away };
-        const rise = climb(p, room);
+        const rise = climb(terrain, p, room);
         const cost = away + rise * (60 / flat);
         if (rise > flat || cost >= least || !free(p, room)) continue;
         [best, least] = [p, cost];
@@ -87,34 +105,26 @@ export function meetings(resort: Resort, taken: { at: Point; room: number }[]): 
   const facing = (at: Point) => (distance(at, village) < 1 ? 0 : Math.atan2(village.x - at.x, village.z - at.z));
 
   const fire = find(ROOM.fire);
-  if (fire) found.push({ what: 'fire', at: fire, turn: 0, tables: [], seats: ring(fire, 9.5, 9) });
+  if (fire) found.push(fireAt(fire));
   const market = find(ROOM.market);
-  if (market) {
-    const turn = facing(market);
-    const tables = [-8.5, 8.5].map(x => turned(market, turn, x, 6));
-    found.push({ what: 'market', at: market, turn, tables, seats: tables.flatMap((t, i) => ring(t, 5.2, 4, false, i + 0.4)) });
-  }
+  if (market) found.push(marketAt(market, facing(market)));
   const ice = find(ROOM.rink, FLAT_ICE);
-  if (ice) {
-    const rink: Meeting = { what: 'rink', at: ice, turn: facing(ice), tables: [], seats: [] };
-    for (let i = 0; i < 8; i++) rink.seats.push({ ...skating(rink, i / 8), round: { rink, from: i / 8 } });
-    found.push(rink);
-  }
+  if (ice) found.push(rinkAt(ice, facing(ice)));
   for (const b of buildings) {
     if ((b.opens ?? 0) > resort.business.weeks) continue;
     if (b.type === 'restaurant') {
       // Tables outside, on the side with the most room, and the warm room behind the door.
-      const sides = [0, 1, -1, 2].map(side => [-13, 0, 13].map(x => turned(b.at, b.turn + (side * Math.PI) / 2, x, BUILDINGS.restaurant.radius + 7)).filter(t => free(t, 6, b.id) && climb(t, 6) < FLAT));
+      const sides = [0, 1, -1, 2].map(side => [-13, 0, 13].map(x => turned(b.at, b.turn + (side * Math.PI) / 2, x, BUILDINGS.restaurant.radius + 7)).filter(t => free(t, 6, b.id) && climb(terrain, t, 6) < FLAT));
       const tables = sides.reduce((most, side) => (side.length > most.length ? side : most));
       for (const at of tables) used.push({ at, room: 6 });
       const inside = Array.from({ length: BUILDINGS.restaurant.room! }, () => ({ ...b.at, face: 0, inside: true }));
       found.push({ what: 'dinner', at: b.at, turn: b.turn, tables, seats: [...tables.flatMap((t, i) => ring(t, 4.6, 3, true, i)), ...inside], building: b.id });
     } else if (BUILDINGS[b.type].room && b.type.endsWith('Hotel') && distance(b.at, village) > REACH) {
       // Too far from the square: these guests meet in front of their hotel.
-      const spots = [0, 1, -1, 2].map(side => turned(b.at, b.turn + (side * Math.PI) / 2, 0, BUILDINGS[b.type].radius + 14)).filter(p => free(p, 12, b.id) && climb(p, 12) < FLAT + 2);
+      const spots = [0, 1, -1, 2].map(side => turned(b.at, b.turn + (side * Math.PI) / 2, 0, BUILDINGS[b.type].radius + 14)).filter(p => free(p, 12, b.id) && climb(terrain, p, 12) < FLAT + 2);
       if (spots.length === 0) continue;
       used.push({ at: spots[0], room: 12 });
-      found.push({ what: 'fire', at: spots[0], turn: 0, tables: [], seats: ring(spots[0], 9.5, 9), building: b.id });
+      found.push({ ...fireAt(spots[0]), building: b.id });
     }
   }
   return found;
@@ -129,8 +139,10 @@ function skating({ at, turn }: Meeting, part: number): Seat {
 }
 /** Seconds for one round on the ice. */
 const ROUND = 9;
+/** Seconds for one round of tag, and how wide children run. */
+const TAG = { round: 5, wide: 7 };
 
-interface Walk {
+export interface Walk {
   path: (Point & { at: number })[];
   from: number;
   until: number;
@@ -150,18 +162,24 @@ export interface Outing {
 
 export interface Pose extends Point {
   face: number;
-  doing: 'walking' | 'standing' | 'sitting' | 'skating';
+  doing: 'walking' | 'standing' | 'sitting' | 'skating' | 'running';
   meeting: Meeting | null;
   inside: boolean;
 }
 
-const measured = (points: Point[]): Walk['path'] => {
+export const measured = (points: Point[]): Walk['path'] => {
   let at = 0;
   return points.map((p, i) => ({ x: p.x, z: p.z, at: (at += i ? distance(p, points[i - 1]) : 0) }));
 };
 
 /** Where someone in a seat is at this time. Skaters all go round equally fast, so they keep apart. */
-const seated = (seat: Seat, time: number): Seat => (seat.round ? skating(seat.round.rink, seat.round.from + time / ROUND) : seat);
+export function seated(seat: Seat, time: number): Seat {
+  if (!seat.round) return seat;
+  const { rink, from } = seat.round;
+  if (rink.what === 'rink') return skating(rink, from + time / ROUND);
+  const a = (from + time / TAG.round) * Math.PI * 2;
+  return { x: rink.at.x + Math.sin(a) * TAG.wide, z: rink.at.z + Math.cos(a) * TAG.wide, face: a + Math.PI / 2 };
+}
 
 /** Plans the night for the guests who sleep here and some locals. The same night always goes the same way. */
 export function planNight(resort: Resort, places: Meeting[], sleepers: readonly Guest[], houses: Point[]): Outing[] {
@@ -234,23 +252,28 @@ export function planNight(resort: Resort, places: Meeting[], sleepers: readonly 
   return outings;
 }
 
+/** Someone on their way at this time. */
+export function walking({ path, from, until }: Walk, time: number): Pose {
+  const at = (path[path.length - 1].at * (time - from)) / (until - from);
+  let k = 1;
+  while (k < path.length - 1 && path[k].at < at) k++;
+  const [a, b] = [path[k - 1], path[k]];
+  const f = Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at || 1)));
+  return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, face: Math.atan2(b.x - a.x, b.z - a.z), doing: 'walking', meeting: null, inside: false };
+}
+
 /** What someone does this many seconds into the night, or null while they are at home. */
 export function poseAt({ walks, stops }: Outing, time: number): Pose | null {
   if (time < walks[0].from || time > walks[walks.length - 1].until) return null;
   for (let i = 0; i < walks.length; i++) {
-    const { path, from, until } = walks[i];
+    const { until } = walks[i];
     if (time > until && time >= (walks[i + 1]?.from ?? Infinity)) continue;
     if (time > until) {
       const { meeting, seat } = stops[i];
       const { x, z, face } = seated(seat, time);
       return { x, z, face, meeting, inside: seat.inside === true, doing: seat.round ? 'skating' : seat.sits ? 'sitting' : 'standing' };
     }
-    const at = (path[path.length - 1].at * (time - from)) / (until - from);
-    let k = 1;
-    while (k < path.length - 1 && path[k].at < at) k++;
-    const [a, b] = [path[k - 1], path[k]];
-    const f = Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at || 1)));
-    return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, face: Math.atan2(b.x - a.x, b.z - a.z), doing: 'walking', meeting: null, inside: false };
+    return walking(walks[i], time);
   }
   return null;
 }

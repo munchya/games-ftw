@@ -25,6 +25,7 @@ import { MarkView } from './view/marks';
 import { MountainView } from './view/mountain';
 import { createStage, type Stage } from './view/scene';
 import { NightlifeView } from './view/nightlife';
+import { TownlifeView } from './view/townlife';
 import { SkierViews } from './view/skiers';
 import { SlopeViews } from './view/slopes';
 import { TravelView } from './view/travel';
@@ -69,6 +70,7 @@ class Session {
   private readonly skiers: SkierViews;
   private readonly village: VillageView;
   private readonly nightlife: NightlifeView;
+  private readonly townlife: TownlifeView;
   /** False for the resort shown behind the start screen, which must not be saved. */
   playing = false;
   private version = -1;
@@ -87,6 +89,7 @@ class Session {
     this.skiers = new SkierViews(terrain);
     this.village = new VillageView(terrain, resort);
     this.nightlife = new NightlifeView(resort);
+    this.townlife = new TownlifeView(resort, this.nightlife, this.village.cottages);
     this.groomers = new GroomerViews(terrain);
     this.marks = new MarkView(resort);
     this.travel = new TravelView(terrain, resort);
@@ -101,7 +104,7 @@ class Session {
       this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : slopes.some(s => s.id === id) ? { slope: id } : { building: id });
     });
     this.hud = new Hud(resort, this.loop, this.tools, this.night, sound, { resetCamera: stage.resetCamera, leave });
-    this.group.add(this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.travel.group, this.weather.group, this.marks.group, this.tools.preview);
+    this.group.add(this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.marks.group, this.tools.preview);
     stage.scene.add(this.group);
     this.places = this.name(terrain);
     this.hud.node.prepend(...this.places.map(p => p.node));
@@ -141,6 +144,7 @@ class Session {
     this.group.removeFromParent();
     this.marks.dispose();
     this.nightlife.end();
+    this.townlife.end();
     // Models of buildings are shared between sessions, so only what belongs to this one goes.
     for (const part of [this.lifts.group, this.slopes.group, this.tools.preview]) dispose(part);
   }
@@ -221,7 +225,7 @@ class Session {
     if (!cursor || this.tools.active) return null;
     const found = this.pick(cursor, false);
     if (found && !('guest' in found)) return { id: 'lift' in found ? found.lift : 'slope' in found ? found.slope : found.building };
-    return this.pointed && (this.nightlife.rinkAt(this.pointed) ?? villageThing(this.resort, this.pointed));
+    return this.pointed && (this.townlife.placeAt(this.pointed) ?? villageThing(this.resort, this.pointed));
   }
 
   key(key: string): void {
@@ -246,7 +250,8 @@ class Session {
       this.village.sync();
       this.travel.sync();
       this.nightlife.sync(this.village);
-      mountain.clearFor(resort, this.nightlife.spots);
+      this.townlife.sync(this.village);
+      mountain.clearFor(resort, this.nightlife.spots, this.townlife.spots);
       stage.refreshShadows();
     }
     if (changed || now - this.saved > SAVE_EVERY * 1000) {
@@ -282,6 +287,7 @@ class Session {
     this.groomers.update(night, size);
     this.village.update(clock, size, dark);
     this.nightlife.update(night, clock, size, dark);
+    this.townlife.update(clock, size, dark, !night.active && !night.closing);
     this.skiers.update(resort, this.lifts, resort.time, size);
     if (now - this.looked > 60) {
       this.looked = now;
@@ -295,7 +301,7 @@ class Session {
     stage.render();
     const at = this.anchor();
     // What is open already needs no second window.
-    const peek = hovered && !('id' in hovered && hovered.id === open) ? peekAt(resort, hovered, this.nightlife.out) : null;
+    const peek = hovered && !('id' in hovered && hovered.id === open) ? peekAt(resort, hovered, this.out) : null;
     hud.update(now, at && stage.toScreen(at), cursor, cursor && this.pointed, peek);
     const taken: Pixel[] = [];
     // The goal and complaints stand in this corner.
@@ -307,6 +313,13 @@ class Session {
       if (!node.hidden) node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
     }
     this.listen(far);
+  }
+
+  /** How many people are out in the village, and at dinner in each restaurant. */
+  private get out(): { all: number; dinner: Map<number, number> | null } {
+    const { out } = this.nightlife;
+    const dinner = out && new Map([...out.at].flatMap(([m, count]) => (m.what === 'dinner' && m.building !== undefined ? [[m.building, count] as const] : [])));
+    return { all: this.townlife.outside + (out?.all ?? 0), dinner };
   }
 
   /** What the player hears: more of whatever is close to the middle of the screen. */
@@ -330,7 +343,7 @@ class Session {
         wind: 0.12 + this.weather.wind * 0.3 + far / 300,
         skis: Math.min(1, skiing / 5) * close,
         lifts: still || night.closing ? 0 : lift * close,
-        village: this.loop.paused ? 0 : near(resort.village, 600) * close * Math.min(1, night.active ? (this.nightlife.out?.all ?? 0) / 30 : resort.guests.length / 40),
+        village: this.loop.paused ? 0 : Math.max(near(resort.village, 600) * Math.min(1, night.active ? (this.nightlife.out?.all ?? 0) / 30 : resort.guests.length / 40), Math.min(0.7, this.townlife.near(middle, 350) / 35)) * close,
         groomers: this.loop.paused ? 0 : Math.max(0, ...night.groomers.map(g => near(along(g.slope.path, g.at), 900))) * close,
       },
       resort.weather.sky === 'sunny' && !still && far < 40,
