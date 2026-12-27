@@ -6,6 +6,7 @@ import { WAVES } from '../data/waves';
 import type { Game, Tower } from '../sim/game';
 import type { Track } from '../sim/path';
 import type { Point, PowerKind, TowerKind, TowerLevel } from '../sim/types';
+import type { Portraits } from '../view/portraits';
 import type { Selection } from '../view/world';
 import { loadBest, saveBest, type Slot } from './best';
 import { button, type Child, el, setText } from './dom';
@@ -35,10 +36,12 @@ export class Panel {
   private readonly mute: HTMLButtonElement;
   private readonly music: HTMLButtonElement;
   private readonly restart: HTMLButtonElement;
-  private readonly toolbar: HTMLElement;
+  private readonly controls: HTMLElement;
+  private readonly towers: { kind: TowerKind; pick: HTMLButtonElement }[];
   private readonly powers: { kind: PowerKind; use: HTMLButtonElement; note: HTMLElement }[];
   private readonly aiming = el('p', 'aiming');
   private readonly board: HTMLElement;
+  private readonly top: HTMLElement;
   private readonly help: HTMLElement;
   private readonly popup = el('section', 'popup');
   private readonly pausedNote: HTMLElement;
@@ -61,6 +64,7 @@ export class Panel {
     private readonly loop: Loop,
     private readonly sel: Selection,
     private readonly sound: Sound,
+    private readonly portraits: Portraits,
     private readonly actions: {
       restart(): void;
       /** Goes on after a win. */
@@ -99,12 +103,10 @@ export class Panel {
       this.helpText,
       this.best,
     );
-    this.toolbar = el(
+    const toolbar = el('nav', 'toolbar', this.start, this.pause, this.speed);
+    const system = el(
       'nav',
-      'toolbar',
-      this.start,
-      this.pause,
-      this.speed,
+      'system',
       button('quiet', () => this.actions.resetCamera(), 'Reset view'),
       this.mute,
       this.music,
@@ -116,8 +118,22 @@ export class Panel {
       const use = button(`power ${kind}`, () => this.choosePower(kind), el('kbd', '', String(i + 1)), el('span', 'name', POWER_NAMES[kind]), note);
       return { kind, use, note };
     });
+    this.towers = TOWER_KINDS.map(kind => {
+      const pick = button(
+        `tower ${kind}`,
+        () => this.chooseTower(kind),
+        this.picture(kind, 0),
+        el('span', 'name', TOWER_NAMES[kind]),
+        el('span', 'cost', String(TOWERS[kind][0].cost)),
+      );
+      pick.title = `${TOWER_NAMES[kind]}. ${TOWER_HINTS[kind]}`;
+      pick.setAttribute('aria-label', `${TOWER_NAMES[kind]}, ${TOWERS[kind][0].cost} crumbs`);
+      return { kind, pick };
+    });
+    this.controls = el('div', 'controls', dockGroup('Towers', 'towers', this.towers.map(t => t.pick)), dockGroup('Super powers', 'powers', this.powers.map(p => p.use)), toolbar);
     this.popup.setAttribute('aria-label', 'Tower');
-    root.append(this.board, this.popup, el('div', 'dock', this.help, this.aiming, this.pausedNote, el('div', 'controls', el('div', 'powers', ...this.powers.map(p => p.use)), this.toolbar)), this.ending);
+    this.top = el('div', 'top', this.board, system);
+    root.append(this.top, this.popup, el('div', 'dock', this.help, this.aiming, this.pausedNote, this.controls), this.ending);
 
     document.addEventListener('keydown', event => {
       if (this.covered) return;
@@ -135,6 +151,33 @@ export class Panel {
     this.sel.tile = tile;
     this.sel.preview = null;
     this.sel.power = null;
+    this.sel.build = null;
+  }
+
+  private picture(kind: TowerKind, level: 0 | 1 | 2): HTMLElement {
+    const image = el('img', 'portrait');
+    image.src = this.portraits[kind][level];
+    image.alt = '';
+    image.draggable = false;
+    return image;
+  }
+
+  /** The next clicks on tiles place it; choosing it again puts it back. */
+  private chooseTower(kind: TowerKind): void {
+    const game = this.game();
+    if (!game.canChange || game.gold < TOWERS[kind][0].cost) return;
+    const chosen = this.sel.build === kind ? null : kind;
+    this.select(null);
+    this.sel.build = chosen;
+  }
+
+  /** Places the chosen tower; a click on one that already stands there opens it instead. */
+  place(tile: Point): void {
+    const { build } = this.sel;
+    if (!build) return;
+    if (this.game().towerAt(tile.x, tile.y)) this.select(tile);
+    // It stays chosen for the next one, as long as there are crumbs for it.
+    else this.game().build(build, tile.x, tile.y);
   }
 
   /** Uses the chosen power on a spot. */
@@ -181,18 +224,38 @@ export class Panel {
     this.updateHelp(game);
     this.pausedNote.hidden = !this.loop.paused || game.over;
 
+    this.updateTowers(game);
     this.updatePowers(game);
     this.updatePopup(game);
     this.updateEnding(game);
+  }
+
+  private updateTowers(game: Game): void {
+    const { build } = this.sel;
+    if (build && (!game.canChange || game.gold < TOWERS[build][0].cost)) this.sel.build = null;
+    this.root.classList.toggle('placing', this.sel.build !== null);
+    for (const { kind, pick } of this.towers) {
+      pick.disabled = !game.canChange || game.gold < TOWERS[kind][0].cost;
+      pick.setAttribute('aria-pressed', String(this.sel.build === kind));
+    }
+  }
+
+  /** What to do with the chosen tower, and why it can not go on some tiles. */
+  private placingHint(kind: TowerKind): string {
+    const { aim } = this.sel;
+    const zone = aim && this.game().track.zoneAt(Math.round(aim.x), Math.round(aim.y))?.zone;
+    if (kind === 'frost' && zone === 'stove') return MELTS;
+    if (kind === 'sniper' && zone === 'frost') return TOO_COLD;
+    return `Click an outlined tile to place the ${TOWER_NAMES[kind]}. Click its button again to stop.`;
   }
 
   /** How to play before the first wave, and later who is new in the next one. */
   private updateHelp(game: Game): void {
     const first = game.wave === 0;
     const text = first
-      ? 'Click a tile to place a tower. Bugs may take either trail, and drop 50% more crumbs before the trails meet.'
+      ? 'Pick a tower below and click a tile, or click a tile first. Bugs may take either trail, and drop 50% more crumbs before the trails meet.'
       : newcomers(game);
-    this.help.hidden = !text || this.sel.tile !== null || this.loop.paused;
+    this.help.hidden = !text || this.sel.tile !== null || this.sel.build !== null || this.loop.paused;
     this.best.hidden = !first;
     if (this.help.hidden) return;
     setText(this.helpText, text);
@@ -203,7 +266,8 @@ export class Panel {
     // The wave may end, or the game pause, while the player is still aiming.
     if (this.sel.power && (!game.canChange || game.powerState(this.sel.power) !== 'ready')) this.sel.power = null;
     this.root.classList.toggle('aiming-power', this.sel.power !== null);
-    this.aiming.hidden = this.sel.power === null;
+    this.aiming.hidden = this.sel.power === null && this.sel.build === null;
+    if (this.sel.build) setText(this.aiming, this.placingHint(this.sel.build));
     if (this.sel.power) setText(this.aiming, `${POWER_HINTS[this.sel.power]} Escape cancels.`);
     for (const { kind, use, note } of this.powers) {
       const { cost, cooldown, unlockAfter } = POWERS[kind];
@@ -269,14 +333,14 @@ export class Panel {
   /** Follows the tile while the camera moves. */
   private placePopup(tile: Point, hasTower: boolean): void {
     const { x, y, side, tail } = placePopup(
-      this.actions.toScreen(tile, hasTower ? 1.1 : 0.2),
+      this.actions.toScreen(tile, hasTower ? 1.65 : 0.2),
       this.actions.toScreen({ x: tile.x, y: tile.y + 0.5 }, 0),
       { width: this.popup.offsetWidth, height: this.popup.offsetHeight },
       {
         left: 8,
-        top: this.board.offsetTop + this.board.offsetHeight + 8,
+        top: this.top.offsetTop + this.top.offsetHeight + 8,
         right: this.root.clientWidth - 8,
-        bottom: this.toolbar.getBoundingClientRect().top - this.root.getBoundingClientRect().top - 8,
+        bottom: this.controls.getBoundingClientRect().top - this.root.getBoundingClientRect().top - 8,
       },
     );
     this.popup.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
@@ -301,6 +365,7 @@ export class Panel {
           const { tile } = this.sel;
           if (tile) this.game().build(kind, tile.x, tile.y);
         },
+        this.picture(kind, 0),
         el('span', 'name', TOWER_NAMES[kind]),
         el('span', 'cost', String(cost)),
       );
@@ -344,7 +409,7 @@ export class Panel {
     this.popup.replaceChildren(
       this.header(TOWER_NAMES[tower.kind], `Level ${tower.level + 1} of 3`),
       ...zoneNote(track, tower),
-      statTable(stats, next),
+      el('div', 'about', this.picture(tower.kind, tower.level), statTable(stats, next)),
       el('div', 'actions', upgrade, sell),
       paused,
     );
@@ -381,6 +446,16 @@ export class Panel {
 }
 
 const slotOf = ({ track, difficulty }: Game): Slot => ({ map: track.id, difficulty });
+
+/** Buttons that belong together, in a panel with their name on its edge. */
+function dockGroup(title: string, className: string, buttons: HTMLButtonElement[]): HTMLElement {
+  const name = el('span', 'group-name', title);
+  name.setAttribute('aria-hidden', 'true');
+  const group = el('div', `dock-group ${className}`, name, ...buttons);
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', title);
+  return group;
+}
 
 /** Stands in the popup while its buttons are off. */
 function pausedHint(): HTMLElement {

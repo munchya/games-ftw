@@ -310,6 +310,21 @@ export function film(width: number, height: number, dot: (u: number, v: number, 
   });
 }
 
+/** The same painting with less contrast, so that what stands on it stands out. `keep` is the share that stays. */
+export function calm(painting: Painting, keep: number, light = 1): Painting {
+  const { color, detail } = painting;
+  const count = color.length / 4;
+  const mean = [0, 0, 0];
+  for (let i = 0; i < count; i++) for (let c = 0; c < 3; c++) mean[c] += color[i * 4 + c] / count;
+  const softer = new Uint8Array(color);
+  const flatter = new Uint8Array(detail);
+  for (let i = 0; i < count; i++) {
+    for (let c = 0; c < 3; c++) softer[i * 4 + c] = Math.min(255, (mean[c] + (color[i * 4 + c] - mean[c]) * keep) * light);
+    flatter[i * 4] = 128 + (detail[i * 4] - 128) * keep;
+  }
+  return { ...painting, color: softer, detail: flatter };
+}
+
 export { ramp };
 
 function texture(data: Uint8Array, { width, height }: Painting, color: boolean): THREE.DataTexture {
@@ -333,9 +348,12 @@ export function dressed(painting: Painting, repeat: [number, number] = [1, 1], b
   return new THREE.MeshPhysicalMaterial({ map, bumpMap: detail, bumpScale: bump, roughnessMap: detail, roughness: 1, ...look });
 }
 
+/** How much of a film shows. */
+const FILM = 0.6;
+
 /** A film as a sheet just above the ground. */
 export function sheet(painting: Painting, width: number, depth: number, x: number, z: number, y = 0.003): THREE.Mesh {
-  const look = new THREE.MeshStandardMaterial({ map: texture(painting.color, painting, true), transparent: true, depthWrite: false, roughness: 1 });
+  const look = new THREE.MeshStandardMaterial({ map: texture(painting.color, painting, true), transparent: true, opacity: FILM, depthWrite: false, roughness: 1 });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2), look);
   mesh.position.set(x, y, z);
   mesh.receiveShadow = true;

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { chilled, gingham, noise, type Painting, sticky, turf, wallTiles, wicker, wood } from '../src/view/textures';
+import { calm, chilled, gingham, noise, type Painting, sticky, turf, wallTiles, wicker, wood } from '../src/view/textures';
 
 const paintings: [string, Painting][] = [
   ['wood', wood(512, 256, 6)],
@@ -39,4 +39,12 @@ test('noise repeats without a seam', () => {
     expect(Math.abs(n[k * size] - n[k * size + size - 1])).toBeLessThan(0.15);
     expect(Math.abs(n[k] - n[(size - 1) * size + k])).toBeLessThan(0.15);
   }
+});
+
+test('a calmer painting keeps its overall color but varies less', () => {
+  const before = wood(256, 128, 4);
+  const after = calm(before, 0.5);
+  const mean = (p: Painting) => Array.from({ length: p.width * p.height }, (_, i) => light(p, i)).reduce((a, b) => a + b) / (p.width * p.height);
+  expect(mean(after)).toBeCloseTo(mean(before), -0.5);
+  expect(variation(after, 0, 0, 128)).toBeLessThan(variation(before, 0, 0, 128) * 0.6);
 });

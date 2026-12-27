@@ -34,8 +34,8 @@ export function tilePads(track: Track, { fill, strength, edge }: Place['pads']):
   }
   const layers: [THREE.BufferGeometry, number, number][] = [
     [new THREE.ShapeGeometry(rounded(new THREE.Shape(), 0.82, 0.1), 5).rotateX(-Math.PI / 2), fill, strength],
-    [frame(0.94, 0.87, 0.15), edge, 0.55],
-    [frame(0.87, 0.82, 0.115), 0xfff6e0, 0.75],
+    [frame(0.94, 0.87, 0.15), edge, 0.42],
+    [frame(0.87, 0.82, 0.115), 0xfff6e0, 0.5],
   ];
   return layers.map(([geometry, color, opacity]) => {
     const pads = many(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }), places);
@@ -43,4 +43,14 @@ export function tilePads(track: Track, { fill, strength, edge }: Place['pads']):
     pads.renderOrder = -1;
     return pads;
   });
+}
+
+/** Lights the pads up while the player is looking for a place for a tower. */
+export function lightPads(pads: THREE.InstancedMesh[], lit: boolean): void {
+  for (const [i, pad] of pads.entries()) {
+    const look = pad.material as THREE.MeshBasicMaterial;
+    look.userData.opacity ??= look.opacity;
+    // Mostly the edges: a strong fill would hide the surface. Every map has three layers, the fill first.
+    look.opacity = look.userData.opacity * (lit ? (i % 3 === 0 ? 1.25 : 1.8) : 1);
+  }
 }

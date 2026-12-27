@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TowerKind } from '../sim/types';
-import { bake, ball, cached, FORWARD, iceMaterial, type Part, solid, tube, type Vec } from './bake';
+import { bake, ball, cached, FORWARD, iceMaterial, material, outline, type Part, solid, tube, type Vec } from './bake';
 
 /*
  * The towers. Each stands on a plinth that shows its level, has a 'head' that
@@ -41,21 +41,45 @@ const BRASS = { color: 0xe2a83a, metal: 1, rough: 0.24 };
 const GOLD = { color: 0xffc23a, metal: 1, rough: 0.18 };
 const STEEL = { color: 0xb4bdcc, metal: 1, rough: 0.3 };
 const DARK = { color: 0x3a4052, metal: 0.85, rough: 0.38 };
-const WOOD = { color: 0xb9793f, rough: 0.62 };
-const DARK_WOOD = { color: 0x6e4226, rough: 0.6 };
+const WOOD = { color: 0xb06a30, rough: 0.62, grain: 'wood' as const };
+const DARK_WOOD = { color: 0x74401f, rough: 0.6, grain: 'wood' as const };
+const LEATHER = { color: 0x6b3017, rough: 0.75 };
+const CORD = { color: 0xe6cf9c, rough: 0.9 };
+const paint = (color: number, rough = 0.32) => ({ color, rough, grain: 'paint' as const });
 
 const TONES: Record<TowerKind, number> = { arrow: 0xff2410, cannon: 0xffa414, frost: 0x2aa8ff, sniper: 0x9be23c };
 
+/** Deeper than the lights, as paint has to be to look rich. */
+const BANDS: Record<TowerKind, number> = { arrow: 0xc8201a, cannon: 0xe08a0c, frost: 0x1668cc, sniper: 0x4f9a1e };
+
 const PIVOT: Record<TowerKind, number> = { arrow: 0.66, cannon: 0.42, frost: 0.5, sniper: 0.86 };
 
+/** How much larger than drawn everything above the plinth is, by level. */
+const SIZE: Record<TowerKind, [number, number, number]> = {
+  arrow: [1.5, 1.55, 1.5],
+  cannon: [1.32, 1.32, 1.32],
+  frost: [1.36, 1.36, 1.36],
+  sniper: [1.42, 1.42, 1.42],
+};
+/** The heads are drawn for a plinth this high, and stand on one that high. */
+const DRAWN_TOP = 0.2;
+const TOP = 0.32;
+const raised = (kind: TowerKind, level: Level, y: number) => TOP + (y - DRAWN_TOP) * SIZE[kind][level];
+
 export function muzzle(kind: TowerKind, level: Level): Muzzle {
+  const { height, reach, sides } = drawnMuzzle(kind, level);
+  const size = SIZE[kind][level];
+  return { height: raised(kind, level, height), reach: reach * size, sides: sides.map(side => side * size) };
+}
+
+function drawnMuzzle(kind: TowerKind, level: Level): Muzzle {
   switch (kind) {
     case 'arrow':
-      return { height: 0.7, reach: 0.72, sides: level === 2 ? [-0.18, 0.18] : [0] };
+      return { height: 0.7, reach: 0.72, sides: level === 2 ? [-0.16, 0.16] : [0] };
     case 'cannon':
       return { height: 1.05, reach: 0.34, sides: [0] };
     case 'frost':
-      return { height: 1.2, reach: 0.12, sides: [0] };
+      return { height: 1.12, reach: 0.12, sides: [0] };
     case 'sniper':
       return { height: 0.9, reach: 0.86 + level * 0.1, sides: [0] };
   }
@@ -76,8 +100,8 @@ function around(count: number, make: (angle: number, i: number) => Part): Part[]
 /** A piece of popped corn: a few lumps grown together. */
 export function popcornGeometry(size = 1): THREE.BufferGeometry {
   const lumps: [number, number, number, number, number][] = [
-    [0, 0, 0, 0.62, 0xd9b878], [0.42, 0.18, 0.1, 0.5, 0xe8dcc0], [-0.36, 0.26, 0.16, 0.52, 0xe6d8b4],
-    [0.05, 0.42, -0.24, 0.5, 0xe4d2a4], [-0.1, 0.1, 0.46, 0.44, 0xdcc388], [0.1, -0.3, -0.1, 0.36, 0xc07818],
+    [0, 0, 0, 0.62, 0xd69a3c], [0.42, 0.18, 0.1, 0.5, 0xf6dfa4], [-0.36, 0.26, 0.16, 0.52, 0xf2d084],
+    [0.05, 0.42, -0.24, 0.5, 0xfff0c8], [-0.1, 0.1, 0.46, 0.44, 0xe8b654], [0.1, -0.3, -0.1, 0.36, 0xa8560e],
   ];
   return bake(lumps.map(([x, y, z, r, color]) => ({ geometry: new THREE.IcosahedronGeometry(r * size, 1), color, at: [x * size, y * size, z * size], rough: 0.8 })));
 }
@@ -104,27 +128,33 @@ function chiliParts(length: number, radius: number, glow = 0): Part[] {
 /** The chili the blowgun fires. */
 export const chiliGeometry = () => cached('sniper chili', () => bake(chiliParts(0.36, 0.068, 0.25)));
 
-/** Wood, then steel, then gold with a lit ring, so a level can be read from afar. */
+/** Wood, then steel, then gold with a lit ring, so a level can be read from afar. The painted band shows the kind. */
 function plinth(kind: TowerKind, level: Level): Part[] {
   const tone = TONES[kind];
-  const body = [WOOD, DARK, { color: 0x262a3a, metal: 0.9, rough: 0.28 }][level];
+  const body = [WOOD, DARK, { color: 0x2c3046, metal: 0.9, rough: 0.3 }][level];
+  const post = [DARK_WOOD, STEEL, GOLD][level];
   const trim = [STEEL, BRASS, GOLD][level];
   const parts: Part[] = [
-    { geometry: lathe([[0, 0], [0.47, 0], [0.48, 0.03], [0.46, 0.12], [0.4, 0.16], [0.385, 0.2], [0, 0.2]]), ...body },
-    { geometry: ring(0.465, 0.018), ...trim, at: [0, 0.06, 0], turn: FLAT },
-    { geometry: ring(0.375, 0.02), ...trim, at: [0, 0.2, 0], turn: FLAT },
+    // A foot, a painted drum, and a top plate that sticks out over it.
+    { geometry: lathe([[0, 0], [0.49, 0], [0.5, 0.03], [0.485, 0.09], [0.44, 0.11], [0, 0.11]]), ...body },
+    { geometry: tube(0.4, 0.43, 0.16, 40), ...paint(BANDS[kind]), at: [0, 0.18, 0] },
+    { geometry: lathe([[0, 0.24], [0.43, 0.24], [0.455, 0.26], [0.45, 0.3], [0.41, TOP], [0, TOP]]), ...body },
+    { geometry: ring(0.485, 0.016), ...trim, at: [0, 0.075, 0], turn: FLAT },
+    { geometry: ring(0.445, 0.02), ...trim, at: [0, 0.27, 0], turn: FLAT },
+    { geometry: ring(0.33, 0.014), ...trim, at: [0, TOP, 0], turn: FLAT },
+    // Posts around the drum, bolted at both ends.
+    ...around(10, a => ({ geometry: rounded(0.055, 0.15, 0.05, 0.015), ...post, at: [Math.sin(a) * 0.425, 0.175, Math.cos(a) * 0.425], turn: [0, a, 0] })),
+    ...around(10, a => ({ geometry: ball(0.02), ...trim, at: [Math.sin(a) * 0.375, TOP, Math.cos(a) * 0.375] })),
   ];
-  if (level > 0) {
-    parts.push(...around(8, a => ({ geometry: ball(0.026), ...trim, at: [Math.sin(a + 0.39) * 0.435, 0.145, Math.cos(a + 0.39) * 0.435] })));
-  }
+  if (level > 0) parts.push(...around(20, a => ({ geometry: ball(0.017), ...trim, at: [Math.sin(a + 0.16) * 0.468, 0.1, Math.cos(a + 0.16) * 0.468] })));
   if (level === 2) {
-    parts.push({ geometry: ring(0.425, 0.014), color: tone, glow: 2.3, at: [0, 0.158, 0], turn: FLAT });
-    parts.push(...around(4, a => ({ geometry: rounded(0.12, 0.12, 0.09, 0.03), ...GOLD, at: [Math.sin(a + 0.785) * 0.45, 0.07, Math.cos(a + 0.785) * 0.45], turn: [0, a + 0.785, 0] })));
+    parts.push({ geometry: ring(0.41, 0.014), color: tone, glow: 1.9, at: [0, 0.115, 0], turn: FLAT });
+    parts.push(...around(4, a => ({ geometry: rounded(0.15, 0.2, 0.09, 0.03), ...GOLD, at: [Math.sin(a + 0.785) * 0.45, 0.11, Math.cos(a + 0.785) * 0.45], turn: [0, a + 0.785, 0] })));
   }
   // One lit bead per level on the side the camera sees.
   for (let i = 0; i <= level; i++) {
-    const a = (i - level / 2) * 0.24;
-    parts.push({ geometry: ball(0.032), color: tone, glow: 2.4, rough: 0.2, at: [Math.sin(a) * 0.475, 0.095, Math.cos(a) * 0.475] });
+    const a = (i - level / 2) * 0.26;
+    parts.push({ geometry: ball(0.036), color: tone, glow: 2, rough: 0.2, at: [Math.sin(a) * 0.45, 0.18, Math.cos(a) * 0.45] });
   }
   return parts;
 }
@@ -135,7 +165,7 @@ function tripod(level: Level): Part[] {
   const metal = [BRASS, BRASS, GOLD][level];
   return around(3, a => {
     const [x, z] = [Math.sin(a + 0.52), Math.cos(a + 0.52)];
-    return { geometry: tube(0.03, 0.045, 0.62, 10), ...wood, at: [x * 0.18, 0.44, z * 0.18], turn: [-z * 0.42, 0, x * 0.42] };
+    return { geometry: tube(0.04, 0.058, 0.62, 10), ...wood, at: [x * 0.18, 0.44, z * 0.18], turn: [-z * 0.42, 0, x * 0.42] };
   }).concat(around(3, a => ({ geometry: ball(0.055), ...metal, at: [Math.sin(a + 0.52) * 0.3, 0.2, Math.cos(a + 0.52) * 0.3] })));
 }
 
@@ -177,7 +207,7 @@ function toothpickLauncher(level: Level): Built {
   const twin = level === 2;
   const picks = [5, 6, 7][level];
   const frame = cached(`arrow frame ${level}`, () => {
-    const wide = twin ? 0.42 : 0.25;
+    const wide = twin ? 0.36 : 0.25;
     return bake([
       { geometry: tube(0.17, 0.24, 0.1, 28), ...DARK, at: [0, -0.4, 0] },
       { geometry: tube(0.09, 0.13, 0.22, 20), ...STEEL, at: [0, -0.28, 0] },
@@ -189,21 +219,27 @@ function toothpickLauncher(level: Level): Built {
     ]);
   });
   const body = cached(`arrow body ${level}`, () => {
-    const width = twin ? 0.68 : 0.36;
+    const width = twin ? 0.6 : 0.38;
     const parts: Part[] = [
-      { geometry: rounded(width, 0.27, 0.4, 0.06), color: 0xd8281f, rough: 0.28, at: [0, 0, -0.1] },
-      { geometry: rounded(width + 0.012, 0.075, 0.405, 0.03), color: 0xfff2dc, rough: 0.35, at: [0, 0, -0.1] },
+      { geometry: rounded(width, 0.27, 0.4, 0.06), ...paint(0xcf1f17, 0.28), at: [0, 0, -0.1] },
+      { geometry: rounded(width + 0.012, 0.06, 0.405, 0.025), ...paint(0xffe9c4, 0.35), at: [0, 0.01, -0.1] },
+      // Cooling slots, a riveted lid and a leather strap over the back.
+      ...[-1, 0, 1].map((i): Part => ({ geometry: rounded(width * 0.5, 0.018, 0.03, 0.006), color: 0x1a1218, rough: 0.8, at: [0, 0.137, 0.02 + i * 0.035] })),
+      { geometry: rounded(width + 0.02, 0.285, 0.06, 0.02), ...LEATHER, at: [0, 0, -0.24] },
+      ...[-1, 1].flatMap((side): Part[] => [-0.09, 0.09].map((y): Part => ({ geometry: ball(0.02), ...(level ? GOLD : BRASS), at: [side * (width / 2 - 0.03), y, 0.13] }))),
       { geometry: rounded(width + 0.03, 0.3, 0.05, 0.02), ...(level ? GOLD : BRASS), at: [0, 0, 0.1] },
       { geometry: rounded(width * 0.8, 0.2, 0.06, 0.02), ...DARK, at: [0, 0, -0.31] },
-      // The jar it feeds from.
-      { geometry: tube(0.135, 0.12, 0.2, 24), color: 0xe8f4ff, rough: 0.08, metal: 0.2, at: [0, 0.2, -0.13] },
+      // The tin it feeds from.
+      { geometry: tube(0.135, 0.12, 0.2, 24), ...paint(0x1f7f8c, 0.3), at: [0, 0.2, -0.13] },
+      { geometry: tube(0.137, 0.131, 0.07, 24), color: 0xffe9c4, rough: 0.7, at: [0, 0.2, -0.13] },
+      { geometry: ring(0.124, 0.014, 28), ...(level ? GOLD : BRASS), at: [0, 0.12, -0.13], turn: FLAT },
       { geometry: ring(0.135, 0.018, 28), ...(level ? GOLD : BRASS), at: [0, 0.3, -0.13], turn: FLAT },
     ];
     for (let i = 0; i < 13; i++) {
       const a = i * 2.4;
       const r = 0.1 * Math.sqrt(i / 13);
       const at: Vec = [Math.cos(a) * r, 0.33 + (i % 4) * 0.012, -0.13 + Math.sin(a) * r];
-      parts.push({ geometry: tube(0.004, 0.013, 0.16, 6), color: i % 3 ? 0xf6dba4 : 0xe6bd7a, rough: 0.7, at, turn: [Math.sin(a) * 0.16, 0, -Math.cos(a) * 0.16] });
+      parts.push({ geometry: tube(0.008, 0.02, 0.18, 6), color: i % 3 ? 0xffdf9e : 0xe9b565, rough: 0.7, at, turn: [Math.sin(a) * 0.16, 0, -Math.cos(a) * 0.16] });
     }
     if (level > 0) parts.push(...[-1, 1].map((side): Part => ({ geometry: rounded(0.03, 0.14, 0.24, 0.012), ...STEEL, at: [side * (width / 2 + 0.01), 0.01, -0.12] })));
     return bake(parts);
@@ -213,11 +249,11 @@ function toothpickLauncher(level: Level): Built {
     return bake([
       { geometry: tube(0.035, 0.035, 0.5, 12), ...DARK, at: [0, 0, 0.25], turn: FORWARD },
       ...[0.06, 0.3, 0.45].map((z, i): Part => ({ geometry: tube(0.115 - i * 0.004, 0.115 - i * 0.004, 0.035, 24), ...metal, at: [0, 0, z], turn: FORWARD })),
-      ...around(picks, (a): Part => ({ geometry: tube(0.02, 0.02, 0.5, 8), color: 0xf3d49a, rough: 0.6, at: [Math.cos(a) * 0.08, Math.sin(a) * 0.08, 0.29], turn: FORWARD })),
+      ...around(picks, (a): Part => ({ geometry: tube(0.024, 0.024, 0.5, 8), color: 0xf0c47c, rough: 0.6, grain: 'wood', at: [Math.cos(a) * 0.08, Math.sin(a) * 0.08, 0.29], turn: FORWARD })),
       ...around(picks, (a): Part => ({ geometry: new THREE.ConeGeometry(0.02, 0.09, 8), color: 0xb9763a, rough: 0.6, at: [Math.cos(a) * 0.08, Math.sin(a) * 0.08, 0.585], turn: FORWARD })),
     ]);
   });
-  const barrels = (twin ? [-0.18, 0.18] : [0]).map(x => {
+  const barrels = (twin ? [-0.16, 0.16] : [0]).map(x => {
     const mesh = solid('barrel', barrel);
     mesh.position.set(x, 0, 0.12);
     return mesh;
@@ -244,7 +280,8 @@ function popcornPopper(level: Level): Built {
   const frame = cached(`cannon frame ${level}`, () => {
     const metal = [STEEL, BRASS, GOLD][level];
     return bake([
-      { geometry: tube(0.3, 0.34, 0.08, 32), ...DARK, at: [0, -0.18, 0] },
+      { geometry: tube(0.3, 0.33, 0.08, 32), ...DARK, at: [0, -0.18, 0] },
+      ...around(9, (a): Part => ({ geometry: rounded(0.05, 0.055, 0.03, 0.01), ...metal, at: [Math.sin(a) * 0.325, -0.17, Math.cos(a) * 0.325], turn: [0, a, 0] })),
       ...[-1, 1].flatMap((side): Part[] => [
         { geometry: rounded(0.055, 0.42, 0.2, 0.025), ...(level ? DARK : STEEL), at: [side * (size + 0.07), 0.04, 0] },
         { geometry: tube(0.07, 0.07, 0.06, 20), ...metal, at: [side * (size + 0.1), 0.18, 0], turn: [0, 0, Math.PI / 2] },
@@ -264,14 +301,20 @@ function popcornPopper(level: Level): Built {
     const wall = (from: number, to: number, y: number, h: number) =>
       around(slats, (a, i): Part => ({
         geometry: new THREE.CylinderGeometry(to, from, h, 3, 1, true, a, (Math.PI * 2) / slats),
-        color: i % 2 ? 0xfff4e0 : 0xd61f1f,
-        rough: 0.34,
+        ...paint(i % 2 ? 0xffe8c6 : 0xc81616, 0.34),
         at: [0, y, 0],
       }));
     return bake([
       ...wall(size * 0.74, size * 1.02, 0.02, 0.5),
       { geometry: tube(size * 0.98, size * 0.72, 0.44, 32), color: 0x7a1410, rough: 0.7, at: [0, 0, 0] },
       { geometry: ring(size * 1.03, 0.032), ...metal, at: [0, 0.27, 0], turn: FLAT },
+      // Scallops hanging from the rim, and a star on the front and back.
+      ...around(slats, (a, i): Part => ({ geometry: ball(0.052), ...paint(i % 2 ? 0xc81616 : 0xffd24a, 0.4), at: [Math.sin(a) * size * 1.02, 0.215, Math.cos(a) * size * 1.02], turn: [0, a, 0], scale: [1, 1.05, 0.35] })),
+      ...[0, Math.PI].flatMap((a): Part[] => [
+        { geometry: tube(0.115, 0.115, 0.03, 24), ...metal, at: [0, 0.03, Math.cos(a) * size * 0.92], turn: FORWARD },
+        { geometry: tube(0.09, 0.09, 0.04, 5), ...paint(0xc81616, 0.3), at: [0, 0.03, Math.cos(a) * size * 0.92], turn: FORWARD },
+      ]),
+      ...around(12, (a): Part => ({ geometry: ball(0.016), ...metal, at: [Math.cos(a) * size * 0.8, -0.18, Math.sin(a) * size * 0.8] })),
       { geometry: ring(size * 0.76, 0.03), ...metal, at: [0, -0.22, 0], turn: FLAT },
       ...(level > 0 ? [{ geometry: ring(size * 0.91, 0.02), ...metal, at: [0, 0.05, 0], turn: FLAT } as Part] : []),
       { geometry: lathe([[0, -0.36], [size * 0.5, -0.34], [size * 0.74, -0.23], [0, -0.22]]), ...DARK },
@@ -325,13 +368,21 @@ function iceCubeTray(level: Level): Built {
     bake([
       { geometry: lathe([[0.2, -0.3], [0.2, -0.24], [0.1, -0.16], [0.09, 0], [0.15, 0.06], [0, 0.07]]), ...(level ? DARK : STEEL) },
       { geometry: ring(0.105, 0.02, 24), ...metal, at: [0, -0.12, 0], turn: FLAT },
-      { geometry: rounded(wide, 0.13, 0.58, 0.05), color: 0x1f6fd0, rough: 0.25, at: [0, 0.13, 0.02], turn: [0.22, 0, 0] },
-      { geometry: rounded(wide + 0.07, 0.04, 0.65, 0.02), ...(level === 2 ? GOLD : { color: 0x7fc4ff, rough: 0.2 }), at: [0, 0.2, 0.035], turn: [0.22, 0, 0] },
-      { geometry: rounded(wide - 0.04, 0.045, 0.53, 0.02), color: 0x123f86, rough: 0.4, at: [0, 0.207, 0.036], turn: [0.22, 0, 0] },
+      { geometry: rounded(wide, 0.15, 0.58, 0.05), ...paint(0x1458b4, 0.25), at: [0, 0.12, 0.02], turn: [0.22, 0, 0] },
+      // Coolant pipes up both sides of the column, and bolts along the front.
+      ...[-1, 1].flatMap((side): Part[] => [
+        { geometry: tube(0.026, 0.026, 0.36, 10), color: 0xc86a35, metal: 1, rough: 0.3, at: [side * 0.17, -0.1, 0], turn: [0, 0, side * -0.25] },
+        { geometry: ring(0.034, 0.012, 14), ...metal, at: [side * 0.15, -0.14, 0], turn: FLAT },
+      ]),
+      ...[-1.5, -0.5, 0.5, 1.5].map((i): Part => ({ geometry: ball(0.022), ...metal, at: [i * wide * 0.24, 0.06, 0.32] })),
+      // Snow piled on the corners.
+      ...[-1, 1].flatMap((side): Part[] => [-1, 1].map((end): Part => ({ geometry: ball(0.075), color: 0xf2fbff, rough: 1, at: [side * wide * 0.47, 0.225 - end * 0.065, 0.035 + end * 0.29], scale: [1.25, 0.6, 1] }))),
+      { geometry: rounded(wide + 0.07, 0.04, 0.65, 0.02), ...(level === 2 ? GOLD : level ? STEEL : paint(0x2f86dc, 0.2)), at: [0, 0.2, 0.035], turn: [0.22, 0, 0] },
+      { geometry: rounded(wide - 0.04, 0.045, 0.53, 0.02), color: 0x072250, rough: 0.5, at: [0, 0.207, 0.036], turn: [0.22, 0, 0] },
     ]),
   );
   const cubes = cached(`frost cubes ${level}`, () => {
-    const cube = 0.17 + level * 0.012;
+    const cube = 0.158 + level * 0.01;
     const pieces: Part[] = [];
     for (const x of [-1, 0, 1]) {
       for (const z of [-1, 1]) {
@@ -364,7 +415,7 @@ function iceCubeTray(level: Level): Built {
       const flash = kick(sinceShot, 0.02, 0.12);
       // Shrinks as it throws its shard, then grows back.
       const grown = 0.45 + 0.55 * smooth(loaded) + flash * 0.35;
-      const y = 0.68 + Math.sin(time * 2.1) * 0.035;
+      const y = 0.6 + Math.sin(time * 2.1) * 0.035;
       floating.position.set(0, y, 0.02 + flash * 0.12);
       floating.rotation.y = time * 1.3;
       floating.scale.setScalar(grown);
@@ -395,15 +446,21 @@ function chiliBlowgun(level: Level): Built {
     ]),
   );
   const body = cached(`sniper body ${level}`, () => {
-    const bamboo = { color: 0x9cc64a, rough: 0.34 };
+    const bamboo = paint(0x7cb82a, 0.4);
     const parts: Part[] = [
       { geometry: tube(0.075, 0.082, long, 20), ...bamboo, at: [0, 0, 0.2], turn: FORWARD },
-      ...[-0.3, 0.02, 0.32].map((k): Part => ({ geometry: ring(0.079, 0.016, 24), color: 0x5f8a26, rough: 0.4, at: [0, 0, 0.2 + k * long] })),
+      ...[-0.3, 0.02, 0.32].map((k): Part => ({ geometry: ring(0.079, 0.016, 24), color: 0x466d18, rough: 0.5, at: [0, 0, 0.2 + k * long] })),
       // A flared mouth, dark inside.
       { geometry: lathe([[0.078, -0.09], [0.088, 0], [0.13 + level * 0.012, 0.09], [0.12 + level * 0.012, 0.1], [0.07, 0.01]]), ...metal, at: [0, 0, 0.2 + long / 2], turn: FORWARD },
       { geometry: tube(0.066, 0.066, 0.02, 18), color: 0x120808, rough: 0.9, at: [0, 0, 0.2 + long / 2 + 0.012], turn: FORWARD },
-      // Leather grip and breech.
-      { geometry: tube(0.092, 0.092, 0.17, 20), color: 0x6b3017, rough: 0.7, at: [0, 0, -0.04], turn: FORWARD },
+      // Leather grip and breech, bound with cord.
+      { geometry: tube(0.092, 0.092, 0.17, 20), ...LEATHER, at: [0, 0, -0.04], turn: FORWARD },
+      ...[-0.125, -0.1, 0.03, 0.055].map((z): Part => ({ geometry: ring(0.092, 0.011, 24), ...CORD, at: [0, 0, z] })),
+      ...[0.36, 0.385, 0.41].map((k): Part => ({ geometry: ring(0.082, 0.011, 24), ...paint(0xd92a1c), at: [0, 0, 0.2 + k * long] })),
+      // Feathers tied on behind the mouth.
+      ...[-1, 1].flatMap((side): Part[] => [0xe8301c, 0xffb31f, 0x1f8fd0].map((color, i): Part => ({
+        geometry: ball(0.05), color, rough: 0.9, at: [side * (0.105 + i * 0.012), -0.075 - i * 0.012, 0.36 - i * 0.055], turn: [0.5, 0, side * (0.7 + i * 0.12)], scale: [0.28, 2.1, 0.75],
+      }))),
       { geometry: tube(0.1, 0.085, 0.08, 20), ...metal, at: [0, 0, 0.2 - long / 2], turn: FORWARD },
       // Scope.
       { geometry: tube(0.036, 0.036, 0.26 + level * 0.05, 14), ...DARK, at: [0, 0.155, 0.06], turn: FORWARD },
@@ -427,6 +484,8 @@ function chiliBlowgun(level: Level): Built {
   ember.mesh.position.z = 0.2 + long / 2 + 0.085;
   const gun = group('gun', solid('body', body), ammo, ember.mesh);
   gun.position.y = 0.04;
+  // Stout enough to be seen from above.
+  gun.scale.set(1.45, 1.45, 1);
   return [
     [solid('frame', frame), gun],
     ({ time, sinceShot, loaded }) => {
@@ -450,12 +509,43 @@ const BUILDERS: Record<TowerKind, (level: Level) => Built> = {
   sniper: chiliBlowgun,
 };
 
+/** A soft dark patch on the ground, so a tower stands out from the surface it is on. */
+function shade(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    cached('tower shade', () => {
+      const disc = new THREE.RingGeometry(0.4, 0.86, 40, 4).rotateX(-Math.PI / 2);
+      const at = disc.getAttribute('position');
+      const colors = new Float32Array(at.count * 4);
+      for (let i = 0; i < at.count; i++) {
+        const out = (Math.hypot(at.getX(i), at.getZ(i)) - 0.4) / 0.46;
+        colors[i * 4 + 3] = Math.max(0, 1 - out) ** 1.6;
+      }
+      return disc.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+    }),
+    cached('tower shade look', () => new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false })),
+  );
+  mesh.name = 'shade';
+  mesh.position.y = 0.074;
+  return mesh;
+}
+
 export function towerRig(kind: TowerKind, level: Level): TowerRig {
   const [parts, pose] = BUILDERS[kind](level);
   const head = group('head', ...parts);
-  head.position.y = PIVOT[kind];
-  const base = solid('base', cached(`${kind} plinth ${level}`, () => bake([...plinth(kind, level), ...(kind === 'sniper' ? tripod(level) : [])])));
-  const model = group('model', base, head);
+  head.position.y = raised(kind, level, PIVOT[kind]);
+  head.scale.setScalar(SIZE[kind][level]);
+  const base = solid('base', cached(`${kind} plinth ${level}`, () => {
+    const foot = bake(plinth(kind, level));
+    if (kind !== 'sniper') return foot;
+    const size = SIZE[kind][level];
+    return mergeGeometries([foot, bake(tripod(level)).translate(0, -DRAWN_TOP, 0).scale(size, size, size).translate(0, TOP, 0)]);
+  }));
+  const model = group('model', base, head, shade());
+  const drawn: THREE.Mesh[] = [];
+  model.traverse(o => {
+    if (o instanceof THREE.Mesh && (o.material === material || o.material === iceMaterial)) drawn.push(o);
+  });
+  drawn.forEach(outline);
   pose({ time: 0, dt: 0, sinceShot: Infinity, loaded: 1 });
   return {
     model,

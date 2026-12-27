@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { hdr } from '../bake';
-import { dressed, film, ramp, sheet, wallTiles, wood } from '../textures';
+import { calm, dressed, film, ramp, sheet, wallTiles, wood } from '../textures';
 import { glowLamp, group, mainLamp, many, matte, mesh, metal, type Place, spread, sticker, turned } from './common';
 
 function counter(): THREE.Object3D[] {
-  const top = mesh(new THREE.BoxGeometry(36, 1, 18.5), dressed(wood(), [2, 2], 2.2), 10, -0.5, 4.85);
+  const top = mesh(new THREE.BoxGeometry(36, 1, 18.5), dressed(calm(wood(), 0.6, 0.92), [2, 2], 1.5), 10, -0.5, 4.85);
   top.castShadow = false;
   // Years of use: dark damp patches, a dusting of flour, and rings left by mugs.
   const rings = [[0.16, 0.13, 0.024], [0.93, 0.42, 0.026], [0.86, 0.9, 0.024], [0.3, 0.88, 0.022]];
@@ -21,7 +21,7 @@ function counter(): THREE.Object3D[] {
 }
 
 function backWall(): THREE.Object3D[] {
-  const wall = mesh(new THREE.PlaneGeometry(60, 12), dressed(wallTiles(), [7.5, 1.5], 2.6), 10, 6, -4.4);
+  const wall = mesh(new THREE.PlaneGeometry(60, 12), dressed(calm(wallTiles(), 0.65, 0.88), [7.5, 1.5], 1.8), 10, 6, -4.4);
   wall.castShadow = false;
   const ledge = mesh(new THREE.BoxGeometry(60, 0.34, 0.3), matte(0xd8cfbf, 0.5), 10, 0.17, -4.3);
   const night = new THREE.Mesh(new THREE.PlaneGeometry(6, 4.6), new THREE.MeshBasicMaterial({ color: 0x24427a }));

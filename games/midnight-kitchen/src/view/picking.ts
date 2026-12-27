@@ -2,8 +2,8 @@ import { Box3, type Camera, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { COLS, ROWS } from '../data/maps';
 import type { Point } from '../sim/types';
 
-const TOWER_HALF_WIDTH = 0.4;
-const TOWER_HEIGHT = 1;
+const TOWER_HALF_WIDTH = 0.45;
+const TOWER_HEIGHT = 1.45;
 const counterTop = new Plane(new Vector3(0, 1, 0), 0);
 const raycaster = new Raycaster();
 

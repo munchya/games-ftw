@@ -8,7 +8,7 @@ spilled syrup to the last slice of cake. They also turn up at a picnic and insid
 ## How to play
 
 - Pick a map and a difficulty. Each map keeps its own best result for each difficulty.
-- Click an outlined tile and pick a tower. Click a tower to upgrade or sell it.
+- Pick a tower from the bar and click an outlined tile, or click a tile first and pick a tower there. Click a tower to upgrade or sell it.
 - Each bug that reaches the cake eats one of its 20 bites, one bite at a time off the slice. The rat
   eats five.
 - Bugs crawl out of the goo at the start of each trail.
