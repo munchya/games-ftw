@@ -1,13 +1,11 @@
 import * as THREE from 'three';
 import { POWERS } from '../data/powers';
-import { TOWERS } from '../data/towers';
 import type { Enemy, Game, Tower } from '../sim/game';
-import { canBuild, pathLength, positionAt, ROUTE_NAMES } from '../sim/path';
-import { statsAt } from '../sim/stats';
-import type { AimedPower, EnemyKind, Point, Route, TowerKind } from '../sim/types';
+import { ROUTE_NAMES, type Track } from '../sim/path';
+import type { AimedPower, EnemyKind, MapId, Point, Route, TowerKind } from '../sim/types';
 import { FluidSource } from './fluid';
-import { cached, hdr, hitMaterial, icyMaterial, material } from './bake';
-import { BAR_HEIGHT, enemyModel, iceCube } from './models';
+import { bake, cached, hdr, hitMaterial, icyMaterial, material, type Part, solid } from './bake';
+import { BAR_HEIGHT, enemyModel, FLIES, iceCube } from './models';
 import { type TowerRig, towerRig } from './towers';
 
 export interface Selection {
@@ -34,12 +32,16 @@ const EMERGE = 0.85;
 /** How far below the counter a bug starts, so it rises out of the goo. */
 const EMERGE_DEPTH = 0.45;
 /** Limb swings per tile walked, small bugs scurry. */
-const STRIDE: Record<EnemyKind, number> = { normal: 16, fast: 18, armored: 13, swarm: 0, boss: 7 };
+const STRIDE: Record<EnemyKind, number> = { normal: 16, fast: 18, armored: 13, swarm: 0, moth: 0, snail: 4, spider: 15, boss: 7 };
+/** Wing beats of the fliers, in radians per second. */
+const FLAP: Partial<Record<EnemyKind, number>> = { swarm: 55, moth: 24 };
 
 interface TowerView {
   rig: TowerRig;
   /** Lit while the tower is on a Sugar Rush. */
   sugar: THREE.Mesh;
+  /** Over the tower while a spider has it tied up. */
+  web: THREE.Mesh;
   level: number;
   /** Way the head faces. */
   yaw: number;
@@ -90,6 +92,21 @@ class HealthBar {
   }
 }
 
+/** What belongs to the trails of one map. */
+interface Ways {
+  group: THREE.Group;
+  arrows: Record<Route, THREE.Object3D>;
+  /** The goo pools the bugs crawl out of, at the start of each trail. */
+  fluids: Record<Route, FluidSource>;
+}
+
+function waysOf(track: Track): Ways {
+  const arrows = { top: entranceArrows(track, 'top'), bottom: entranceArrows(track, 'bottom') };
+  const fluids = { top: new FluidSource(track.positionAt(0, 'top')), bottom: new FluidSource(track.positionAt(0, 'bottom')) };
+  const group = new THREE.Group().add(arrows.top, arrows.bottom, fluids.top.group, fluids.bottom.group);
+  return { group, arrows, fluids };
+}
+
 /** Keeps the 3D models in step with the game. */
 export class World {
   private readonly root = new THREE.Group();
@@ -99,25 +116,22 @@ export class World {
   private readonly marker = marker();
   private readonly range = rangeRing(0x9fe3ff, 0xcdf2ff);
   private readonly targets: Record<AimedPower, THREE.Object3D> = { freeze: rangeRing(0x5cc4ff, 0xc8f0ff), blast: rangeRing(0xff8a3c, 0xffd9a8) };
-  private readonly arrows: Record<Route, THREE.Object3D> = { top: entranceArrows('top'), bottom: entranceArrows('bottom') };
-  /** The goo pools the bugs crawl out of, at the left end of each trail. */
-  private readonly fluids: Record<Route, FluidSource> = {
-    top: new FluidSource(positionAt(0, 'top')),
-    bottom: new FluidSource(positionAt(0, 'bottom')),
-  };
+  /** Kept per map, so going back to one costs nothing. */
+  private readonly allWays = new Map<MapId, Ways>();
+  private ways!: Ways;
   private game: Game | null = null;
   private time = 0;
 
-  constructor(scene: THREE.Scene) {
-    scene.add(
-      this.root, this.marker, this.range, this.arrows.top, this.arrows.bottom,
-      this.fluids.top.group, this.fluids.bottom.group, this.targets.freeze, this.targets.blast,
-    );
+  constructor(private readonly scene: THREE.Scene) {
+    scene.add(this.root, this.marker, this.range, this.targets.freeze, this.targets.blast);
   }
 
   /** `timeSeconds` is game time, so that everything stands still while paused. */
   sync(game: Game, sel: Selection, timeSeconds: number): void {
-    if (game !== this.game) this.clear();
+    if (game !== this.game) {
+      this.clear();
+      this.enter(game.track);
+    }
     this.game = game;
     const dt = Math.max(0, timeSeconds - this.time);
     this.time = timeSeconds;
@@ -125,7 +139,17 @@ export class World {
     this.syncTowers(game, timeSeconds, dt);
     this.syncSelection(game, sel);
     this.syncArrows(game);
-    for (const fluid of Object.values(this.fluids)) fluid.update(timeSeconds, dt);
+    for (const fluid of Object.values(this.ways.fluids)) fluid.update(timeSeconds, dt);
+  }
+
+  private enter(track: Track): void {
+    let ways = this.allWays.get(track.id);
+    if (!ways) {
+      this.allWays.set(track.id, (ways = waysOf(track)));
+      this.scene.add(ways.group);
+    }
+    this.ways = ways;
+    for (const each of this.allWays.values()) each.group.visible = each === ways;
   }
 
   private clear(): void {
@@ -146,12 +170,12 @@ export class World {
     }
     // In the order towers pick targets: closest to the cake first.
     const places = game.enemies
-      .map(e => ({ left: pathLength(e.route) - e.distance, at: positionAt(e.distance, e.route) }))
+      .map(e => ({ left: game.tilesLeft(e), at: game.placeOf(e) }))
       .sort((a, b) => a.left - b.left);
     for (const tower of game.towers) {
-      const reach = statsAt(tower.kind, tower.level, tower.x, tower.y).range * LOOK_AHEAD;
+      const reach = game.track.statsAt(tower.kind, tower.level, tower.x, tower.y).range * LOOK_AHEAD;
       const next = places.find(({ at }) => Math.hypot(at.x - tower.x, at.y - tower.y) <= reach);
-      this.poseTower(this.towerView(tower), tower, next?.at ?? null, time, dt);
+      this.poseTower(game, this.towerView(tower), tower, next?.at ?? null, time, dt);
     }
   }
 
@@ -160,8 +184,9 @@ export class World {
     if (old && old.level === tower.level) return old;
     const rig = towerRig(tower.kind, tower.level);
     const sugar = sugarRing();
-    rig.model.add(sugar);
-    const view: TowerView = { rig, sugar, level: tower.level, yaw: old?.yaw ?? 0, age: 0 };
+    const web = webOver();
+    rig.model.add(sugar, web);
+    const view: TowerView = { rig, sugar, web, level: tower.level, yaw: old?.yaw ?? 0, age: 0 };
     if (old) {
       this.root.remove(old.rig.model);
       old.rig.dispose();
@@ -171,12 +196,13 @@ export class World {
     return view;
   }
 
-  private poseTower(view: TowerView, tower: Tower, next: Point | null, time: number, dt: number): void {
+  private poseTower(game: Game, view: TowerView, tower: Tower, next: Point | null, time: number, dt: number): void {
     const { rig } = view;
-    const { cooldown } = TOWERS[tower.kind][tower.level];
+    const { cooldown } = game.track.statsAt(tower.kind, tower.level, tower.x, tower.y);
+    const webbed = tower.webbedLeft > 0;
     const sinceShot = tower.aim ? Math.max(0, cooldown - tower.cooldown) : Infinity;
     // A shot leaves along the head, so right after one it has to point where it went.
-    const target = sinceShot < 0.05 ? tower.aim : next;
+    const target = sinceShot < 0.05 ? tower.aim : webbed ? null : next;
     if (target) {
       const wanted = Math.atan2(target.x - tower.x, target.y - tower.y);
       const turn = Math.atan2(Math.sin(wanted - view.yaw), Math.cos(wanted - view.yaw));
@@ -185,7 +211,11 @@ export class World {
     rig.head.rotation.y = view.yaw;
     rig.pose({ time: time + tower.id * 0.7, dt, sinceShot, loaded: Math.min(1, 1 - tower.cooldown / cooldown) });
 
-    const rushLeft = this.game?.rushLeft ?? 0;
+    view.web.visible = webbed;
+    // Tears away over the last moment.
+    view.web.scale.setScalar(Math.min(1, tower.webbedLeft * 4) + 0.001);
+
+    const { rushLeft } = game;
     const pulse = Math.sin(time * 14 + tower.id);
     view.sugar.visible = rushLeft > 0;
     // Shrinks away over the last half second.
@@ -210,7 +240,7 @@ export class World {
       else this.dying.push({ model: view.model, age: 0, roll: id % 2 ? 1 : -1 });
       this.enemies.delete(id);
     }
-    for (const enemy of game.enemies) this.poseEnemy(this.enemyView(enemy), enemy, time, dt);
+    for (const enemy of game.enemies) this.poseEnemy(game.track, this.enemyView(enemy), enemy, time, dt);
     this.dying = this.dying.filter(d => {
       d.age += dt;
       const t = d.age / DEATH_SECONDS;
@@ -244,23 +274,23 @@ export class World {
     this.root.add(model, view.bar.group);
     this.enemies.set(enemy.id, view);
     // A bug that just appeared came out of the goo at the start of its trail.
-    this.fluids[enemy.route].splash();
+    this.ways.fluids[enemy.route].splash();
     return view;
   }
 
-  private poseEnemy(view: EnemyView, enemy: Enemy, time: number, dt: number): void {
+  private poseEnemy(track: Track, view: EnemyView, enemy: Enemy, time: number, dt: number): void {
     const { model, parts, cube, bar } = view;
     const frozen = enemy.frozenLeft > 0;
-    const at = positionAt(enemy.distance, enemy.route);
-    const behind = positionAt(enemy.distance - 0.2, enemy.route);
-    const ahead = positionAt(Math.min(pathLength(enemy.route), enemy.distance + 0.2), enemy.route);
+    const at = track.positionAt(enemy.distance, enemy.route);
+    const behind = track.positionAt(enemy.distance - 0.2, enemy.route);
+    const ahead = track.positionAt(enemy.distance + 0.2, enemy.route);
     model.position.set(at.x, 0.05, at.y);
     model.rotation.y = Math.atan2(ahead.x - behind.x, ahead.y - behind.y);
 
     const [, limbsA, limbsB] = parts;
     let height = 0.05;
-    if (enemy.kind === 'swarm') {
-      const flap = frozen ? 0.3 : Math.sin(time * 55 + enemy.id) * 0.7;
+    if (FLIES.has(enemy.kind)) {
+      const flap = frozen ? 0.3 : Math.sin(time * FLAP[enemy.kind]! + enemy.id) * 0.7;
       limbsA.rotation.z = -flap;
       limbsB.rotation.z = flap;
       if (!frozen) height += Math.sin(time * 5 + enemy.id * 1.7) * 0.1;
@@ -301,7 +331,7 @@ export class World {
   private syncArrows(game: Game): void {
     const lit = game.phase === 'wave' && game.waveTime < ENTRANCE_SECONDS;
     for (const route of ROUTE_NAMES) {
-      const group = this.arrows[route];
+      const group = this.ways.arrows[route];
       group.visible = lit && game.entrances.includes(route);
       if (!group.visible) continue;
       group.children.forEach((arrow, i) => {
@@ -325,9 +355,9 @@ export class World {
     this.marker.position.set(tile.x, 0.08, tile.y);
     const tower = game.towerAt(tile.x, tile.y);
     const stats = tower
-      ? statsAt(tower.kind, tower.level, tile.x, tile.y)
-      : preview && canBuild(preview, tile.x, tile.y)
-        ? statsAt(preview, 0, tile.x, tile.y)
+      ? game.track.statsAt(tower.kind, tower.level, tile.x, tile.y)
+      : preview && game.track.canBuild(preview, tile.x, tile.y)
+        ? game.track.statsAt(preview, 0, tile.x, tile.y)
         : null;
     if (!stats) return;
     this.range.visible = true;
@@ -355,7 +385,7 @@ function marker(): THREE.Object3D {
 }
 
 /** Three arrowheads pointing along the start of a trail. */
-function entranceArrows(route: Route): THREE.Object3D {
+function entranceArrows(track: Track, route: Route): THREE.Object3D {
   const group = new THREE.Group();
   const shape = new THREE.Shape([
     new THREE.Vector2(-0.25, 0.38), new THREE.Vector2(0.02, 0.38), new THREE.Vector2(0.32, 0),
@@ -364,8 +394,11 @@ function entranceArrows(route: Route): THREE.Object3D {
   // Past the pool of goo the bugs crawl out of.
   for (const distance of [1.5, 2.2, 2.9]) {
     const arrow = flat(new THREE.ShapeGeometry(shape), 0xfff3a0, 1);
-    const at = positionAt(distance, route);
+    const at = track.positionAt(distance, route);
+    const next = track.positionAt(distance + 0.1, route);
     arrow.position.set(at.x, 0.13, at.y);
+    // The shape points along +x.
+    arrow.rotation.y = -Math.atan2(next.y - at.y, next.x - at.x);
     group.add(arrow);
   }
   group.visible = false;
@@ -379,6 +412,27 @@ function sugarRing(): THREE.Mesh {
     cached('sugar look', () => new THREE.MeshBasicMaterial({ color: hdr(0xff4fa8, 2.4) })),
   );
   mesh.name = 'sugar';
+  mesh.visible = false;
+  return mesh;
+}
+
+/** A dome of spider silk, as big as a tower. */
+function webOver(): THREE.Mesh {
+  const silk = { color: 0xf2f4ff, rough: 0.5, glow: 0.35 };
+  const mesh = solid('web', cached('web', () => {
+    const point = (turn: number, up: number) =>
+      new THREE.Vector3(Math.cos(turn) * Math.cos(up) * 0.56, 0.05 + Math.sin(up) * 1.12, Math.sin(turn) * Math.cos(up) * 0.56);
+    const strand = (points: THREE.Vector3[], closed: boolean): Part => ({
+      geometry: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, closed), 28, 0.011, 4, closed), ...silk,
+    });
+    const spokes = Array.from({ length: 5 }, (_, i) => {
+      const turn = (i / 5) * Math.PI;
+      return strand(Array.from({ length: 9 }, (_, k) => point(turn, (k / 8) * Math.PI)), false);
+    });
+    const rings = [0.25, 0.6, 0.95, 1.25].map(up => strand(Array.from({ length: 10 }, (_, k) => point((k / 10) * Math.PI * 2, up)), true));
+    return bake([...spokes, ...rings]);
+  }));
+  mesh.castShadow = false;
   mesh.visible = false;
   return mesh;
 }

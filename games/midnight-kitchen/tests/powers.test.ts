@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { POWERS } from '../src/data/powers';
 import { hpScale } from '../src/data/waves';
 import { Game } from '../src/sim/game';
-import { positionAt } from '../src/sim/path';
+import { trackOf } from '../src/sim/path';
 import { place, run, runUntil } from './helpers';
 
 /** Wave 11 under way with nothing on the counter and crumbs to spare. */
@@ -15,7 +15,7 @@ function setup(): Game {
   return game;
 }
 
-const at = positionAt(3, 'top');
+const at = trackOf('kitchen').positionAt(3, 'top');
 
 test('powers stay locked until their wave is cleared', () => {
   const game = setup();

@@ -1,5 +1,4 @@
 import { expect, test } from 'vitest';
-import { pathLength } from '../src/sim/path';
 import { Game } from '../src/sim/game';
 import { place, run, runUntil } from './helpers';
 
@@ -10,7 +9,7 @@ function lastBoss(lives: number): Game {
   game.cleared = 19;
   game.phase = 'wave';
   game.lives = lives;
-  place(game, 'boss', pathLength('top') - 0.01);
+  place(game, 'boss', game.track.pathLength('top') - 0.01);
   run(game, 1);
   return game;
 }

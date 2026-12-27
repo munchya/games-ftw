@@ -7,7 +7,7 @@ import { shotAt } from './helpers';
 
 const at = { x: 3, y: 3 };
 const kill: GameEvent = { type: 'killed', at, enemy: 'normal', amount: 6 };
-const bossLeak: GameEvent = { type: 'leaked', cost: 5 };
+const bossLeak: GameEvent = { type: 'leaked', cost: 5, at: { x: 21, y: 9 } };
 
 const everyShot = () => TOWER_KINDS.map(kind => shotAt(kind, at, { x: 5, y: 3 }));
 
@@ -56,7 +56,7 @@ test('nothing shakes when reduced motion is asked for', () => {
 
 test('a leak throws crumbs off the cake', () => {
   const { effects } = setup();
-  effects.add([{ type: 'leaked', cost: 1 }]);
+  effects.add([{ type: 'leaked', cost: 1, at: { x: 21, y: 9 } }]);
   expect(effects.liveParticles).toBeGreaterThan(0);
 });
 
@@ -84,7 +84,7 @@ test('restarting drops shots that were still in the air', () => {
 test('nothing it draws holds a number that is not finite', () => {
   const { scene, effects } = setup();
   const shots = everyShot();
-  effects.add([kill, ...shots.map((shot): GameEvent => ({ type: 'shot', shot })), { type: 'upgraded', kind: 'frost', at }, { type: 'power', power: 'freeze', at }, { type: 'power', power: 'blast', at }, { type: 'power', power: 'rush', towers: [at] }]);
+  effects.add([kill, ...shots.map((shot): GameEvent => ({ type: 'shot', shot })), { type: 'healed', at, radius: 2 }, { type: 'webbed', from: at, at: { x: 4, y: 2 } }, { type: 'upgraded', kind: 'frost', at }, { type: 'power', power: 'freeze', at }, { type: 'power', power: 'blast', at }, { type: 'power', power: 'rush', towers: [at] }]);
   const seen = new Set<string>();
   for (let i = 0; i < 60; i++) {
     if (i === 10) effects.add(shots.map((shot): GameEvent => ({ type: 'landed', shot })));

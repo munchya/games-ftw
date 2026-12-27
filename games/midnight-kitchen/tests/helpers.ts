@@ -7,7 +7,7 @@ let nextId = 10_000;
 
 /** Puts an enemy straight on the path, bypassing waves. */
 export function place(game: Game, kind: EnemyKind, distance: number, hp = ENEMIES[kind].hp, route: Route = 'top'): Enemy {
-  const enemy: Enemy = { id: nextId++, kind, route, hp, maxHp: hp, distance, slowFactor: 1, slowLeft: 0, frozenLeft: 0 };
+  const enemy: Enemy = { id: nextId++, kind, route, hp, maxHp: hp, distance, slowFactor: 1, slowLeft: 0, frozenLeft: 0, sinceTrick: 0 };
   game.enemies.push(enemy);
   return enemy;
 }
@@ -32,6 +32,6 @@ export function volley(game: Game): void {
 
 /** A shot on its way, without a game around it. */
 export function shotAt(kind: TowerKind, from: Point, to: Point, level: 0 | 1 | 2 = 2): Shot {
-  const target: Enemy = { id: nextId++, kind: 'normal', route: 'top', hp: 1, maxHp: 1, distance: 0, slowFactor: 1, slowLeft: 0, frozenLeft: 0 };
+  const target: Enemy = { id: nextId++, kind: 'normal', route: 'top', hp: 1, maxHp: 1, distance: 0, slowFactor: 1, slowLeft: 0, frozenLeft: 0, sinceTrick: 0 };
   return { kind, level, from, to, age: 0, flight: 0.2, target, stats: TOWERS[kind][level] };
 }

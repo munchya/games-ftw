@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { CAKE } from '../data/map';
 import { POWERS } from '../data/powers';
 import type { GameEvent, Shot } from '../sim/game';
 import type { AimedPower, EnemyKind, Point, TowerKind } from '../sim/types';
@@ -50,6 +49,9 @@ const BUG_COLORS: Record<EnemyKind, number> = {
   fast: 0xa8442c,
   armored: 0x22b886,
   swarm: 0xf2b632,
+  moth: 0xc9b0dc,
+  snail: 0xe06a9c,
+  spider: 0x5a4a80,
   boss: 0xb9bdc9,
 };
 const TOWER_COLORS: Record<TowerKind, number> = { arrow: 0xff6a4a, cannon: 0xffc23a, frost: 0x6fd0ff, sniper: 0xb4f04a };
@@ -94,7 +96,7 @@ const STREAK = (() => {
 
 const light = (color: THREE.Color) =>
   new THREE.MeshBasicMaterial({ color, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-const STREAKS = { pick: light(hdr(0xffd890, 1.1)), frost: light(FROST), chili: light(hdr(0xff7a28, 4)) };
+const STREAKS = { pick: light(hdr(0xffd890, 1.1)), frost: light(FROST), chili: light(hdr(0xff7a28, 4)), silk: light(hdr(0xdfe6ff, 1.3)) };
 
 function streak(look: THREE.Material): THREE.Group {
   const group = new THREE.Group();
@@ -227,8 +229,14 @@ export class Effects {
           break;
         case 'leaked':
           // A bite of cake is gone.
-          this.crumbs.burst(spot(CAKE, 0.3), 4 + event.cost * 3, { color: CRUMB });
+          this.crumbs.burst(spot(event.at, 0.3), 4 + event.cost * 3, { color: CRUMB });
           if (event.cost > 1) this.startShake();
+          break;
+        case 'healed':
+          this.heal(event.at, event.radius);
+          break;
+        case 'webbed':
+          this.spin(event.from, event.at);
           break;
         case 'built':
           this.dust(event.at);
@@ -543,6 +551,28 @@ export class Effects {
       this.ring(from, hdr(0xffe0a0, 2), 2, 0.5);
       this.startShake();
     }
+  }
+
+  /** A green breath from a snail. */
+  private heal(at: Point, radius: number): void {
+    this.ring(spot(at, 0.1), hdr(0x5fe08a, 1.1), radius, 0.6);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const from = new THREE.Vector3(at.x + Math.cos(a) * radius * 0.6, 0.15, at.y + Math.sin(a) * radius * 0.6);
+      this.glows.add({ at: from, velocity: scatter(0.2, 1.3, 0.6), color: hdr(0x7dffa0, 1.4), size: [0.14, 0.04], life: between(0.5, 0.9), drag: 1 });
+    }
+  }
+
+  /** A thread from a spider to the tower it ties up. */
+  private spin(from: Point, at: Point): void {
+    const start = spot(from, 0.4);
+    const end = spot(at, 0.6);
+    const thread = streak(STREAKS.silk);
+    thread.position.copy(end);
+    thread.lookAt(end.clone().multiplyScalar(2).sub(start));
+    const length = start.distanceTo(end);
+    this.play({ object: thread, age: 0, life: 0.45, move: t => thread.scale.set(0.16 * (1 - t) + 0.001, 0.16 * (1 - t) + 0.001, length) });
+    for (let i = 0; i < 10; i++) this.glows.add({ at: end, velocity: scatter(1.2, 1), color: new THREE.Color(0.85, 0.88, 1), size: [0.12, 0.3], life: between(0.25, 0.5), alpha: 0.3, solid: 1, drag: 3 });
   }
 
   private dust(at: Point): void {

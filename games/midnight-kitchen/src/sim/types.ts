@@ -1,9 +1,11 @@
 export type TowerKind = 'arrow' | 'cannon' | 'frost' | 'sniper';
-export type EnemyKind = 'normal' | 'fast' | 'armored' | 'swarm' | 'boss';
+export type EnemyKind = 'normal' | 'fast' | 'armored' | 'swarm' | 'moth' | 'snail' | 'spider' | 'boss';
 
-/** The two trails, named after where they start on the left. */
+/** The two trails of a map. */
 export type Route = 'top' | 'bottom';
-export type Zone = 'board' | 'stove' | 'water';
+export type Zone = 'board' | 'stove' | 'water' | 'sugar' | 'frost';
+export type MapId = 'kitchen' | 'picnic' | 'fridge';
+export type Difficulty = 'easy' | 'normal' | 'hard';
 /** What the player can do to the bugs directly. */
 export type PowerKind = AimedPower | 'rush';
 /** Powers that work on a spot the player picks. */
@@ -12,6 +14,29 @@ export type AimedPower = 'freeze' | 'blast';
 export interface Point {
   x: number;
   y: number;
+}
+
+export interface MapData {
+  name: string;
+  about: string;
+  /** From where the trails merge to just past the cake's edge. */
+  shared: Point[];
+  /** Corners of the trails up to the merge; they start just off the grid. */
+  routes: Record<Route, Point[]>;
+  /** Where a wave comes from, for use inside a sentence. */
+  entrances: Record<Route, string>;
+  cake: Point;
+  /** Zones as rectangles of whole tiles, both corners included. */
+  zones: { zone: Zone; name: string; from: Point; to: Point }[];
+  /** Bug health multiplier that makes up for an easy or a hard layout. */
+  health: number;
+}
+
+export interface DifficultyStats {
+  /** Multipliers for the bugs. */
+  health: number;
+  speed: number;
+  startGold: number;
 }
 
 /** Distances are in tiles, times in seconds. */
@@ -49,6 +74,12 @@ export interface EnemyStats {
   bounty: number;
   /** Lives lost if it reaches the cake. */
   leak: number;
+  /** Can not be slowed or frozen. */
+  ignoresIce?: boolean;
+  /** Gives other bugs around it back this share of their full health, every so many seconds. */
+  heals?: { share: number; radius: number; every: number };
+  /** Ties up a tower near it for a while, every so many seconds. */
+  webs?: { range: number; seconds: number; every: number };
 }
 
 export interface SpawnGroup {

@@ -1,5 +1,5 @@
 import { Box3, type Camera, Plane, Raycaster, Vector2, Vector3 } from 'three';
-import { COLS, ROWS } from '../data/map';
+import { COLS, ROWS } from '../data/maps';
 import type { Point } from '../sim/types';
 
 const TOWER_HALF_WIDTH = 0.4;

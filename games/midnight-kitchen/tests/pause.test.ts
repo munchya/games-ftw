@@ -5,7 +5,7 @@ import { place } from './helpers';
 /** A running wave with every power unlocked, and a switch for the pause. */
 function setup() {
   const pause = { on: false };
-  const game = new Game(1, () => pause.on);
+  const game = new Game(1, { held: () => pause.on });
   game.gold = 1000;
   const { id } = game.build('arrow', 2, 2)!;
   game.phase = 'wave';

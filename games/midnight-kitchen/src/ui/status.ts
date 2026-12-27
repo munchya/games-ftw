@@ -1,5 +1,5 @@
-import { ENEMY_COUNTED } from '../data/names';
-import { WAVES } from '../data/waves';
+import { ENEMY_COUNTED, ENEMY_HINTS, ENEMY_NAMES } from '../data/names';
+import { waveAt } from '../data/waves';
 import type { Game } from '../sim/game';
 
 export interface WaveStatus {
@@ -9,18 +9,27 @@ export interface WaveStatus {
   progress: number;
 }
 
-function entrance({ entrances }: Game): string {
-  if (entrances.length === 2) return 'from both sides';
-  return entrances[0] === 'top' ? 'from the top' : 'from the bottom';
+function entrance({ entrances, track }: Game): string {
+  return entrances.length === 2 ? 'from both sides' : track.map.entrances[entrances[0]];
 }
 
 /** `wave` counts from 1. */
 function contents(wave: number): string {
-  return WAVES[wave - 1].map(g => `${g.count} ${ENEMY_COUNTED[g.kind][g.count === 1 ? 0 : 1]}`).join(', ');
+  return waveAt(wave).map(g => `${g.count} ${ENEMY_COUNTED[g.kind][g.count === 1 ? 0 : 1]}`).join(', ');
 }
 
 function waveSize(wave: number): number {
-  return WAVES[wave - 1].reduce((sum, g) => sum + g.count, 0);
+  return waveAt(wave).reduce((sum, g) => sum + g.count, 0);
+}
+
+/** Introduces the bugs that are in the next wave for the first time; empty if there are none. */
+export function newcomers(game: Game): string {
+  if (game.phase !== 'ready' && game.phase !== 'countdown') return '';
+  const met = new Set(Array.from({ length: game.wave }, (_, i) => waveAt(i + 1).map(g => g.kind)).flat());
+  return waveAt(game.wave + 1)
+    .filter(g => !met.has(g.kind))
+    .map(g => `${ENEMY_NAMES[g.kind]}: ${ENEMY_HINTS[g.kind]}`)
+    .join(' ');
 }
 
 /** What the board says about the wave. */
