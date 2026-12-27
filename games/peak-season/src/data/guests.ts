@@ -1,4 +1,4 @@
-import type { SlopeColor } from './slopes';
+import type { SlopeColor, SlopeUse } from './slopes';
 
 export type GuestKind = 'beginner' | 'regular' | 'expert';
 
@@ -20,6 +20,14 @@ export const GUESTS: Record<GuestKind, GuestSpec> = {
   expert: { name: 'Expert', share: 0.2, speed: 11, likes: { green: 0.15, blue: 0.5, red: 0.95, black: 1 }, color: 0x4338ca },
 };
 export const GUEST_KINDS = Object.keys(GUESTS) as GuestKind[];
+
+/** How much a kind of guest enjoys something to ski on, 0 to 1, or undefined if it is too hard for them. */
+export function likesOf(kind: GuestKind, { color, use = 'ski' }: { color: SlopeColor; use?: SlopeUse }): number | undefined {
+  if (use === 'sledge') return { beginner: 1, regular: 0.65, expert: 0.3 }[kind];
+  if (use === 'powder') return { beginner: undefined, regular: 0.9, expert: 1 }[kind];
+  const plain = GUESTS[kind].likes[color];
+  return plain !== undefined && use === 'park' ? { beginner: 0.25, regular: 0.85, expert: 1 }[kind] : plain;
+}
 
 export const CROWD = {
   /** Most skiers simulated at once. */

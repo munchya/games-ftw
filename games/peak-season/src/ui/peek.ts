@@ -60,7 +60,7 @@ export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; din
   const lift = resort.lifts.find(l => l.id === id);
   if (lift) {
     const { name, capacity } = LIFTS[lift.type];
-    const queue = resort.closing ? 'Closed for the night' : lift.queue.length > 0 ? `${people(lift.queue.length)} people waiting` : 'No queue';
+    const queue = lift.broken !== null ? (lift.crew ? 'Stopped. The repair crew is on its way.' : 'It has stopped! Click it to send the repair crew.') : resort.closing ? 'Closed for the night' : lift.queue.length > 0 ? `${people(lift.queue.length)} people waiting` : 'No queue';
     return { title: `${lift.name}, ${name.toLowerCase()}`, text: problem ?? `Takes ${capacity.toLocaleString('en')} people an hour, ${Math.round(lift.rise)} m up.`, facts: [queue], more: true };
   }
   const slope = resort.slopes.find(s => s.id === id);
@@ -68,7 +68,7 @@ export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; din
   const condition = resort.condition(slope);
   return {
     title: `${slope.name}, ${slope.color}`,
-    text: problem ?? `${(slope.length / 1000).toFixed(1)} km long, ${Math.round(slope.steepest * 100)}% at its steepest.`,
+    text: slope.closed > 0 ? 'Closed because of avalanche danger, until ski patrol makes it safe.' : problem ?? `${(slope.length / 1000).toFixed(1)} km long, ${Math.round(slope.steepest * 100)}% at its steepest.`,
     facts: [`${feel(condition)}, ${Math.round(condition * 100)}%`, `${people(slope.skiers)} people on it`],
     more: true,
   };

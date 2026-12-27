@@ -3,7 +3,7 @@ import { BUILDING_TYPES, BUILDINGS, type BuildingType } from '../data/buildings'
 import { CROWD, GUESTS } from '../data/guests';
 import { LIFT_TYPES, LIFTS } from '../data/lifts';
 import { LIFT_COSTS, RESALE } from '../data/money';
-import { WIDTHS } from '../data/slopes';
+import { type BuiltUse, USES, WIDTHS } from '../data/slopes';
 import { WAYS } from '../data/travel';
 import { SKIES, type Sky } from '../data/weather';
 import { profit } from '../sim/business';
@@ -11,19 +11,22 @@ import { describeGround } from '../sim/land';
 import type { Night } from '../sim/night';
 import type { Complaint, Resort } from '../sim/resort';
 import type { Point } from '../sim/terrain';
+import { type Memory, nameOf } from '../sim/stories';
 import { button, el, euros, setText } from './dom';
+import { EventPanel } from './events';
 import { Goals } from './goals';
 import { MoneyPanel } from './money';
+import { SnowPanel } from './snow';
 import type { Sound } from './sound';
 import { ResortPanel, running } from './status';
 import type { Tool, Tools } from './tools';
 import { type Peek, PeekView } from './peek';
 import { TravelPanel } from './travel';
-import { feel } from './words';
+import { doing, feel, shape } from './words';
 
 export type Selected = { lift: number } | { slope: number } | { building: number } | { guest: number } | null;
 
-type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | 'travel' | 'goals' | null;
+type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | 'travel' | 'goals' | 'snow' | 'event' | null;
 
 interface Actions {
   resetCamera(): void;
@@ -38,6 +41,8 @@ export class Hud {
   readonly node = el('div', 'hud');
   steepness = false;
   selected: Selected = null;
+  /** The view moves along with the selected guest. */
+  following = false;
   private menu: Menu = null;
   private readonly date = el('strong');
   private readonly people = el('strong');
@@ -47,6 +52,20 @@ export class Hud {
   private readonly sky = el('strong');
   private readonly skyName = el('span');
   private readonly ground = el('div', 'ground');
+  private readonly snow: SnowPanel;
+  private readonly event: EventPanel;
+  private readonly uses = new Map<BuiltUse, HTMLButtonElement>();
+  private readonly park: HTMLButtonElement;
+  private readonly blast: HTMLButtonElement;
+  private readonly stepper = el('div', 'choice');
+  private readonly liftTools = el('div', 'slope-tools');
+  private readonly crew: HTMLButtonElement;
+  private readonly service: HTMLButtonElement;
+  private readonly better = el('div', 'actions');
+  private betterShown = '';
+  private readonly diary = el('ul', 'diary');
+  private diaryShown = '';
+  private readonly followButton: HTMLButtonElement;
   private readonly travel: TravelPanel;
   private readonly travelButton: HTMLButtonElement;
   private readonly goals: Goals;
@@ -69,6 +88,7 @@ export class Hud {
   private readonly status: ResortPanel;
   private readonly statusButton: HTMLButtonElement;
   private readonly toggles: [HTMLButtonElement, () => boolean][] = [];
+  private readonly kinds: HTMLElement;
   private readonly drawBar = el('div', 'draw-bar');
   private readonly finish = button('Finish slope', () => this.tools.finish());
   private readonly undo = button('Undo point', () => this.tools.undo());
@@ -132,6 +152,8 @@ export class Hud {
     const write = (h: number) => `${Math.round(h).toLocaleString('en')} m`;
     this.extremes = `Mountain: ${write(low)} to ${write(high)}`;
     this.travel = new TravelPanel(resort, () => this.open(null), type => this.choose(type));
+    this.snow = new SnowPanel(resort, () => this.open(null));
+    this.event = new EventPanel(resort, () => this.open('event'), () => this.open(null));
     this.goals = new Goals(resort, () => this.open('goals'), () => this.open(null));
 
     const bar = el('nav', 'toolbar');
@@ -172,7 +194,15 @@ export class Hud {
     this.widthTools.append(button('−', () => tools.widen(-step)), this.widthText, button('+', () => tools.widen(step)));
     this.widthTools.children[0].setAttribute('aria-label', 'Narrower slope');
     this.widthTools.children[2].setAttribute('aria-label', 'Wider slope');
-    this.drawBar.append(this.widthTools, this.finish, this.undo, button('Cancel', () => tools.choose(null)));
+    const kinds = el('div', 'levels');
+    for (const use of Object.keys(USES) as BuiltUse[]) {
+      const pick = button(USES[use].name, () => tools.make(use));
+      pick.title = USES[use].hint;
+      this.uses.set(use, pick);
+      kinds.append(pick);
+    }
+    this.kinds = kinds;
+    this.drawBar.append(kinds, this.widthTools, this.finish, this.undo, button('Cancel', () => tools.choose(null)));
 
     this.removeButton = button('Remove', () => this.remove(), 'remove');
     const slopeId = () => (this.selected && 'slope' in this.selected ? this.selected.slope : -1);
@@ -187,27 +217,45 @@ export class Hud {
     this.cannons = button('', () => {
       this.problemShown = resort.addCannons(slopeId()) ?? '';
     });
-    const widths = el('div', 'choice');
+    this.park = button('', () => {
+      const slope = resort.slopes.find(s => s.id === slopeId());
+      this.problemShown = (slope && resort.setPark(slope.id, slope.use !== 'park')) ?? '';
+    });
+    this.blast = button('', () => {
+      this.problemShown = resort.blast(slopeId()) ?? '';
+    }, 'main');
+    const liftId = () => (this.selected && 'lift' in this.selected ? this.selected.lift : -1);
+    this.crew = button('', () => {
+      this.problemShown = resort.sendCrew(liftId()) ?? '';
+    }, 'main');
+    this.service = button('', () => {
+      this.problemShown = resort.serviceLift(liftId()) ?? '';
+    });
+    this.liftTools.append(this.crew, this.service, this.better);
+    this.followButton = button('Follow', () => {
+      this.following = !this.following;
+    });
     const stepper = el('div', 'levels');
     stepper.append(this.narrower, this.slopeWidth, this.wider);
-    widths.append(el('span', '', 'Width'), stepper);
-    this.slopeTools.append(widths, this.cannons);
+    this.stepper.append(el('span', '', 'Width'), stepper);
+    this.slopeTools.append(this.blast, this.stepper, this.cannons, this.park);
     const close = button('×', () => this.select(null), 'close');
     close.setAttribute('aria-label', 'Close');
-    this.popup.append(close, this.title, this.facts, this.slopeTools, this.note, this.removeButton);
+    this.popup.append(close, this.title, this.facts, this.slopeTools, this.liftTools, this.note, this.diary, this.followButton, this.removeButton);
     this.news.setAttribute('role', 'status');
     this.news.hidden = true;
 
     const side = el('aside', 'side');
-    side.append(this.guide, this.goals.chip, this.worries);
+    side.append(this.guide, this.goals.chip, this.event.chip, this.worries);
     this.node.append(
       board, side, this.news, this.drawBar, bar,
-      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.travel.node, this.goals.node, this.ground, this.tip, this.peek.node, this.popup,
+      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.travel.node, this.goals.node, this.snow.node, this.event.node, this.ground, this.tip, this.peek.node, this.popup,
     );
   }
 
   private weatherStat(): HTMLElement {
-    const box = el('div', 'stat sky');
+    const box = button('', () => this.open('snow'), 'stat sky');
+    box.setAttribute('aria-label', 'Weather and snow');
     box.append(this.skyName, this.sky);
     return box;
   }
@@ -253,7 +301,13 @@ export class Hud {
   }
 
   select(selected: Selected): void {
+    const same = selected && this.selected && 'guest' in selected && 'guest' in this.selected && selected.guest === this.selected.guest;
     this.selected = selected;
+    if (!same) {
+      this.following = false;
+      this.resort.watched = selected && 'guest' in selected ? selected.guest : null;
+      this.resort.farewell = null;
+    }
     this.sure = false;
     this.problemShown = '';
     if (selected && this.menu) this.menu = null;
@@ -306,6 +360,10 @@ export class Hud {
         return { text: 'Not enough snow, try snow cannons', go: null };
       case 'travel':
         return { text: 'No way to get here', go: () => this.menu !== 'travel' && this.open('travel') };
+      case 'avalanche':
+        return { text: 'An avalanche caught a group', go: () => this.menu !== 'snow' && this.open('snow') };
+      case 'stopped':
+        return { text: 'Stuck on a lift that stopped', go: null };
       case 'price':
         return { text: 'Ski passes are too expensive', go: () => this.menu !== 'money' && this.open('money') };
     }
@@ -322,8 +380,10 @@ export class Hud {
     const [name, degrees] = [SKIES[weather.sky].name, Math.round(weather.degreesAt(level))];
     setText(this.skyName, `${SKY_SIGNS[weather.sky]} ${name}`);
     setText(this.sky, `${degrees}°, ${Math.round(weather.snow)} cm`);
-    this.sky.parentElement!.title = `${Math.round(weather.depthAt(level))} cm of snow in the village, more higher up`;
+    this.sky.parentElement!.title = `Avalanche danger ${weather.danger} of 5. `
+      + `${Math.round(weather.depthAt(level))} cm of snow in the village, more higher up`;
     this.sky.classList.toggle('warn', weather.snow < 30);
+    this.sky.parentElement!.classList.toggle('alert', weather.danger >= 4);
     this.ground.hidden = !ground;
     if (ground) {
       const height = terrain.height(ground.x, ground.z);
@@ -371,8 +431,14 @@ export class Hud {
     this.travelButton.classList.toggle('alert', resort.stranded > 4);
     this.goals.node.hidden = this.menu !== 'goals';
     this.goals.update();
+    this.snow.node.hidden = this.menu !== 'snow';
+    this.snow.update();
+    this.event.node.hidden = this.menu !== 'event';
+    this.event.update();
+    this.kinds.hidden = tools.active !== 'slope';
+    for (const [use, node] of this.uses) node.setAttribute('aria-pressed', `${tools.use === use}`);
     this.soundButton.setAttribute('aria-pressed', `${!this.sound.muted}`);
-    this.widthTools.hidden = tools.active !== 'slope';
+    this.widthTools.hidden = tools.active !== 'slope' || tools.use === 'sledge';
     setText(this.widthText, `${tools.width} m wide`);
     this.statusButton.classList.toggle('alert', running(resort));
     for (const [node, on] of this.toggles) node.setAttribute('aria-pressed', `${on()}`);
@@ -398,16 +464,27 @@ export class Hud {
   }
 
   private updateWorries(): void {
+    const { lifts, slopes } = this.resort;
+    // What needs an answer now comes before complaints.
+    const urgent = [
+      ...lifts.filter(l => l.broken !== null).map(l => ({ text: l.crew ? `${l.name} is being repaired` : `${l.name} has stopped!`, id: { lift: l.id } })),
+      ...slopes.filter(s => s.closed > 0).map(s => ({ text: `${s.name} is closed: avalanche danger`, id: { slope: s.id } })),
+    ].slice(0, 3);
     const worries = this.resort.worries
       .filter(w => w.complaint.kind === 'noSlopes' || w.people >= CROWD.each * 3)
-      .slice(0, 3)
+      .slice(0, 3 - Math.min(2, urgent.length))
       .map(w => ({ ...w, ...this.describe(w.complaint) }));
     // Rounded, so the list doesn't flicker.
     const about = (people: number) => Math.max(10, Math.round(people / 50) * 50);
-    const key = worries.map(w => `${w.text}${about(w.people)}`).join('|');
+    const key = [...urgent.map(u => `${u.text}${JSON.stringify(u.id)}`), ...worries.map(w => `${w.text}${about(w.people)}`)].join('|');
     if (key === this.worriesShown) return;
     this.worriesShown = key;
     this.worries.replaceChildren(
+      ...urgent.map(({ text, id }) => {
+        const li = el('li', 'urgent');
+        li.append(button(text, () => this.select(id)));
+        return li;
+      }),
       ...worries.map(({ text, people, go }) => {
         const li = el('li');
         const label = `${text} (${about(people)} people)`;
@@ -442,9 +519,10 @@ export class Hud {
         ['Bottom', this.height(lift.bottom)],
         ['Queue', `${lift.queue.length * CROWD.each} people`],
         ['Wait', minutes < 1 ? 'none' : `about ${minutes} min`],
+        ['Shape', shape(lift.age)],
       );
       week(lift.id);
-      note = problem(lift.id);
+      note = this.problemShown || (lift.broken !== null ? (lift.crew ? `The repair crew needs ${Math.ceil(lift.broken)} more seconds.` : 'It has stopped, with people on it. The crew is much faster than waiting.') : problem(lift.id));
     } else if (selected && 'slope' in selected) {
       const slope = resort.slopes.find(s => s.id === selected.slope);
       if (!slope) return this.closePopup();
@@ -461,7 +539,7 @@ export class Hud {
         ['On it now', `${slope.skiers * CROWD.each} people`],
       );
       week(slope.id);
-      note = problem(slope.id);
+      note = slope.closed > 0 ? 'Closed: snow could slide onto it. Ski patrol is making it safe.' : problem(slope.id);
     } else if (selected && 'building' in selected) {
       const building = resort.buildings.find(b => b.id === selected.building);
       if (!building) return this.closePopup();
@@ -475,18 +553,35 @@ export class Hud {
       week(building.id);
       note = resort.keepReason(building.id) ?? '';
     } else if (selected) {
-      const guest = resort.guests.find(g => g.id === selected.guest);
+      const { farewell } = resort;
+      const gone = farewell?.guest.id === selected.guest ? farewell : null;
+      const asleep = resort.sleepers.find(g => g.id === selected.guest);
+      const guest = gone?.guest ?? resort.guests.find(g => g.id === selected.guest) ?? asleep;
       if (!guest) return this.closePopup();
-      title = GUESTS[guest.kind].name;
+      title = nameOf(guest.id);
       const mood = guest.mood > 0.75 ? 'delighted' : guest.mood > 0.5 ? 'happy' : guest.mood > 0.3 ? 'so-so' : 'fed up';
       const hotel = resort.buildings.find(b => b.id === guest.hotel);
-      facts.push(['Mood', mood], ['Lift rides', `${guest.runs}`], ['Now', guest.bus ? 'on the ski bus' : guest.doing], ['Came by', WAYS[guest.way].name.toLowerCase()], ['Stays', hotel ? `in the ${hotel.name.toLowerCase()}` : 'for the day']);
-      if (guest.doing === 'skiing') facts.push(['Speed', `${Math.round(guest.speed * 3.6)} km/h`]);
-      note = `“${guest.thought}”`;
+      facts.push(['Skis', guest.tour ? 'with touring skis' : { beginner: 'as a beginner', regular: 'well', expert: 'like a pro' }[guest.kind]], ['Mood', mood], ['Now', gone ? 'gone home' : asleep ? 'in the village for the night' : doing(guest)]);
+      if (gone) facts.push(['Gives you', guest.tour ? 'no rating' : `${gone.stars.toFixed(1)} ★`]);
+      else facts.push(['Lift rides', `${guest.runs}`], ['Came by', WAYS[guest.way].name.toLowerCase()], ['Stays', hotel ? `in the ${hotel.name.toLowerCase()}` : 'for the day']);
+      if (!gone && !asleep && guest.doing === 'skiing') facts.push(['Speed', `${Math.round(guest.speed * 3.6)} km/h`]);
+      if (!gone) note = `“${guest.thought}”`;
+      this.followButton.hidden = gone !== null || asleep !== undefined;
+      this.tellStory(guest.diary);
     }
     const slope = selected && 'slope' in selected ? resort.slopes.find(s => s.id === selected.slope) : undefined;
+    const isGuest = selected !== null && 'guest' in selected;
+    this.diary.hidden = !isGuest;
+    if (!isGuest) this.followButton.hidden = true;
+    this.followButton.setAttribute('aria-pressed', `${this.following}`);
+    setText(this.followButton, this.following ? 'Following. Stop' : 'Follow');
+    this.updateLift(selected && 'lift' in selected ? selected.lift : null);
     this.slopeTools.hidden = !slope;
     if (slope) {
+      this.blast.hidden = slope.closed === 0;
+      setText(this.blast, `Open it now by helicopter, ${euros(resort.helicopterCost)}`);
+      this.stepper.hidden = this.park.hidden = slope.use === 'sledge';
+      setText(this.park, slope.use === 'park' ? 'Take the snow park away' : `Make it a snow park, ${euros(resort.parkCost(slope))}`);
       setText(this.slopeWidth, `${slope.width} m`);
       this.narrower.disabled = slope.width <= WIDTHS.min;
       this.wider.disabled = slope.width >= WIDTHS.max;
@@ -495,6 +590,9 @@ export class Hud {
       this.cannons.disabled = slope.cannons;
       if (this.problemShown) note = this.problemShown;
     }
+    const away = selected !== null && 'guest' in selected && (resort.farewell !== null || resort.sleepers.some(g => g.id === selected.guest));
+    // Someone who has left still says goodbye, in the middle of the screen.
+    if (away && !at) at = { x: this.node.clientWidth / 2, y: this.node.clientHeight / 2 };
     if (!selected || !at) {
       this.popup.hidden = true;
       return;
@@ -523,6 +621,42 @@ export class Hud {
     const x = fit(at.x + 24, clientWidth - offsetWidth - 10, 10);
     const y = fit(at.y - offsetHeight / 2, clientHeight - offsetHeight - 84, 84);
     this.popup.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
+  /** Repairs, service and better kinds, for the selected lift. */
+  private updateLift(id: number | null): void {
+    const { resort } = this;
+    const lift = resort.lifts.find(l => l.id === id);
+    this.liftTools.hidden = !lift;
+    if (!lift) return;
+    this.crew.hidden = lift.broken === null || lift.crew;
+    setText(this.crew, `Send the repair crew, ${euros(resort.crewCost)}`);
+    this.service.hidden = lift.broken !== null;
+    this.service.disabled = lift.age < 0.05;
+    setText(this.service, lift.age < 0.05 ? 'Just serviced' : `Service it, ${euros(resort.serviceCost(lift))}`);
+    const kinds = resort.betterThan(lift);
+    const key = kinds.map(type => `${id}${type}${resort.upgradeCost(lift, type)}`).join();
+    if (key === this.betterShown) return;
+    this.betterShown = key;
+    this.better.replaceChildren(
+      ...(kinds.length > 0 ? [el('span', '', 'Turn it into a')] : []),
+      ...kinds.map(type => {
+        const node = button(`${LIFTS[type].name}, ${euros(resort.upgradeCost(lift, type))}`, () => {
+          this.problemShown = resort.upgradeLift(lift.id, type) ?? '';
+          if (!this.problemShown) this.sound.cue('built');
+        });
+        node.title = `${LIFTS[type].hint}. ${LIFTS[type].capacity} people an hour.`;
+        return node;
+      }),
+    );
+  }
+
+  /** What the selected guest will tell at home. */
+  private tellStory(diary: readonly Memory[]): void {
+    const key = diary.map(m => m.text).join('|');
+    if (key === this.diaryShown) return;
+    this.diaryShown = key;
+    this.diary.replaceChildren(...diary.map(({ text, feel }) => el('li', feel > 0 ? 'good' : feel < 0 ? 'bad' : '', text)));
   }
 
   /** The highest and lowest places on the whole map. */

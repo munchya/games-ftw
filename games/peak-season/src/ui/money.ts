@@ -4,7 +4,7 @@ import type { Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
 
 const LINES: Record<Line, string> = {
-  passes: 'Ski passes', rooms: 'Hotel rooms', food: 'Food', rental: 'Ski rental', lessons: 'Lessons',
+  passes: 'Ski passes', rooms: 'Hotel rooms', food: 'Food', rental: 'Ski rental', lessons: 'Lessons', events: 'Events',
   wages: 'Wages', electricity: 'Electricity', upkeep: 'Upkeep', transport: 'Buses, trains, flights', office: 'Office', interest: 'Loan interest', advertising: 'Advertising', building: 'Building',
 };
 const CHOICES: { key: 'rooms' | 'food' | 'service'; name: string; levels: Record<Level, string>; hint: string }[] = [

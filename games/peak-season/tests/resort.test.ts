@@ -48,7 +48,7 @@ test('guests ride up, ski down, and go home', () => {
       ids.add(g.id);
     }
   });
-  expect([...seen].sort()).toEqual(['queuing', 'riding', 'skiing', 'walking']);
+  expect([...seen].sort()).toEqual(['queuing', 'riding', 'skiing', 'touring', 'walking']);
   expect(resort.guests.length).toBeGreaterThan(20);
   expect(ids.size).toBeGreaterThan(resort.guests.length * 1.5);
   expect(resort.stars).toBeGreaterThan(1);

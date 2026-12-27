@@ -19,10 +19,13 @@ import { markPlaying, readMountain, readSave, wasPlaying, writeMountain, writeSa
 import { el } from './ui/dom';
 import { Sound } from './ui/sound';
 import { Tools } from './ui/tools';
+import { EventView } from './view/events';
 import { GroomerViews } from './view/groomers';
+import { HazardView } from './view/hazards';
 import { LiftViews } from './view/lifts';
 import { MarkView } from './view/marks';
 import { MountainView } from './view/mountain';
+import { PowderView } from './view/powder';
 import { createStage, type Stage } from './view/scene';
 import { NightlifeView } from './view/nightlife';
 import { TownlifeView } from './view/townlife';
@@ -57,6 +60,13 @@ class Session {
   private readonly weather = new WeatherView();
   /** Names on the map: the highest and lowest places and the village. */
   private readonly places: { node: HTMLElement; at: Vector3 }[];
+  private readonly hazards: HazardView;
+  private readonly powder: PowderView;
+  private readonly events: EventView;
+  /** Signs above lifts that stopped and slopes that are closed. */
+  private readonly signs = new Map<string, HTMLElement>();
+  /** Until when the view comes closer to the guest it follows. */
+  private closing = 0;
   private pointed: Point | null = null;
   private readonly marks: MarkView;
   /** What the mouse is on while no tool is chosen. */
@@ -91,6 +101,12 @@ class Session {
     this.nightlife = new NightlifeView(resort);
     this.townlife = new TownlifeView(resort, this.nightlife, this.village.cottages);
     this.groomers = new GroomerViews(terrain);
+    this.hazards = new HazardView(resort);
+    this.powder = new PowderView(terrain, this.slopes.trackMap);
+    this.events = new EventView(resort, () => [
+      ...[...this.nightlife.spots, ...this.townlife.spots].map(at => ({ at, room: 16 })),
+      ...this.village.standing.map(({ at, room }) => ({ at, room: room + 4 })),
+    ]);
     this.marks = new MarkView(resort);
     this.travel = new TravelView(terrain, resort);
     this.heard = { news: resort.news, weeks: resort.business.weeks, night: false };
@@ -104,7 +120,7 @@ class Session {
       this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : slopes.some(s => s.id === id) ? { slope: id } : { building: id });
     });
     this.hud = new Hud(resort, this.loop, this.tools, this.night, sound, { resetCamera: stage.resetCamera, leave });
-    this.group.add(this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.marks.group, this.tools.preview);
+    this.group.add(this.hazards.group, this.powder.group, this.events.group, this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.marks.group, this.tools.preview);
     stage.scene.add(this.group);
     this.places = this.name(terrain);
     this.hud.node.prepend(...this.places.map(p => p.node));
@@ -145,6 +161,8 @@ class Session {
     this.marks.dispose();
     this.nightlife.end();
     this.townlife.end();
+    this.events.end();
+    this.powder.clear();
     // Models of buildings are shared between sessions, so only what belongs to this one goes.
     for (const part of [this.lifts.group, this.slopes.group, this.tools.preview]) dispose(part);
   }
@@ -192,7 +210,8 @@ class Session {
     if (!selected) return null;
     if ('guest' in selected) {
       const guest = resort.guests.find(g => g.id === selected.guest);
-      return this.skiers.drawn.get(selected.guest) ?? (guest ? this.world(guest.at, 10) : null);
+      if (!guest) return null;
+      return this.skiers.drawn.get(selected.guest) ?? this.world(guest.at, 10);
     }
     if ('lift' in selected) {
       const lift = resort.lifts.find(l => l.id === selected.lift);
@@ -251,7 +270,10 @@ class Session {
       this.travel.sync();
       this.nightlife.sync(this.village);
       this.townlife.sync(this.village);
-      mountain.clearFor(resort, this.nightlife.spots, this.townlife.spots);
+    }
+    // The stage and the TV van look for a place between everything else.
+    if (this.events.sync() || changed) {
+      mountain.clearFor(resort, this.nightlife.spots, this.townlife.spots, this.events.spots);
       stage.refreshShadows();
     }
     if (changed || now - this.saved > SAVE_EVERY * 1000) {
@@ -289,6 +311,11 @@ class Session {
     this.nightlife.update(night, clock, size, dark);
     this.townlife.update(clock, size, dark, !night.active && !night.closing);
     this.skiers.update(resort, this.lifts, resort.time, size);
+    this.hazards.update(resort.time, size);
+    this.powder.update(resort.knownPowder, new Set(resort.guests.flatMap(g => (g.doing === 'touring' && g.edge?.kind === 'ski' ? [g.edge.slope.id] : []))));
+    this.events.update(clock, size, dark, night.active);
+    this.follow(now, seconds);
+    this.showSigns();
     if (now - this.looked > 60) {
       this.looked = now;
       this.hovered = this.look(mouse ? cursor : null);
@@ -313,6 +340,42 @@ class Session {
       if (!node.hidden) node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
     }
     this.listen(far);
+  }
+
+  /** Keeps the guest the player follows in the middle. */
+  private follow(now: number, seconds: number): void {
+    const { hud, stage } = this;
+    if (!hud.following) {
+      this.closing = 0;
+      return;
+    }
+    this.closing ||= now + 1800;
+    const at = this.anchor();
+    if (at) stage.follow(at, 1 - Math.exp(-seconds * 5), now < this.closing);
+  }
+
+  private showSigns(): void {
+    const { resort, stage, signs } = this;
+    const now = new Map<string, { text: string; at: Vector3 }>([
+      ...resort.lifts.filter(l => l.broken !== null).map(l => [`lift${l.id}`, { text: l.crew ? '⚙ Being repaired' : '⚠ Stopped', at: this.world(l.bottom, 32) }] as const),
+      ...resort.slopes.filter(s => s.closed > 0).map(s => [`slope${s.id}`, { text: '⚠ Closed', at: this.world(s.path[0], 28) }] as const),
+    ]);
+    for (const [key, node] of signs) {
+      if (now.has(key)) continue;
+      node.remove();
+      signs.delete(key);
+    }
+    for (const [key, { text, at }] of now) {
+      let node = signs.get(key);
+      if (!node) {
+        node = el('div', 'place danger');
+        signs.set(key, node);
+        this.hud.node.prepend(node);
+      }
+      if (node.textContent !== text) node.textContent = text;
+      const { x, y } = stage.toScreen(at);
+      node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    }
   }
 
   /** How many people are out in the village, and at dinner in each restaurant. */
@@ -468,17 +531,22 @@ function start(stage: Stage, first: Place): void {
 
   const clicks = new ClickTracker();
   let cursor: Pixel | null = null;
+  /** Where the button went down. */
+  let pressed: Pixel | null = null;
   let mouse = true;
   const local = (event: PointerEvent): Pixel => {
     const rect = canvas.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
   canvas.addEventListener('pointerdown', event => {
-    if (event.isPrimary && event.button === 0) clicks.down(local(event));
+    pressed = local(event);
+    if (event.isPrimary && event.button === 0) clicks.down(pressed);
   });
   const moved = (event: PointerEvent) => {
     if (!event.isPrimary) return;
     cursor = local(event);
+    // Dragging the map means looking somewhere else.
+    if (event.buttons === 1 && session && pressed && Math.hypot(cursor.x - pressed.x, cursor.y - pressed.y) > 8) session.hud.following = false;
     mouse = event.pointerType !== 'touch';
     clicks.move(cursor);
     session?.move(cursor);

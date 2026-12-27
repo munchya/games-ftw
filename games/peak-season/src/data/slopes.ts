@@ -17,3 +17,21 @@ export const MAX_CLIMB = 6;
 /** Ends this close together are joined, in meters. */
 export const JOIN = 60;
 export const VILLAGE_JOIN = 200;
+
+/** Normal slope, snow park with jumps, or sledge run. Powder is open mountain where nobody built anything. */
+export type SlopeUse = 'ski' | 'park' | 'sledge' | 'powder';
+export const USES = {
+  ski: { name: 'Ski slope', hint: 'For everyone' },
+  park: { name: 'Snow park', hint: 'Jumps and rails, for good skiers' },
+  sledge: { name: 'Sledge run', hint: 'Narrow and cheap, for families' },
+} satisfies Partial<Record<SlopeUse, { name: string; hint: string }>>;
+export type BuiltUse = keyof typeof USES;
+export const PARK_COST_PER_METER = 130;
+export const SLEDGE = {
+  width: 12,
+  /** Steepest part a sledge can take. */
+  steepest: 0.3,
+  /** Euros to rent one. Each drawn run stands for about two weeks of them. */
+  price: 8,
+  days: 14,
+};

@@ -229,6 +229,12 @@ button[aria-pressed='true'] {
   overflow-y: auto;
 }
 
+/* They can lie over other boxes, whose words should not shine through. */
+.popup,
+.money {
+  background: #fff;
+}
+
 .money h2 {
   margin: 0 0 0.5rem;
   font-size: 1.1rem;
@@ -735,6 +741,13 @@ button[aria-pressed='true'] {
 }
 
 @media (max-width: 560px) {
+  .draw-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: max-content;
+    overflow: visible;
+  }
+
   .board {
     gap: 0.6rem;
     width: calc(100% - 16px);
@@ -867,4 +880,116 @@ button[aria-pressed='true'] {
 
 .place.wild::after {
   border-top-color: #8a1d5ce0;
+}
+
+.board button.sky {
+  padding: 0.3rem 0.8rem;
+  text-align: left;
+}
+
+.board .alert strong {
+  color: #c2255c;
+}
+
+.side .event {
+  border-color: #b7a3e8;
+  background: #f4effff2;
+}
+
+.wishes {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.7rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wishes .ok {
+  color: #1c7a3a;
+  font-weight: 600;
+}
+
+.worries .urgent button {
+  border-color: #e0402f;
+  background: #e0402f;
+  color: #fff;
+  font-weight: 600;
+}
+
+.worries .urgent button:hover {
+  background: #c23122;
+}
+
+.place.danger {
+  background: #c23122;
+  font-weight: 600;
+}
+
+.place.danger::after {
+  border-top-color: #c23122;
+}
+
+.danger:not(.place) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+}
+
+.danger i {
+  height: 8px;
+  border-radius: 3px;
+  background: #dfe7f3;
+}
+
+.danger .on.level1 {
+  background: #8cc63f;
+}
+
+.danger .on.level2 {
+  background: #f2c200;
+}
+
+.danger .on.level3 {
+  background: #f28c1b;
+}
+
+.danger .on.level4 {
+  background: #e0402f;
+}
+
+.danger .on.level5 {
+  background: #8a1d1d;
+}
+
+.diary {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.6rem 0;
+  padding: 0;
+  font-size: 0.87rem;
+  list-style: none;
+}
+
+.diary li {
+  padding-left: 0.6rem;
+  border-left: 3px solid #cfd9e8;
+}
+
+.diary .good {
+  border-color: #35a853;
+}
+
+.diary .bad {
+  border-color: #e0402f;
+}
+
+.slope-tools .actions {
+  align-items: center;
+  margin: 0;
+  font-size: 0.87rem;
+}
+
+.slope-tools .actions button {
+  padding: 0.3rem 0.6rem;
 }

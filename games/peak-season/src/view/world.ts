@@ -42,10 +42,10 @@ toy.onBeforeCompile = shader => {
 };
 
 /** Throws models away, except geometry that others still use. */
-export function dispose(group: THREE.Object3D, shared?: THREE.BufferGeometry): void {
+export function dispose(group: THREE.Object3D, ...shared: (THREE.BufferGeometry | undefined)[]): void {
   group.removeFromParent();
   group.traverse(child => {
     if (child instanceof THREE.InstancedMesh) child.dispose();
-    if ((child instanceof THREE.Mesh || child instanceof THREE.Line) && child.geometry !== shared) child.geometry.dispose();
+    if ((child instanceof THREE.Mesh || child instanceof THREE.Line) && !shared.includes(child.geometry)) child.geometry.dispose();
   });
 }

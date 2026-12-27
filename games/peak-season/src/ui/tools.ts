@@ -1,7 +1,7 @@
 import { ArrowHelper, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
 import { BUILDINGS, type BuildingType } from '../data/buildings';
 import { LIFTS, type LiftType } from '../data/lifts';
-import { SLOPE_WIDTH, WIDTHS } from '../data/slopes';
+import { type BuiltUse, SLOPE_WIDTH, USES, WIDTHS } from '../data/slopes';
 import type { VillageArea } from '../sim/area';
 import type { Work } from '../sim/land';
 import type { Resort } from '../sim/resort';
@@ -35,6 +35,8 @@ export class Tools {
   hint: Hint | null = null;
   /** Meters across the next slope. */
   width = SLOPE_WIDTH;
+  /** What kind of slope the next one is. */
+  use: BuiltUse = 'ski';
   private points: Point[] = [];
   private hover: Point | null = null;
   private stale = true;
@@ -57,11 +59,17 @@ export class Tools {
   }
 
   get canFinish(): boolean {
-    return this.active === 'slope' && this.points.length > 1 && this.resort.planSlope(this.points, this.width).problem === null;
+    return this.active === 'slope' && this.points.length > 1 && this.resort.planSlope(this.points, this.width, this.use).problem === null;
   }
 
   widen(by: number): void {
     this.width = Math.min(WIDTHS.max, Math.max(WIDTHS.min, this.width + by));
+    this.stale = true;
+  }
+
+  /** Chooses between slope, snow park and sledge run. */
+  make(use: BuiltUse): void {
+    this.use = use;
     this.stale = true;
   }
 
@@ -101,7 +109,7 @@ export class Tools {
     }
     if (distance(at, this.points[this.points.length - 1]) < 15) return;
     const next = [...this.points, at];
-    const { problem, length } = resort.planSlope(next, this.width);
+    const { problem, length } = resort.planSlope(next, this.width, this.use);
     // A short start is fine, there is more to come. Anything else has to be drawn differently.
     if (problem && !tooShort(problem)) return;
     this.points = next;
@@ -110,7 +118,7 @@ export class Tools {
 
   finish(): void {
     if (!this.canFinish) return;
-    this.resort.addSlope(this.points, this.width);
+    this.resort.addSlope(this.points, this.width, this.use);
     this.finished(this.resort.slopes);
   }
 
@@ -175,18 +183,18 @@ export class Tools {
     const joins = spot.to ? ` Joins ${spot.to}.` : inside ? ' Inside the village.' : '';
 
     if (this.points.length === 0) {
-      const first = tool === 'slope' ? 'Click where the slope starts, at the top.' : 'Click one end of the lift.';
+      const first = tool === 'slope' ? `Click where the ${USES[this.use].name.toLowerCase()} starts, at the top.` : 'Click one end of the lift.';
       this.hint = { text: first + joins + here, bad: false };
       return;
     }
     if (tool === 'slope') {
-      const plan = resort.planSlope([...this.points, spot.at], this.width);
+      const plan = resort.planSlope([...this.points, spot.at], this.width, this.use);
       const bad = plan.problem !== null && !tooShort(plan.problem);
-      if (plan.path.length > 1) this.preview.add(slopePreview(terrain, plan.path, i => (bad && plan.drop <= 0 ? null : plan.colors[i]), this.width));
+      if (plan.path.length > 1) this.preview.add(slopePreview(terrain, plan.path, i => (bad && plan.drop <= 0 ? null : plan.colors[i]), plan.width));
       const finish = spot.to ? ` Click to finish at ${spot.to}.` : inside && !plan.problem ? ' Inside the village: click, then Finish slope.' : '';
       this.hint = bad
         ? { text: plan.problem! + '.' + here, bad: true }
-        : { text: `${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${euros(resort.slopeCost(plan))}${also(plan.work)}.${here}${finish}`, bad: false };
+        : { text: `${this.use === 'ski' ? '' : `${USES[this.use].name}, `}${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${euros(resort.slopeCost(plan, this.use))}${also(plan.work)}.${here}${finish}`, bad: false };
       return;
     }
     if (!fit) return;

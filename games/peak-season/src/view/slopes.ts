@@ -151,7 +151,20 @@ export function borderOnGround(terrain: Terrain, pieces: [Point, Point][], hex: 
 }
 
 const POLE_GAP = 75;
-const keyOf = (slope: SlopeState): string => `${slope.width}|${slope.cannons}`;
+const keyOf = (slope: SlopeState): string => `${slope.width}|${slope.cannons}|${slope.use}`;
+
+/** Meters between two jumps or rails of a snow park, and where the first one stands. */
+export const PARK = { first: 70, gap: 95 };
+/** Where the features of a park are, in meters from its top. Every third is a rail. */
+export const parkSpots = (length: number): number[] => Array.from({ length: Math.max(0, Math.floor((length - PARK.first - 60) / PARK.gap) + 1) }, (_, i) => PARK.first + i * PARK.gap);
+
+/** A jump: a wedge that rises toward +z, with a painted edge. */
+const JUMP = (() => {
+  const shape = new THREE.Shape([new THREE.Vector2(-0.1, 0), new THREE.Vector2(0.05, 0), new THREE.Vector2(0.05, 0.045), new THREE.Vector2(0.0, 0.028), new THREE.Vector2(-0.05, 0.009)]);
+  const wedge = new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(0.06, 0, 0);
+  return merged(painted(wedge, 0xf7fbff), box(0.12, 0.005, 0.006, 0, 0.046, 0.05, 0xe0402f), ...[-0.066, 0.066].map(x => box(0.005, 0.09, 0.005, x, 0.045, 0.045, 0xff8a1f)));
+})();
+const RAIL = merged(box(0.008, 0.006, 0.17, -0.03, 0.03, 0, 0xf2c200), ...[-0.07, 0, 0.07].map(z => box(0.006, 0.03, 0.006, -0.03, 0.015, z, 0x4c5568)), box(0.03, 0.02, 0.14, 0.04, 0.012, 0, 0x8d5fb0), box(0.026, 0.003, 0.14, 0.04, 0.023, 0, 0xf4f6fa));
 
 /** A snow cannon: a fan on a stand, blowing toward +z. */
 const CANNON = merged(
@@ -207,18 +220,25 @@ export class SlopeViews {
 
   constructor(private readonly terrain: Terrain) {}
 
+  /** The tracks of many skiers, also for the open mountain. */
+  get trackMap(): THREE.Texture {
+    return this.tracked.map!;
+  }
+
   private build(slope: SlopeState): void {
     const { terrain } = this;
     const { path, id, color, length } = slope;
     const soft = Math.min(15, slope.width * 0.35);
+    const narrow = slope.use === 'sledge';
     const group = new THREE.Group();
     const mark = new THREE.Color(SLOPE_COLORS[color]);
     // The edges wander a little, as they do between real trees.
-    const wander = (at: number, side: number) => side * (slope.width / 2 + 3 + Math.sin(at / 83 + id * side) * 3.5 + Math.sin(at / 31 + id * 2 * side) * 1.6);
+    const wander = (at: number, side: number) => side * (slope.width / 2 + 3 + (Math.sin(at / 83 + id * side) * 3.5 + Math.sin(at / 31 + id * 2 * side) * 1.6) * (narrow ? 0.2 : 1));
     const white = new THREE.Color(0xffffff).lerp(mark, 0.05);
+    const edge = narrow ? 2 : 6;
     const rails = [
-      { side: -1, inner: 0, opacity: 0 }, { side: -1, inner: 6, opacity: 1 }, { side: -1, inner: soft, opacity: 1 },
-      { side: 1, inner: soft, opacity: 1 }, { side: 1, inner: 6, opacity: 1 }, { side: 1, inner: 0, opacity: 0 },
+      { side: -1, inner: 0, opacity: 0 }, { side: -1, inner: edge, opacity: 1 }, { side: -1, inner: soft, opacity: 1 },
+      { side: 1, inner: soft, opacity: 1 }, { side: 1, inner: edge, opacity: 1 }, { side: 1, inner: 0, opacity: 0 },
     ].map(({ side, inner, opacity }) => ({ offset: (at: number) => wander(at, side) - side * inner, color: white, opacity }));
     const layer = (material: THREE.Material, above: number, order: number): Layer => {
       const mesh = new THREE.Mesh(strip(terrain, path, { rails, above, fade: 25, texture: [44, 95] }), material);
@@ -232,7 +252,7 @@ export class SlopeViews {
     const tracks = layer(this.tracked, 1.55, 1.3);
     const bumps = layer(this.bumpy, 1.7, 1.6);
     for (const side of [-1, 1]) {
-      const edge = [4, 8.5].map(inner => ({ offset: (at: number) => wander(at, side) - side * inner, color: mark, opacity: 1 }));
+      const edge = (narrow ? [0.5, 3] : [4, 8.5]).map(inner => ({ offset: (at: number) => wander(at, side) - side * inner, color: mark, opacity: 1 }));
       if (side > 0) edge.reverse();
       const border = new THREE.Mesh(strip(terrain, path, { rails: edge, above: 1.9 }), this.borders);
       border.renderOrder = 2;
@@ -270,6 +290,32 @@ export class SlopeViews {
     sign.rotation.y = Math.atan2(a.x - b.x, a.z - b.z);
     sign.castShadow = true;
     group.add(sign);
+    if (slope.use === 'park') {
+      parkSpots(length).forEach((at, i) => {
+        const [p, a, b] = [along(path, at), along(path, at - 10), along(path, at + 10)];
+        const mesh = new THREE.Mesh(i % 3 === 2 ? RAIL : JUMP, toy);
+        mesh.position.set(p.x * SCALE, (terrain.height(p.x, p.z) + 1.2) * SCALE, p.z * SCALE);
+        mesh.rotation.set(Math.atan2(terrain.height(a.x, a.z) - terrain.height(b.x, b.z), 20), Math.atan2(b.x - a.x, b.z - a.z), 0, 'YXZ');
+        mesh.scale.setScalar(1.35);
+        mesh.castShadow = mesh.receiveShadow = true;
+        group.add(mesh);
+      });
+    }
+    if (narrow) {
+      // Banks of snow keep the sledges in.
+      const bank = new THREE.Color(0xffffff);
+      const shade = new THREE.Color(0xc9d9ee);
+      for (const side of [-1, 1]) {
+        const rails = [1, 3, 5.5].map((out, k) => ({ offset: (at: number) => side * (slope.width / 2 + 2 + out) + Math.sin(at / 9) * 0.3, color: k === 1 ? bank : shade, opacity: 1 }));
+        if (side < 0) rails.reverse();
+        const mesh = new THREE.Mesh(strip(terrain, path, { rails, above: 1.6 }), bold);
+        const position = mesh.geometry.attributes.position;
+        for (let i = 1; i < position.count; i += 3) position.setY(i, position.getY(i) + 0.028);
+        mesh.geometry.computeVertexNormals();
+        mesh.renderOrder = 2;
+        group.add(mesh);
+      }
+    }
     // Snow cannons stand along one side.
     const cannons: Cannon[] = [];
     if (slope.cannons) {
@@ -295,7 +341,7 @@ export class SlopeViews {
   sync(slopes: readonly SlopeState[]): void {
     for (const [id, { group, key }] of this.models) {
       if (slopes.some(s => s.id === id && keyOf(s) === key)) continue;
-      dispose(group, CANNON);
+      dispose(group, CANNON, JUMP, RAIL);
       this.models.delete(id);
     }
     for (const slope of slopes) if (!this.models.has(slope.id)) this.build(slope);

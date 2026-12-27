@@ -30,6 +30,16 @@ snow, transport and saved resort. Summer comes later
 - Slopes can be 24 to 60 m wide. Choose while drawing, or click a slope later. Wide ones cost more but wear more slowly.
 - The weather changes: sun, clouds, snow, storms that slow the lifts, and thaws. Snow cannons (click a slope) help when it
   is cold but snow is thin.
+- Lifts get old and sometimes stop. Their own staff get them going slowly; a repair crew is faster but costs money. Service a
+  lift to keep it like new, or turn it into a better type where it stands.
+- While drawing a slope, choose **Snow park** (jumps and rails) or **Sledge run** (gentle and narrow, for guests without skis).
+- Click the weather for the snow window. After heavy snow the danger of avalanches rises, and steep slopes close until ski
+  patrol makes them safe. A helicopter does it at once, for a price.
+- With enough new snow and not too much danger, good skiers leave the slopes for untouched powder, and small groups walk up on
+  touring skis. An avalanche can catch them, so you can also close the terrain off the slopes.
+- Each winter brings invitations: a New Year's concert, a ski race and a TV visit. Say yes and have everything ready in time to
+  earn money and become famous for a few weeks.
+- Click a guest to read about their day, and **Follow** to go along with them.
 - **Travel** shows how guests get here: parking, buses, a railway and flights. Each has room for only so many.
 - The yellow box shows the next goal and its reward. Click it for all of them.
 - The box at the bottom left shows the altitude at the mouse. **Heights** adds height lines (every 20 m, bold every 100 m)

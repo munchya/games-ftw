@@ -14,6 +14,8 @@ export interface Stage {
   /** Moves everything over to another mountain. */
   show(terrain: Terrain, village: Point): void;
   resetCamera(): void;
+  /** Moves the view a bit closer to a spot, keeping its angle. `part` is how much of the way, `closer` also zooms in. */
+  follow(at: THREE.Vector3, part: number, closer: boolean): void;
   /** All from 0 to 1: how dark it is, how gray, and how thick the falling snow is. */
   setLight(dark: number, gray: number, thick: number): void;
   /** Call after anything that casts a shadow changes. */
@@ -105,6 +107,14 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       const away = HOME_DISTANCE * Math.max(1, FIT_ASPECT / camera.aspect);
       camera.position.copy(controls.target).add(new THREE.Vector3(-0.42, 0.62, 0.66).normalize().multiplyScalar(away));
       controls.update();
+    },
+    follow(at, part, closer) {
+      const shift = at.clone().sub(controls.target).multiplyScalar(part);
+      controls.target.add(shift);
+      camera.position.add(shift);
+      // From far away one guest is too small to see.
+      const away = camera.position.clone().sub(controls.target);
+      if (closer && away.length() > 9) camera.position.copy(controls.target).add(away.multiplyScalar(1 - part * 0.35));
     },
     setLight(dark, gray, thick) {
       sun.intensity = (3.1 - 1.7 * gray) * (1 - 0.45 * thick) * (1 - dark) + 0.35 * dark;

@@ -54,6 +54,15 @@ const SPECS: Spec[] = [
       return { used, room, text: `${used} of ${room} taken`, note: `Wages ${euros(used * wage)} a week.` };
     },
   },
+  {
+    name: 'Lifts',
+    more: 'patrol',
+    fullIsGood: true,
+    read: ({ lifts }) => {
+      const used = lifts.length ? (1 - lifts.reduce((sum, l) => sum + l.age, 0) / lifts.length) * 100 : 0;
+      return { used, room: lifts.length ? 100 : 0, text: lifts.length ? `${Math.round(used)}% new` : 'No lifts yet', note: 'Old lifts stop more often. Click a lift to service it.' };
+    },
+  },
   { name: 'Hotel beds', more: 'budgetHotel', fullIsGood: true, read: resort => filled(resort, Object.keys(HOTELS) as BuildingType[], 'taken') },
   { name: 'Restaurant tables', more: 'restaurant', read: resort => filled(resort, ['restaurant', 'mountainRestaurant'], 'seats taken') },
   { name: 'Rental skis', more: 'rental', read: resort => filled(resort, ['rental'], 'rented') },
@@ -92,7 +101,7 @@ const SPECS: Spec[] = [
 ];
 
 const short = ({ fullIsGood, name }: Spec, { used, room }: Gauge): boolean =>
-  name === 'Slope condition' ? room > 0 && used < 35 :
+  name === 'Slope condition' || name === 'Lifts' ? room > 0 && used < 35 :
   room > 0 && (fullIsGood ? name !== 'Hotel beds' && used < room - 0.05 : used >= room * 0.92);
 
 /** Whether something is running out, for the mark on the toolbar. */
@@ -122,6 +131,8 @@ export class ResortPanel {
       const add = button('+', () => build(spec.more), 'add');
       add.title = `Build: ${BUILDINGS[spec.more].name}`;
       add.setAttribute('aria-label', add.title);
+      // A lift is serviced, not built.
+      add.hidden = spec.name === 'Lifts';
       row.append(el('strong', '', spec.name), text, add, track, note);
       this.rows.push({ spec, text, bar, note, row });
       this.node.append(row);

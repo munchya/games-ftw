@@ -1,6 +1,6 @@
 import { CAMPAIGN, type Level, LOAN_STEP, type Mode, type ModeName, MODES, PRICES, RESCUE, RUNNING, SERVICE, WEEK, WEEKS_IN_WINTER } from '../data/money';
 
-export const INCOME = ['passes', 'rooms', 'food', 'rental', 'lessons'] as const;
+export const INCOME = ['passes', 'rooms', 'food', 'rental', 'lessons', 'events'] as const;
 export const COSTS = ['wages', 'electricity', 'upkeep', 'transport', 'office', 'interest', 'advertising', 'building'] as const;
 export type Line = (typeof INCOME)[number] | (typeof COSTS)[number];
 export type Books = Record<Line, number>;

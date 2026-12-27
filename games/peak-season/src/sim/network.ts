@@ -1,6 +1,6 @@
-import { GUEST_KINDS, type GuestKind, GUESTS } from '../data/guests';
+import { GUEST_KINDS, type GuestKind, likesOf } from '../data/guests';
 import { LIFTS } from '../data/lifts';
-import { JOIN, VILLAGE_JOIN } from '../data/slopes';
+import { JOIN, type SlopeUse, VILLAGE_JOIN } from '../data/slopes';
 import type { LiftPlan } from './lift';
 import { along, type PathPoint, type SlopePlan } from './slope';
 import { distance, type Point } from './terrain';
@@ -11,6 +11,8 @@ export interface Lift extends LiftPlan {
 
 export interface Slope extends SlopePlan {
   id: number;
+  /** A normal ski slope if missing. */
+  use?: SlopeUse;
 }
 
 /** Points within walking distance of each other. */
@@ -34,6 +36,9 @@ export interface Network {
   places: Place[];
   /** The place the village belongs to. */
   village: number;
+  /** Every lift and slope part, whoever may use it. */
+  edges: Edge[];
+  /** With everything open. */
   routes: Record<GuestKind, Routes>;
   /** Why guests are not using a lift or slope, by its id. */
   problems: Map<number, string>;
@@ -101,6 +106,16 @@ function findRoutes(count: number, village: number, edges: Edge[]): Routes {
   const from = Array.from({ length: count }, (): Edge[] => []);
   for (const e of edges) if (reached.has(e.from) && seconds[e.to] < Infinity) from[e.from].push(e);
   return { from, home };
+}
+
+/** The ways each kind of guest can take while some slopes are closed. */
+export function routesWithout({ places, village, edges }: Pick<Network, 'places' | 'village' | 'edges'>, closed: ReadonlySet<number>): Record<GuestKind, Routes> {
+  return Object.fromEntries(
+    GUEST_KINDS.map(kind => {
+      const allowed = edges.filter(e => e.kind !== 'ski' || (likesOf(kind, e.slope) !== undefined && !closed.has(e.slope.id)));
+      return [kind, findRoutes(places.length, village, allowed)];
+    }),
+  ) as Record<GuestKind, Routes>;
 }
 
 /** `inVillage` tells whether a spot belongs to the village. Without it only the square counts. */
@@ -186,12 +201,7 @@ export function buildNetwork(village: Point, lifts: Lift[], slopes: Slope[], inV
     }
   }
 
-  const routes = Object.fromEntries(
-    GUEST_KINDS.map(kind => {
-      const allowed = edges.filter(e => e.kind !== 'ski' || GUESTS[kind].likes[e.slope.color] !== undefined);
-      return [kind, findRoutes(places.length, placeOf[0], allowed)];
-    }),
-  ) as Record<GuestKind, Routes>;
+  const routes = routesWithout({ places, village: placeOf[0], edges }, new Set());
 
   // Experts can ski everything, so what they can't use is badly connected.
   const all = findRoutes(places.length, placeOf[0], edges);
@@ -218,5 +228,5 @@ export function buildNetwork(village: Point, lifts: Lift[], slopes: Slope[], inV
         : 'It leads nowhere. End it at a lift, another slope or the village.';
     problems.set(slope.id, text);
   }
-  return { places, village: placeOf[0], routes, problems };
+  return { places, village: placeOf[0], edges, routes, problems };
 }

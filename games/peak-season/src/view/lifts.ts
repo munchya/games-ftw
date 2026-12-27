@@ -129,18 +129,21 @@ export class LiftModel {
 export class LiftViews {
   readonly group = new THREE.Group();
   readonly models = new Map<number, LiftModel>();
+  private readonly types = new Map<number, LiftType>();
 
   constructor(private readonly terrain: Terrain) {}
 
   sync(lifts: readonly LiftState[]): void {
     for (const [id, model] of this.models) {
-      if (lifts.some(l => l.id === id)) continue;
+      // Another kind of lift gets a new model.
+      if (lifts.some(l => l.id === id && l.type === this.types.get(id))) continue;
       dispose(model.group);
       this.models.delete(id);
     }
     for (const lift of lifts) {
       if (this.models.has(lift.id)) continue;
       const model = new LiftModel(this.terrain, lift);
+      this.types.set(lift.id, lift.type);
       this.models.set(lift.id, model);
       this.group.add(model.group);
     }

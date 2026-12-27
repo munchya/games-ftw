@@ -1,3 +1,4 @@
+import type { Guest } from '../sim/resort';
 import type { Work } from '../sim/land';
 
 /** What the land needs first, in a few words, like "cuts forest, 2 stream crossings". Empty if nothing. */
@@ -15,3 +16,17 @@ export function describeWork(work: Work | null): string {
 /** What a slope feels like to ski. */
 export const feel = (condition: number): string =>
   condition > 0.85 ? 'Fresh' : condition > 0.65 ? 'Good' : condition > 0.45 ? 'Full of tracks' : condition > 0.25 ? 'Bumpy' : 'Worn out';
+
+/** What shape a lift is in, from how old it has become. */
+export const shape = (age: number): string => (age < 0.25 ? 'like new' : age < 0.5 ? 'good' : age < 0.75 ? 'worn' : 'needs service');
+
+/** What a guest does now. */
+export function doing({ doing: what, bus, edge, exit }: Guest): string {
+  if (bus) return 'on the ski bus';
+  const use = edge?.kind === 'ski' ? edge.slope.use : undefined;
+  if (what === 'touring') return 'walking up on skis';
+  if (what === 'skiing') return use === 'sledge' ? 'sledging' : use === 'powder' ? 'skiing off the slopes' : use === 'park' ? 'in the snow park' : 'skiing';
+  if (what === 'riding') return 'on the lift';
+  if (what === 'queuing') return 'waiting for the lift';
+  return exit ? 'on the way home' : what;
+}

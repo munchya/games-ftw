@@ -277,13 +277,15 @@ export class MountainView {
   }
 
   /** Clears the trees from everything that has been built. */
-  clearFor(resort: Resort, meeting: { x: number; z: number }[] = [], town: { x: number; z: number }[] = []): void {
+  clearFor(resort: Resort, meeting: { x: number; z: number }[] = [], town: { x: number; z: number }[] = [], event: { x: number; z: number }[] = []): void {
     this.town.sync(resort);
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const lines = [
       ...resort.slopes.map(s => ({ points: s.path as { x: number; z: number }[], width: s.width / 2 + 12 })),
+      // Glades, where groups ski between the trees.
+      ...resort.powder.map(l => ({ points: l.path as { x: number; z: number }[], width: 17 })),
       { points: resort.road, width: 24 },
       { points: resort.rail ?? [], width: 20 },
       ...resort.buildings.map(b => ({ points: [b.at], width: BUILDINGS[b.type].radius + 14 })),
@@ -298,6 +300,7 @@ export class MountainView {
       { points: [resort.village], width: 75 },
       { points: meeting, width: 32 },
       { points: town, width: 22 },
+      { points: event, width: 30 },
     ];
     // Marks the ground near each line, so thousands of trees need only one lookup each.
     const cell = 20;
