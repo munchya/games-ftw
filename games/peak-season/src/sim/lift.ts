@@ -1,5 +1,5 @@
 import { LIFTS, type LiftType, MIN_LIFT_LENGTH, MIN_LIFT_RISE } from '../data/lifts';
-import { type Land, type Work, workForLift } from './land';
+import { awayFrom, type Land, type Work, workForLift } from './land';
 import { distance, type Point, type Terrain } from './terrain';
 
 export interface LiftPlan {
@@ -30,6 +30,30 @@ export function planLift(terrain: Terrain, type: LiftType, a: Point, b: Point, l
   else if (rise / length > maxGrade) problem = `Too steep for a ${name.toLowerCase()}`;
   const work = land && workForLift(land, bottom, top, type === 'button');
   return { type, bottom, top, length, rise, problem: problem ?? work?.problem ?? null, work };
+}
+
+/** Meters two stations need between them. Less than `JOIN`, so guests can still change from one lift to the other. */
+export const STATION_GAP = 50;
+/** Meters between a station and the cable of another lift. */
+const CABLE_GAP = 28;
+/** Two lifts may only be closer than this for as long as it takes to cross. */
+const BESIDE = { gap: 26, most: 200 };
+
+/** Why a lift can't stand where others are, or null. Lifts may cross, but not run over each other. */
+export function liftClash(others: readonly { name: string; bottom: Point; top: Point }[], a: Point, b: Point): string | null {
+  for (const { name, bottom, top } of others) {
+    if ([a, b].some(p => distance(p, bottom) < STATION_GAP || distance(p, top) < STATION_GAP)) return `A station of ${name} is here`;
+    if ([a, b].some(p => awayFrom([bottom, top], p) < CABLE_GAP)) return `${name} is here`;
+    if ([bottom, top].some(p => awayFrom([a, b], p) < CABLE_GAP)) return `It would run over a station of ${name}`;
+    const run = distance(a, b);
+    let beside = 0;
+    for (let d = 5; d < run; d += 10) {
+      const p = { x: a.x + ((b.x - a.x) * d) / run, z: a.z + ((b.z - a.z) * d) / run };
+      if (awayFrom([bottom, top], p) < BESIDE.gap) beside += 10;
+    }
+    if (beside > BESIDE.most) return `It would run along ${name}: keep more distance`;
+  }
+  return null;
 }
 
 export interface CablePoint extends Point {

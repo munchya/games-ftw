@@ -15,7 +15,7 @@ import { type Books, Business, emptyBooks, type Item, type Running } from './bus
 import { GOALS } from './goals';
 import { tonight } from './grooming';
 import { type Land, pointsOf, type Work } from './land';
-import { type LiftPlan, planLift } from './lift';
+import { liftClash, type LiftPlan, planLift } from './lift';
 import { buildNetwork, closest, type Edge, type Lift, type Network, type Slope } from './network';
 import { findRoad, wayOut } from './road';
 import { along, type PathPoint, planSlope, type SlopePlan, smoothPath } from './slope';
@@ -322,10 +322,16 @@ export class Resort {
     return null;
   }
 
+  /** What the player built where a lift should go, or null. */
+  liftBlocked(a: Point, b: Point): string | null {
+    const house = this.buildings.find(({ type, at }) => [a, b].some(p => distance(p, at) < BUILDINGS[type].radius + 10));
+    return house ? `The ${house.name.toLowerCase()} is in the way` : liftClash(this.lifts, a, b);
+  }
+
   planLift(type: LiftType, a: Point, b: Point): LiftPlan {
     const plan = planLift(this.terrain, type, a, b, this.land);
     const { staff, power } = LIFT_COSTS[type];
-    return { ...plan, problem: plan.problem ?? this.refusal(this.liftCost(plan), staff, power) };
+    return { ...plan, problem: plan.problem ?? this.liftBlocked(a, b) ?? this.refusal(this.liftCost(plan), staff, power) };
   }
 
   planSlope(points: Point[], width = SLOPE_WIDTH): SlopePlan {

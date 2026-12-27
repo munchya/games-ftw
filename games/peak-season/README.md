@@ -9,6 +9,8 @@ snow, transport and saved resort. Summer comes later
 - Pick a lift and click its two ends. The first one has to start inside the orange line around the village.
 - Pick **Slope** and click your way down from the top of a lift. Its steepest part gives it a color: green, blue, red or
   black. Purple is too steep. Going around makes it easier.
+- Lifts can cross each other, but not run on top of each other: a new station stands beside the old one, and guests can change
+  between them.
 - Ends snap to lifts and slopes nearby. Slopes can also join, cross or branch off each other.
 - The land is real. Lakes, cliffs, houses and wildlife areas (striped while you build) stop slopes. Chairlifts and gondolas
   can pass over cliffs, but not over a wide lake. Forest and loose rock can be cleared, and roads and streams crossed, for

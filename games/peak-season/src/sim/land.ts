@@ -52,8 +52,9 @@ class Finder<T> {
   }
 }
 
-type Piece = [Point, Point];
-const awayFrom = ([a, b]: Piece, p: Point): number => {
+export type Piece = [Point, Point];
+/** Meters from a spot to the nearest part of a straight line. */
+export const awayFrom = ([a, b]: Piece, p: Point): number => {
   const [dx, dz] = [b.x - a.x, b.z - a.z];
   const f = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
   return Math.hypot(a.x + dx * f - p.x, a.z + dz * f - p.z);

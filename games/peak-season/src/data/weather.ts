@@ -47,7 +47,7 @@ export const NIGHT = {
   /** After this many of those seconds, whoever is still up there moves faster. */
   rush: { after: 6, times: 2 },
   /** How much faster lifts bring up the last guests, and how much faster those ski home. */
-  hurry: { lift: 4, ski: 1.7, bus: 3, walk: 1.7 },
+  hurry: { lift: 4, ski: 1.7, bus: 3.6, walk: 1.7 },
   /** Seconds the groomers work, with the evening and the morning. */
   seconds: 30,
   /** Seconds in which it gets dark, and light again. */

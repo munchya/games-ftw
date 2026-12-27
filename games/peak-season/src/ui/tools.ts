@@ -11,7 +11,7 @@ import { borderOnGround, ringOnGround, slopePreview } from '../view/slopes';
 import { houseModel } from '../view/village';
 import { dispose, FORBIDDEN, SCALE, toy } from '../view/world';
 import { euros } from './dom';
-import { snap } from './snap';
+import { fitLift, snap, stationAt } from './snap';
 import { describeWork } from './words';
 
 export type Tool = LiftType | 'slope' | BuildingType;
@@ -84,13 +84,19 @@ export class Tools {
       if (!resort.addBuilding(active, p).problem) this.finished(resort.buildings);
       return;
     }
+    if (active !== 'slope') {
+      // Keeps the click itself: the best place beside another station depends on where the lift goes.
+      if (this.points.length === 0) {
+        this.points = [p];
+        return;
+      }
+      const { a, b } = fitLift(resort, active, this.points[0], p);
+      if (!resort.addLift(active, a.at, b.at).problem) this.finished(resort.lifts);
+      return;
+    }
     const { at, to } = snap(resort, p);
     if (this.points.length === 0) {
       this.points = [at];
-      return;
-    }
-    if (active !== 'slope') {
-      if (!resort.addLift(active, this.points[0], at).problem) this.finished(resort.lifts);
       return;
     }
     if (distance(at, this.points[this.points.length - 1]) < 15) return;
@@ -153,13 +159,16 @@ export class Tools {
     const { resort } = this;
     const { terrain } = resort;
     this.preview.add(this.border());
-    const spot = this.hover ? snap(resort, this.hover) : null;
+    const [start] = this.points;
+    const fit = tool !== 'slope' && start && this.hover ? fitLift(resort, tool, start, this.hover) : null;
+    const spot = fit ? fit.b : this.hover ? (tool === 'slope' ? snap : stationAt)(resort, this.hover) : null;
     if (spot) this.preview.add(this.dot(spot.at, spot.to ? 0xff9f1c : 0x1d2b4a));
-    for (const p of this.points) this.preview.add(this.dot(p, 0x1d2b4a));
+    const shown = fit ? [fit.a.at] : tool === 'slope' ? this.points : this.points.map(p => stationAt(resort, p).at);
+    for (const p of shown) this.preview.add(this.dot(p, 0x1d2b4a));
     if (!spot) return;
     const height = terrain.height(spot.at.x, spot.at.z);
     if (tool === 'slope') this.preview.add(this.downhill(spot.at));
-    const last = this.points[this.points.length - 1];
+    const last = shown[shown.length - 1];
     const change = last ? Math.round(height - terrain.height(last.x, last.z)) : 0;
     const here = ` Here ${Math.round(height).toLocaleString('en')} m${change ? `, ${Math.abs(change)} m ${change > 0 ? 'higher' : 'lower'} than the last point` : ''}.`;
     const inside = !spot.to && resort.area.has(spot.at);
@@ -180,7 +189,8 @@ export class Tools {
         : { text: `${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${euros(resort.slopeCost(plan))}${also(plan.work)}.${here}${finish}`, bad: false };
       return;
     }
-    const plan = resort.planLift(tool, this.points[0], spot.at);
+    if (!fit) return;
+    const { plan } = fit;
     if (plan.length > 60) {
       const { group } = new LiftModel(terrain, plan);
       if (plan.problem) {
