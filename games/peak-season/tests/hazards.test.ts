@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { AVALANCHE, REPAIR } from '../src/data/hazards';
 import type { MountainId } from '../src/data/mountains';
+import { WEEK, WEEKS_IN_WINTER } from '../src/data/money';
 import { NIGHT } from '../src/data/weather';
 import { Night } from '../src/sim/night';
 import { slideFrom } from '../src/sim/powder';
+import { Weather } from '../src/sim/weather';
 import { Resort, type Saved, STEP } from '../src/sim/resort';
 import { distance } from '../src/sim/terrain';
 import { play, sensible } from './bot';
@@ -124,16 +126,34 @@ describe('lifts', () => {
 });
 
 describe('avalanches', () => {
-  const danger = (resort: Resort) => resort.weather.restore({ ...calm, loose: 24, fresh: 24 });
+  const danger = (resort: Resort) => resort.weather.restore({ ...calm, loose: 40, fresh: 24 });
 
   test('danger rises with new snow, and falls when it settles', () => {
     const { weather } = open();
     weather.restore({ ...calm, sky: 'storm' });
-    for (let i = 0; i < 20; i++) weather.step(1);
+    for (let i = 0; i < 30; i++) weather.step(1);
     expect(weather.danger).toBeGreaterThanOrEqual(AVALANCHE.closes);
     weather.restore({ ...weather.save(), sky: 'cloudy' });
     for (let i = 0; i < 90; i++) weather.step(1);
     expect(weather.danger).toBe(1);
+  });
+
+  test.each(['bluebird', 'boss'] as const)('slopes close about once a winter in %s', mode => {
+    let closures = 0;
+    for (let seed = 0; seed < 200; seed++) {
+      const weather = new Weather(mode, seed * 131, 1500);
+      let calmed = true;
+      for (let t = 0; t < WEEK * WEEKS_IN_WINTER; t++) {
+        weather.step(1);
+        if (weather.danger < AVALANCHE.closes - 1) calmed = true;
+        else if (weather.danger >= AVALANCHE.closes && calmed) {
+          closures++;
+          calmed = false;
+        }
+      }
+    }
+    expect(closures / 200).toBeGreaterThan(0.7);
+    expect(closures / 200).toBeLessThan(2);
   });
 
   test('only steep slopes close, nobody new skis them, and ski patrol opens them once', () => {
@@ -237,7 +257,7 @@ describe('off the slopes', () => {
   test('nobody goes without new snow, in danger, or when the player closed it', () => {
     const resort = open(0.3);
     run(resort, 40, () => expect(off(resort)).toHaveLength(0));
-    resort.weather.restore({ ...calm, fresh: 40, loose: 20 });
+    resort.weather.restore({ ...calm, fresh: 40, loose: 36 });
     expect(resort.powderProblem).not.toBeNull();
     powder(resort);
     expect(resort.powderProblem).toBeNull();
@@ -267,7 +287,7 @@ test('trouble, groups and memories survive saving, wherever everyone is', () => 
   resort.breakLift(resort.lifts[0]);
   resort.sendCrew(resort.lifts[0].id);
   resort.offPiste = false;
-  resort.weather.restore({ ...calm, loose: 24, fresh: 40 });
+  resort.weather.restore({ ...calm, loose: 36, fresh: 40 });
   run(resort, 2);
   expect(resort.guests.some(g => g.tour)).toBe(true);
   expect(resort.slopes[1].closed).toBeGreaterThan(0);

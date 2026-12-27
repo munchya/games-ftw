@@ -17,9 +17,9 @@ export const REPAIR = {
   stuck: -0.004,
 };
 
-/** Danger of avalanches, from 1 to 5, by centimeters of new snow that hasn't settled. */
+/** Danger of avalanches, from 1 to 5, by centimeters of new snow that hasn't settled. Slopes close about once a winter. */
 export const AVALANCHE = {
-  levels: [7, 12, 17, 26],
+  levels: [9, 23, 32, 42],
   names: ['Low', 'Moderate', 'Considerable', 'High', 'Very high'],
   /** Slopes with a part at least this steep close from this level on. */
   steep: 0.34,
@@ -47,7 +47,7 @@ export const POWDER = {
   /** How much of the untouched snow each skier uses up. */
   tracks: 0.035,
   /** Chance on each run that a slab of snow breaks loose, at the highest danger they still go out in. */
-  slab: 0.03,
+  slab: 0.015,
   caught: -0.2,
 };
 

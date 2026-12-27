@@ -59,10 +59,10 @@ test('runs are counted week by week and survive a reload', () => {
   }
   const [first, second] = resort.slopes;
   expect(first.runs.length).toBe(4);
-  // Everyone who rode up came down the first slope once, except those still on their way.
+  // Everyone who rode up came down the first slope or beside it once, except those still on their way.
   expect(ridden(first)).toBeGreaterThan(20);
   expect(ridden(first)).toBeLessThanOrEqual(rides);
-  expect(ridden(first)).toBeGreaterThan(rides * 0.75);
+  expect(ridden(first) + resort.offRuns.reduce((sum, n) => sum + n, 0)).toBeGreaterThan(rides * 0.75);
   expect(ridden(second)).toBeGreaterThan(0);
   expect(ridden(second)).toBeLessThan(ridden(first));
 
