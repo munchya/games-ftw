@@ -20,6 +20,7 @@ import { el } from './ui/dom';
 import { Sound } from './ui/sound';
 import { Tools } from './ui/tools';
 import { EventView } from './view/events';
+import { UseView } from './view/use';
 import { GroomerViews } from './view/groomers';
 import { HazardView } from './view/hazards';
 import { LiftViews } from './view/lifts';
@@ -63,6 +64,7 @@ class Session {
   private readonly hazards: HazardView;
   private readonly powder: PowderView;
   private readonly events: EventView;
+  private readonly use: UseView;
   /** Signs above lifts that stopped and slopes that are closed. */
   private readonly signs = new Map<string, HTMLElement>();
   /** Until when the view comes closer to the guest it follows. */
@@ -108,6 +110,7 @@ class Session {
       ...this.village.standing.map(({ at, room }) => ({ at, room: room + 4 })),
     ]);
     this.marks = new MarkView(resort);
+    this.use = new UseView(resort);
     this.travel = new TravelView(terrain, resort);
     this.heard = { news: resort.news, weeks: resort.business.weeks, night: false };
     this.night = new Night(resort);
@@ -119,8 +122,12 @@ class Session {
       sound.cue('built');
       this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : slopes.some(s => s.id === id) ? { slope: id } : { building: id });
     });
-    this.hud = new Hud(resort, this.loop, this.tools, this.night, sound, { resetCamera: stage.resetCamera, leave });
-    this.group.add(this.hazards.group, this.powder.group, this.events.group, this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.marks.group, this.tools.preview);
+    this.hud = new Hud(resort, this.loop, this.tools, this.night, sound, {
+      resetCamera: stage.resetCamera,
+      show: ({ x, z }) => stage.follow(new Vector3(x * SCALE, resort.terrain.height(x, z) * SCALE, z * SCALE), 1, false),
+      leave,
+    });
+    this.group.add(this.hazards.group, this.powder.group, this.events.group, this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview);
     stage.scene.add(this.group);
     this.places = this.name(terrain);
     this.hud.node.prepend(...this.places.map(p => p.node));
@@ -159,6 +166,7 @@ class Session {
     this.hud.node.remove();
     this.group.removeFromParent();
     this.marks.dispose();
+    this.use.dispose();
     this.nightlife.end();
     this.townlife.end();
     this.events.end();
@@ -323,7 +331,8 @@ class Session {
     const { hovered } = this;
     const open = hud.selectedId;
     const spot = hovered && 'what' in hovered ? hovered : null;
-    this.marks.show(hovered && 'id' in hovered ? hovered.id : open, spot);
+    this.marks.show(hovered && 'id' in hovered ? hovered.id : (hud.listed ?? open), spot);
+    this.use.update(hud.showsUse, now);
     root.classList.toggle('pointing', hovered !== null && 'id' in hovered);
     stage.render();
     const at = this.anchor();

@@ -23,6 +23,8 @@ snow, transport and saved resort. Summer comes later
 - **Money** has the ski pass price, room and food prices, service, loans, advertising and the weekly report.
 - **Resort** shows how much electricity, staff housing, beds, tables and grooming is used. A red dot means something is
   running short.
+- **Stats** compares how much of each slope color you built with how much it is skied, and lists the most used slopes of the
+  last four weeks. While it is open, the map shows busy slopes darker. Click a slope in the list to go there.
 - Skiers wear the slopes down, from smooth snow to tracks to bumps. Every four weeks the lifts stop, the last guests ski
   home, night falls and the groomers smooth them again. Meanwhile hotel guests and locals go out in the village: dinner at your
   restaurants, a bonfire, a market and an ice rink. Day and night, locals are out wherever there are houses: they walk the

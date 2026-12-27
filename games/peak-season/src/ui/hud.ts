@@ -10,6 +10,7 @@ import { profit } from '../sim/business';
 import { describeGround } from '../sim/land';
 import type { Night } from '../sim/night';
 import type { Complaint, Resort } from '../sim/resort';
+import { along } from '../sim/slope';
 import type { Point } from '../sim/terrain';
 import { type Memory, nameOf } from '../sim/stories';
 import { button, el, euros, setText } from './dom';
@@ -22,14 +23,17 @@ import { ResortPanel, running } from './status';
 import type { Tool, Tools } from './tools';
 import { type Peek, PeekView } from './peek';
 import { TravelPanel } from './travel';
+import { UsagePanel } from './usage';
 import { doing, feel, shape } from './words';
 
 export type Selected = { lift: number } | { slope: number } | { building: number } | { guest: number } | null;
 
-type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | 'travel' | 'goals' | 'snow' | 'event' | null;
+type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | 'travel' | 'usage' | 'goals' | 'snow' | 'event' | null;
 
 interface Actions {
   resetCamera(): void;
+  /** Moves the camera to a spot on the mountain. */
+  show(at: Point): void;
   /** Saves and goes to the start screen. */
   leave(): void;
 }
@@ -67,6 +71,7 @@ export class Hud {
   private diaryShown = '';
   private readonly followButton: HTMLButtonElement;
   private readonly travel: TravelPanel;
+  private readonly usage: UsagePanel;
   private readonly travelButton: HTMLButtonElement;
   private readonly goals: Goals;
   private readonly widthText = el('span');
@@ -152,6 +157,10 @@ export class Hud {
     const write = (h: number) => `${Math.round(h).toLocaleString('en')} m`;
     this.extremes = `Mountain: ${write(low)} to ${write(high)}`;
     this.travel = new TravelPanel(resort, () => this.open(null), type => this.choose(type));
+    this.usage = new UsagePanel(resort, () => this.open(null), slope => {
+      this.select({ slope: slope.id });
+      actions.show(along(slope.path, slope.length / 2));
+    });
     this.snow = new SnowPanel(resort, () => this.open(null));
     this.event = new EventPanel(resort, () => this.open('event'), () => this.open(null));
     this.goals = new Goals(resort, () => this.open('goals'), () => this.open(null));
@@ -180,6 +189,7 @@ export class Hud {
       toggle('Money', () => this.open('money'), () => this.menu === 'money'),
       this.statusButton,
       this.travelButton,
+      toggle('Stats', () => this.open('usage'), () => this.menu === 'usage'),
       el('hr'),
       toggle('Heights', () => {
         this.steepness = !this.steepness;
@@ -249,7 +259,7 @@ export class Hud {
     side.append(this.guide, this.goals.chip, this.event.chip, this.worries);
     this.node.append(
       board, side, this.news, this.drawBar, bar,
-      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.travel.node, this.goals.node, this.snow.node, this.event.node, this.ground, this.tip, this.peek.node, this.popup,
+      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.travel.node, this.usage.node, this.goals.node, this.snow.node, this.event.node, this.ground, this.tip, this.peek.node, this.popup,
     );
   }
 
@@ -311,6 +321,15 @@ export class Hud {
     this.sure = false;
     this.problemShown = '';
     if (selected && this.menu) this.menu = null;
+  }
+
+  /** Whether the map should show how busy each slope is. */
+  get showsUse(): boolean {
+    return this.menu === 'usage';
+  }
+  /** The slope the player points at in the list. */
+  get listed(): number | null {
+    return this.menu === 'usage' ? this.usage.pointed : null;
   }
 
   get selectedId(): number | null {
@@ -429,6 +448,8 @@ export class Hud {
     this.travel.node.hidden = this.menu !== 'travel';
     this.travel.update();
     this.travelButton.classList.toggle('alert', resort.stranded > 4);
+    this.usage.node.hidden = this.menu !== 'usage';
+    this.usage.update();
     this.goals.node.hidden = this.menu !== 'goals';
     this.goals.update();
     this.snow.node.hidden = this.menu !== 'snow';

@@ -30,3 +30,8 @@ export function doing({ doing: what, bus, edge, exit }: Guest): string {
   if (what === 'queuing') return 'waiting for the lift';
   return exit ? 'on the way home' : what;
 }
+
+const QUIET = [221, 208, 246];
+const BUSY = [76, 29, 149];
+/** From pale to dark violet, a color no slope has. `part` goes from 0 to 1. */
+export const busyColor = (part: number): string => `rgb(${QUIET.map((from, i) => Math.round(from + (BUSY[i] - from) * part)).join(', ')})`;

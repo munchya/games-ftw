@@ -38,6 +38,8 @@ export interface Guest {
   id: number;
   kind: GuestKind;
   doing: 'walking' | 'queuing' | 'riding' | 'skiing' | 'eating' | 'touring';
+  /** Meters skied on each slope, by its id, since they last took a lift. */
+  skied?: Record<number, number>;
   at: Point;
   /** The lift or slope they are on or walking to. */
   edge: Edge | null;
@@ -124,6 +126,8 @@ export interface SlopeState extends Slope, Owned {
   use: BuiltUse;
   /** Seconds of ski patrol work until it is safe again; 0 is open. */
   closed: number;
+  /** Runs skied on it, this week first and then the weeks before. */
+  runs: number[];
 }
 
 export interface BuildingState extends Owned {
@@ -138,6 +142,13 @@ export interface BuildingState extends Owned {
   opens?: number;
 }
 
+/** Weeks for which runs are counted. */
+export const RUN_WEEKS = 4;
+/** Meters on a slope that make it a run. */
+const RUN_COUNTS = 100;
+const weekly = (runs?: number[]): number[] =>
+  runs?.length && runs.every(n => Number.isFinite(n) && n >= 0) ? runs.slice(0, RUN_WEEKS) : [0];
+
 /** What gets written to the browser's storage. */
 export interface Saved {
   version: 1;
@@ -148,7 +159,7 @@ export interface Saved {
   built: { lifts: number; slopes: number };
   // Ids are missing in saves from the first version.
   lifts: { id?: number; name: string; price: number; type: LiftType; bottom: Point; top: Point; carried: number; age?: number; broken?: number | null; crew?: boolean }[];
-  slopes: { id?: number; name: string; price: number; points: Point[]; width?: number; wear?: number[]; cannons?: boolean; made?: number; use?: BuiltUse; closed?: number }[];
+  slopes: { id?: number; name: string; price: number; points: Point[]; width?: number; wear?: number[]; cannons?: boolean; made?: number; use?: BuiltUse; closed?: number; runs?: number[] }[];
   buildings: { id?: number; name: string; price: number; type: BuildingType; at: Point; turn: number; style?: number; opens?: number }[];
   weather?: SavedWeather;
   contracts?: { bus: number; plane: number };
@@ -158,6 +169,7 @@ export interface Saved {
   nightDue?: boolean;
   events?: SavedEvents;
   offPiste?: boolean;
+  offRuns?: number[];
   /** Slopes made safe since the danger rose. */
   safe?: number[] | null;
   /** Missing in saves from before the maps had real roads and houses. */
@@ -230,6 +242,8 @@ interface Trip {
 export class Resort {
   readonly lifts: LiftState[] = [];
   readonly slopes: SlopeState[] = [];
+  /** Runs off the slopes, week by week like those on each slope. */
+  offRuns = [0];
   readonly buildings: BuildingState[] = [];
   readonly business: Business;
   /** The mountain road, from the village to the edge of the map. */
@@ -777,7 +791,7 @@ export class Resort {
     const plan = this.planSlope(points, width, use);
     const price = this.slopeCost(plan, use);
     if (!plan.problem && this.business.buy(price)) {
-      this.slopes.push({ ...plan, id: this.nextId++, name: `${use === 'ski' ? 'Slope' : USES[use].name} ${++this.built.slopes}`, price, use, closed: 0, skiers: 0, ...this.wearOf(plan.length), cannons: false, made: 0 });
+      this.slopes.push({ ...plan, id: this.nextId++, name: `${use === 'ski' ? 'Slope' : USES[use].name} ${++this.built.slopes}`, price, use, closed: 0, runs: [0], skiers: 0, ...this.wearOf(plan.length), cannons: false, made: 0 });
       this.changed();
     }
     return plan;
@@ -1169,6 +1183,10 @@ export class Resort {
     if (this.stranded > 4) this.complain({ kind: 'travel' }, (this.stranded * seconds) / MEMORY);
     const end = business.run(seconds, this.running);
     if (!end) return;
+    for (const runs of [this.offRuns, ...this.slopes.map(s => s.runs)]) {
+      runs.unshift(0);
+      runs.length = Math.min(runs.length, RUN_WEEKS);
+    }
     if (end === 'helped') this.tell('You ran out of money. The bank lent you more, without interest.');
     if (end === 'rescued') this.tell('You ran out of money. The bank gave you one rescue loan. There won’t be another.');
     if (end === 'closed') this.tell('The resort is out of money and has closed.');
@@ -1550,6 +1568,7 @@ export class Resort {
       }
       case 'riding': {
         if (edge.kind === 'ski') return;
+        guest.skied = undefined;
         const { lift } = edge;
         if (this.liftOf(lift).broken !== null) {
           guest.mood = Math.max(0, guest.mood + REPAIR.stuck * STEP);
@@ -1596,6 +1615,7 @@ export class Resort {
         const at = Math.min(edge.end, edge.start + guest.done);
         guest.at = along(path, at);
         if (at < edge.end) return;
+        this.countRun(guest, edge);
         if (use === 'powder') this.finishPowder(guest, edge.slope as PowderLine);
         else this.finishRun(guest, edge);
         this.arriveAt(guest, edge.to);
@@ -1617,6 +1637,15 @@ export class Resort {
     guest.mood = Math.min(1, guest.mood + 0.03);
     this.note(guest, `Good food in the ${table.name.toLowerCase()}.`, 1);
     this.decide(guest);
+  }
+
+  /** Slopes with junctions come in pieces. Each slope counts once on the way down, and only if they did more than cross it. */
+  private countRun(guest: Guest, { slope, start, end }: Extract<Edge, { kind: 'ski' }>): void {
+    const enough = Math.min(RUN_COUNTS, slope.length / 2);
+    const skied = (guest.skied ??= {});
+    const before = skied[slope.id] ?? 0;
+    skied[slope.id] = before + end - start;
+    if (before < enough && skied[slope.id] >= enough) (slope.use === 'powder' ? this.offRuns : (slope as SlopeState).runs)[0]++;
   }
 
   private finishRun(guest: Guest, edge: Extract<Edge, { kind: 'ski' }>): void {
@@ -1747,7 +1776,7 @@ export class Resort {
       left: this.left,
       built: { ...this.built },
       lifts: this.lifts.map(({ id, name, price, type, bottom, top, carried, age, broken, crew }) => ({ id, name, price, type, bottom, top, carried, age, broken, crew })),
-      slopes: this.slopes.map(({ id, name, price, points, width, wear, cannons, made, use, closed }) => ({ id, name, price, points, width, wear: wear.map(w => Math.round(w * 1000) / 1000), cannons, made, use, closed })),
+      slopes: this.slopes.map(({ id, name, price, points, width, wear, cannons, made, use, closed, runs }) => ({ id, name, price, points, width, wear: wear.map(w => Math.round(w * 1000) / 1000), cannons, made, use, closed, runs: [...runs] })),
       buildings: this.buildings.map(({ id, name, price, type, at, turn, style, opens }) => ({ id, name, price, type, at, turn, style, ...(opens === undefined ? {} : { opens }) })),
       weather: this.weather.save(),
       contracts: { ...this.contracts },
@@ -1757,6 +1786,7 @@ export class Resort {
       nightDue: this.nightDue,
       events: this.events.save(),
       offPiste: this.offPiste,
+      offRuns: [...this.offRuns],
       safe: this.safe && [...this.safe],
       ...(this.land ? { village: this.village } : {}),
       ...(live ? { live: this.saveLive() } : {}),
@@ -1809,6 +1839,7 @@ export class Resort {
     resort.nightDue = saved.nightDue ?? false;
     if (saved.events) resort.events.restore(saved.events);
     resort.offPiste = saved.offPiste ?? true;
+    resort.offRuns = weekly(saved.offRuns);
     resort.safe = saved.safe ? new Set(saved.safe) : null;
     const ids = [...saved.lifts, ...saved.slopes, ...saved.buildings, ...(saved.live?.guests ?? []), ...(saved.live?.asleep ?? [])].map(o => o.id ?? 0);
     resort.nextId = ids.reduce((high, id) => Math.max(high, id), 0) + 1;
@@ -1816,10 +1847,10 @@ export class Resort {
       const plan = planLift(terrain, type, bottom, top);
       if (!plan.problem) resort.lifts.push({ ...plan, ...rest, id: id ?? resort.nextId++, queue: [], turn: 0, clock: 0, age, broken, crew });
     }
-    for (const { points, id, width, wear, cannons = false, made = 0, use = 'ski', closed = 0, ...rest } of saved.slopes) {
+    for (const { points, id, width, wear, cannons = false, made = 0, use = 'ski', closed = 0, runs, ...rest } of saved.slopes) {
       if (!USES[use]) throw new Error('Unknown slope');
       const plan = planSlope(terrain, points, use === 'sledge' ? SLEDGE.width : clamp(width ?? SLOPE_WIDTH, WIDTHS.min, WIDTHS.max));
-      if (!plan.problem) resort.slopes.push({ ...plan, ...rest, id: id ?? resort.nextId++, skiers: 0, ...resort.wearOf(plan.length, wear), cannons, made, use, closed });
+      if (!plan.problem) resort.slopes.push({ ...plan, ...rest, id: id ?? resort.nextId++, skiers: 0, ...resort.wearOf(plan.length, wear), cannons, made, use, closed, runs: weekly(runs) });
     }
     for (const b of saved.buildings) {
       if (!BUILDINGS[b.type]) throw new Error('Unknown building');
