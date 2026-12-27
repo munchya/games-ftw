@@ -6,6 +6,7 @@ import type { Resort } from '../sim/resort';
 import { along, smoothPath } from '../sim/slope';
 import { distance, type Point, type Terrain } from '../sim/terrain';
 import { car, church, cottage, HOUSES, lamp, PROPS } from './houses';
+import { grained } from './grain';
 import { onGround, strip } from './strips';
 import { dispose, SCALE, toy } from './world';
 
@@ -13,7 +14,7 @@ const CARS = 14;
 const SMOKES = 24;
 const PUFFS = 9;
 const CAR_COLORS = [0xd8392b, 0x2f7de1, 0xf4f4f4, 0x30343f, 0xe2a72e, 0x7a8b99];
-const ground = new THREE.MeshStandardMaterial({ ...onGround, roughness: 0.95 });
+const ground = grained(new THREE.MeshStandardMaterial({ ...onGround, roughness: 0.95 }), { name: 'paths', look: 'snow', amount: 1.3 });
 
 const models = new Map<string, THREE.BufferGeometry>();
 /** The model of a building, facing +z. Shared, so it must not be thrown away. */

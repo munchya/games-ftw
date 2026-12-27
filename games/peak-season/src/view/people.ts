@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Pose } from '../sim/nightlife';
 import type { Terrain } from '../sim/terrain';
+import { grained } from './grain';
 import { iceHeight } from './nightlife';
 import { box, merged, nightGlow, painted, SCALE } from './world';
 
@@ -68,8 +69,8 @@ export class People {
   private readonly color = new THREE.Color();
 
   constructor(private readonly most: number) {
-    const plain = lit(new THREE.MeshStandardMaterial({ roughness: 0.8 }));
-    const colored = lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+    const plain = grained(lit(new THREE.MeshStandardMaterial({ roughness: 0.8 })), { name: 'coat', look: 'thing', amount: 0.8 });
+    const colored = grained(lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })), { name: 'body', look: 'thing', amount: 0.6 });
     this.coats = new THREE.InstancedMesh(coat, plain, most);
     this.heads = new THREE.InstancedMesh(head, colored, most);
     this.legs = new THREE.InstancedMesh(leg, colored, most * 2);

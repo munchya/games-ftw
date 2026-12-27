@@ -5,7 +5,8 @@ import type { House, Land } from '../sim/land';
 import { closest } from '../sim/network';
 import type { Resort } from '../sim/resort';
 import { distance, type Terrain } from '../sim/terrain';
-import { box, GLASS, merged, painted, SCALE, toy } from './world';
+import { grained } from './grain';
+import { box, GLASS, merged, painted, SCALE, stillToy } from './world';
 
 const WALLS = [0xf1e6d2, 0xe9d3b0, 0xd9b48a, 0xb98a5e, 0xf6f1e7, 0xe5c6b4, 0xcfd6d8, 0x9d6b45];
 /** Houses larger than this many square meters get a flat roof. */
@@ -71,16 +72,16 @@ export class TownView {
         .scale(new THREE.Vector3(x * SCALE, y * SCALE, z * SCALE))
         .setPosition(h.x * SCALE, (up + above) * SCALE, h.z * SCALE);
     };
-    const bodies = add(walls(), new THREE.MeshStandardMaterial({ roughness: 0.85 }), all, i => pose(i, 0, place[i].h.w, place[i].tall, place[i].h.d));
+    const bodies = add(walls(), grained(new THREE.MeshStandardMaterial({ roughness: 0.85 }), { name: 'walls', look: 'thing', still: true }), all, i => pose(i, 0, place[i].h.w, place[i].tall, place[i].h.d));
     place.forEach(({ hue, h }, i) => bodies.setColorAt(i, new THREE.Color(h.church ? 0xf7f3ea : hue)));
-    add(windows(), toy, all, i => pose(i, 0, place[i].h.w, place[i].tall, place[i].h.d)).castShadow = false;
-    add(gable(), toy, all.filter(i => !flat(i)), i => {
+    add(windows(), stillToy, all, i => pose(i, 0, place[i].h.w, place[i].tall, place[i].h.d)).castShadow = false;
+    add(gable(), stillToy, all.filter(i => !flat(i)), i => {
       const { h, tall } = place[i];
       const [across, long] = [Math.min(h.w, h.d), Math.max(h.w, h.d)];
       return pose(i, tall, across, Math.min(across, 16), long, h.w > h.d ? Math.PI / 2 : 0);
     });
-    add(slab(), toy, all.filter(flat), i => pose(i, place[i].tall, place[i].h.w, 12, place[i].h.d));
-    add(spire(), toy, all.filter(i => this.houses[i].church), i => pose(i, 0, 100, 100, 100));
+    add(slab(), stillToy, all.filter(flat), i => pose(i, place[i].tall, place[i].h.w, 12, place[i].h.d));
+    add(spire(), stillToy, all.filter(i => this.houses[i].church), i => pose(i, 0, 100, 100, 100));
   }
 
   /** Hides houses where an older resort has built, and those on the village square. */

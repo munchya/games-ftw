@@ -3,49 +3,10 @@ import { CROWD, type GuestKind, GUESTS } from '../data/guests';
 import type { Guest, LiftState, Resort } from '../sim/resort';
 import { along } from '../sim/slope';
 import type { Terrain } from '../sim/terrain';
+import { Crowd, FIGURES, SLEDGER } from './figures';
 import type { LiftViews } from './lifts';
 import { parkSpots } from './slopes';
-import { box, merged, painted, SCALE, toy } from './world';
-
-/** A box tilted forward (positive) or back around a joint. */
-const limb = (w: number, h: number, d: number, x: number, y: number, z: number, tilt: number, hex = 0xffffff): THREE.BufferGeometry =>
-  painted(new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z), hex);
-
-const PANTS = 0x2b3247;
-const DARK = 0x1a1f2e;
-
-/** Torso and arms, colored by the kind of guest. */
-export const jacket = merged(
-  limb(0.036, 0.04, 0.024, 0, 0.056, 0.006, 0.35),
-  limb(0.01, 0.03, 0.011, -0.023, 0.056, 0.013, -0.75),
-  limb(0.01, 0.03, 0.011, 0.023, 0.056, 0.013, -0.75),
-);
-jacket.deleteAttribute('color');
-
-export const rest = merged(
-  // Bent knees: shins forward, thighs back.
-  ...[-0.0095, 0.0095].flatMap(x => [
-    limb(0.012, 0.022, 0.014, x, 0.014, 0.003, 0.35, PANTS),
-    limb(0.014, 0.024, 0.016, x, 0.031, 0, -0.5, PANTS),
-    limb(0.012, 0.01, 0.022, x, 0.006, 0.002, 0, DARK),
-    box(0.0085, 0.003, 0.118, x, 0.0015, 0.008, DARK),
-    limb(0.0085, 0.003, 0.014, x, 0.0045, 0.071, -0.5, DARK),
-  ]),
-  painted(new THREE.SphereGeometry(0.0145, 10, 8).translate(0, 0.087, 0.016), 0xeab98f),
-  painted(new THREE.SphereGeometry(0.0168, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55).rotateX(-0.3).translate(0, 0.09, 0.014), 0xf4f6fa),
-  box(0.022, 0.008, 0.008, 0, 0.088, 0.029, 0x26324f),
-  // Hands and poles, pointing back.
-  ...[-0.027, 0.027].flatMap(x => [box(0.009, 0.009, 0.009, x, 0.048, 0.026, DARK), limb(0.0025, 0.062, 0.0025, x * 1.12, 0.026, 0.006, 0.75, 0x8b93a5)]),
-);
-
-/** Someone sitting on a wooden sledge, facing +z; the torso takes the color of the guest. */
-const sitter = merged(limb(0.034, 0.036, 0.024, 0, 0.046, -0.012, -0.25), ...[-0.022, 0.022].map(x => limb(0.01, 0.01, 0.034, x, 0.045, 0.006, 0.3)));
-sitter.deleteAttribute('color');
-const sledge = merged(
-  ...[-0.016, 0.016].flatMap(x => [box(0.004, 0.005, 0.085, x, 0.004, 0, 0x7a4a26), limb(0.004, 0.02, 0.004, x, 0.012, 0.044, 0.5, 0x7a4a26)]), box(0.038, 0.004, 0.07, 0, 0.018, -0.004, 0xc98a4b),
-  ...[-0.009, 0.009].flatMap(x => [limb(0.012, 0.012, 0.034, x, 0.028, 0.018, 0.1, PANTS), limb(0.012, 0.016, 0.014, x, 0.024, 0.042, 0, DARK)]),
-  painted(new THREE.SphereGeometry(0.0145, 10, 8).translate(0, 0.077, -0.012), 0xeab98f), painted(new THREE.SphereGeometry(0.0168, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55).rotateX(-0.2).translate(0, 0.08, -0.014), 0xe0402f),
-);
+import { SCALE } from './world';
 
 /** How high a jump in the snow park is, and how long, in meters. */
 const JUMP = { high: 9, long: 34 };
@@ -67,10 +28,11 @@ const PUFF_LIFE = 0.55;
 
 export class SkierViews {
   readonly group = new THREE.Group();
-  private readonly jackets = new THREE.InstancedMesh(jacket, new THREE.MeshStandardMaterial({ roughness: 0.7 }), CROWD.max);
-  private readonly rests = new THREE.InstancedMesh(rest, toy, CROWD.max);
-  private readonly sitters = new THREE.InstancedMesh(sitter, new THREE.MeshStandardMaterial({ roughness: 0.7 }), CROWD.max);
-  private readonly sledges = new THREE.InstancedMesh(sledge, toy, CROWD.max);
+  private readonly skiing = new Crowd(FIGURES.ski, CROWD.max);
+  private readonly standing = new Crowd(FIGURES.stand, CROWD.max);
+  private readonly sitting = new Crowd(FIGURES.sit, CROWD.max);
+  private readonly sledging = new Crowd(SLEDGER, CROWD.max);
+  private readonly crowds = [this.skiing, this.standing, this.sitting, this.sledging];
   private readonly puffs = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(0.02, 0),
     new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xdfeaff, emissiveIntensity: 0.35, transparent: true, opacity: 0.75, depthWrite: false }),
@@ -83,12 +45,9 @@ export class SkierViews {
   readonly drawn = new Map<number, THREE.Vector3>();
 
   constructor(private readonly terrain: Terrain) {
-    this.group.add(this.jackets, this.rests, this.sitters, this.sledges, this.puffs);
-    for (const mesh of [this.jackets, this.rests, this.sitters, this.sledges, this.puffs]) {
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-    }
-    for (const mesh of [this.jackets, this.sitters]) mesh.setColorAt(0, new THREE.Color());
+    this.puffs.frustumCulled = false;
+    this.puffs.count = 0;
+    this.group.add(...this.crowds.flatMap(c => c.meshes), this.puffs);
   }
 
   /** How steeply the ground falls in the direction someone faces, as an angle. */
@@ -111,9 +70,11 @@ export class SkierViews {
     const inLine = new Map<Guest, number>();
     for (const lift of resort.lifts) lift.queue.forEach((g, i) => inLine.set(g, i));
     this.drawn.clear();
-    let sitting = 0;
+    /** How many already sit on each chair. */
+    const taken = new Map<string, number>();
+    for (const crowd of this.crowds) crowd.begin(size);
 
-    guests.forEach((guest, i) => {
+    for (const guest of guests) {
       let { x, z } = guest.at;
       const before = this.last.get(guest.id);
       let angle = before?.turn ?? 0;
@@ -182,37 +143,26 @@ export class SkierViews {
         angle = Math.atan2(x - before.x, z - before.z);
       }
       const riding = guest.doing === 'riding' && edge && edge.kind !== 'ski' ? edge : null;
-      if (riding) position.copy(lifts.models.get(riding.lift.id)?.seat(guest.done, riding.kind === 'down', (riding.lift as LiftState).clock) ?? position);
-      else position.set(x * SCALE, (terrain.height(x, z) + 1.8 + air) * SCALE, z * SCALE);
+      const seat = riding && lifts.models.get(riding.lift.id)?.seat(guest.done, riding.kind === 'down', (riding.lift as LiftState).clock, taken);
+      if (seat) {
+        position.copy(seat.at);
+        [angle, pitch, roll] = [seat.turn, 0, 0];
+      } else position.set(x * SCALE, (terrain.height(x, z) + 1.8 + air) * SCALE, z * SCALE);
       this.last.set(guest.id, { x, z, turn: angle });
-      turn.setFromEuler(euler.set(pitch, angle, roll));
       // Inside a cabin, a bus or a restaurant.
-      const hidden = guest.doing === 'eating' || guest.bus || riding?.lift.type === 'gondola';
-      if (sits && !hidden) {
-        this.sitters.setMatrixAt(sitting, matrix.compose(position, turn, scale.setScalar(size)));
-        this.sledges.setMatrixAt(sitting, matrix);
-        this.sitters.setColorAt(sitting++, color.set(GUESTS[guest.kind].color).offsetHSL(guest.lane * 0.04, 0, guest.lane * 0.07));
-      }
-      matrix.compose(position, turn, scale.setScalar(hidden || sits ? 0 : size));
-      this.jackets.setMatrixAt(i, matrix);
-      this.rests.setMatrixAt(i, matrix);
+      if (guest.doing === 'eating' || guest.bus || riding?.lift.type === 'gondola') continue;
+      const drawn = seat ? Math.min(size, seat.sits ? seat.size : size) : size;
+      matrix.compose(position, turn.setFromEuler(euler.set(pitch, angle, roll)), scale.setScalar(drawn));
+      const crowd = sits ? this.sledging : seat?.sits ? this.sitting : guest.doing === 'skiing' ? this.skiing : this.standing;
       // Small differences, so a crowd isn't made of copies.
-      this.jackets.setColorAt(i, color.set(GUESTS[guest.kind].color).offsetHSL(guest.lane * 0.025, 0, guest.lane * 0.07));
-      if (!hidden && size > 0.1) this.drawn.set(guest.id, position.clone());
-    });
+      crowd.add(matrix, color.set(GUESTS[guest.kind].color).offsetHSL(guest.lane * 0.045, 0, guest.lane * 0.09), guest.id);
+      if (size > 0.1) this.drawn.set(guest.id, position.clone());
+    }
     if (this.last.size > guests.length + 200) {
       const here = new Set(guests.map(g => g.id));
       for (const id of this.last.keys()) if (!here.has(id)) this.last.delete(id);
     }
-    for (const mesh of [this.jackets, this.rests]) {
-      mesh.count = guests.length;
-      mesh.instanceMatrix.needsUpdate = true;
-    }
-    for (const mesh of [this.sitters, this.sledges]) {
-      mesh.count = sitting;
-      mesh.instanceMatrix.needsUpdate = true;
-    }
-    for (const mesh of [this.jackets, this.sitters]) mesh.instanceColor!.needsUpdate = true;
+    for (const crowd of this.crowds) crowd.end();
     this.updateSpray(elapsed, size);
   }
 

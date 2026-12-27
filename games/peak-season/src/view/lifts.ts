@@ -4,96 +4,91 @@ import { LIFTS, type LiftType } from '../data/lifts';
 import { type CablePoint, cableTowers, type LiftPlan } from '../sim/lift';
 import type { LiftState } from '../sim/resort';
 import type { Point, Terrain } from '../sim/terrain';
-import { box, dispose, merged, SCALE, toy } from './world';
+import { CARRIERS, FAR_CARRIERS, REACH, SEAT, SEATS, SHARED, STATIONS, TOWERS, WHEEL } from './liftparts';
+import { bone, dispose, FAR, merged, SCALE, stillToy, toy } from './world';
 
 /** Meters between chairs or cabins. */
 const SPACING: Record<LiftType, number> = { button: 32, chair: 44, fast: 60, gondola: 110 };
 /** Meters from the middle to each cable. */
-const SIDE = 9;
-const COLORS: Record<LiftType, number> = { button: 0x6b7a90, chair: 0x1f8a70, fast: 0xe07a1f, gondola: 0xc8323c };
-
-const CARRIERS: Record<LiftType, THREE.BufferGeometry> = {
-  button: merged(box(0.008, 0.11, 0.008, 0, -0.055, 0, 0x333a48), box(0.04, 0.012, 0.012, 0, -0.11, 0, COLORS.button)),
-  chair: merged(box(0.01, 0.07, 0.01, 0, -0.035, 0, 0x333a48), box(0.11, 0.012, 0.05, 0, -0.075, 0, COLORS.chair), box(0.11, 0.05, 0.01, 0, -0.05, -0.025, COLORS.chair)),
-  fast: merged(box(0.01, 0.07, 0.01, 0, -0.035, 0, 0x333a48), box(0.15, 0.012, 0.05, 0, -0.075, 0, COLORS.fast), box(0.15, 0.05, 0.01, 0, -0.05, -0.025, COLORS.fast)),
-  gondola: merged(box(0.012, 0.05, 0.012, 0, -0.025, 0, 0x333a48), box(0.14, 0.11, 0.16, 0, -0.1, 0, COLORS.gondola), box(0.145, 0.045, 0.165, 0, -0.09, 0, 0x2c3a55)),
-};
+const SIDE = REACH / SCALE;
+/** From far away chairs and the people on them are drawn larger, but not so large that they touch the ground. */
+const LARGEST = 1.45;
 
 export class LiftModel {
   readonly group = new THREE.Group();
   readonly towers: CablePoint[];
   private readonly carriers: THREE.InstancedMesh;
+  private readonly wheels: THREE.Mesh[] = [];
   private readonly perSide: number;
+  private size = 1;
   private readonly turn: THREE.Quaternion;
   private readonly back: THREE.Quaternion;
   /** Unit vector pointing right when looking up the lift. */
   private readonly right: Point;
+  private readonly angle: number;
 
   constructor(
     terrain: Terrain,
     private readonly plan: LiftPlan,
+    private readonly id = 0,
   ) {
     const { bottom, top, length, type } = plan;
     this.towers = cableTowers(terrain, plan);
     const forward = { x: (top.x - bottom.x) / length, z: (top.z - bottom.z) / length };
     this.right = { x: -forward.z, z: forward.x };
-    const angle = Math.atan2(forward.x, forward.z);
+    const angle = (this.angle = Math.atan2(forward.x, forward.z));
     const up = new THREE.Vector3(0, 1, 0);
     this.turn = new THREE.Quaternion().setFromAxisAngle(up, angle);
     this.back = new THREE.Quaternion().setFromAxisAngle(up, angle + Math.PI);
 
-    const place = (geometry: THREE.BufferGeometry, p: Point, y: number) => {
-      const m = new THREE.Mesh(geometry, toy);
-      m.position.set(p.x * SCALE, y * SCALE, p.z * SCALE);
-      m.quaternion.copy(this.turn);
-      m.castShadow = true;
-      this.group.add(m);
-    };
-    for (const [i, tower] of this.towers.entries()) {
+    this.towers.forEach((tower, i) => {
       const end = i === 0 || i === this.towers.length - 1;
-      const ground = tower.y - 14;
-      if (end) {
-        const roof = COLORS[type];
-        place(
-          merged(
-            box(0.34, 0.07, 0.4, 0, 0.17, 0, roof),
-            box(0.36, 0.025, 0.42, 0, 0.215, 0, 0xffffff),
-            box(0.05, 0.2, 0.05, 0, 0.06, 0, 0x4c5568),
-            box(0.13, 0.12, 0.12, 0.2, 0.03, -0.05, 0xb5713f),
-          ),
-          tower,
-          ground,
-        );
-      } else place(merged(box(0.022, 0.18, 0.022, 0, 0.05, 0, 0x4c5568), box(0.22, 0.016, 0.022, 0, 0.14, 0, 0x4c5568)), tower, ground);
-    }
+      const mesh = new THREE.Mesh(end ? STATIONS[type] : TOWERS[type], stillToy);
+      mesh.position.set(tower.x * SCALE, (tower.y - 14) * SCALE, tower.z * SCALE);
+      mesh.quaternion.copy(this.turn);
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.group.add(mesh);
+      if (!end) return;
+      const wheel = new THREE.Mesh(WHEEL, toy);
+      wheel.position.set(tower.x * SCALE, tower.y * SCALE, tower.z * SCALE);
+      this.wheels.push(wheel);
+      this.group.add(wheel);
+    });
     for (const side of [-1, 1]) {
-      const points = this.towers.map(t => this.spot(t, side));
-      const cable = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0x2b3140 }));
-      this.group.add(cable);
+      const points: THREE.Vector3[] = [];
+      for (let i = 1; i < this.towers.length; i++) for (let k = i === 1 ? 0 : 1; k <= 8; k++) points.push(this.hang(i - 1, k / 8, side));
+      // The line keeps it visible from far away, the rope gives it body close up.
+      const rope = merged(...points.slice(1).map((p, i) => bone(points[i].toArray(), p.toArray(), 0.0022, 0.0022, 0x2b3140, 4)));
+      this.group.add(new THREE.Mesh(rope, toy), new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0x2b3140 })));
     }
     this.perSide = Math.max(1, Math.floor(length / SPACING[type]));
-    this.carriers = new THREE.InstancedMesh(CARRIERS[type].clone(), toy, this.perSide * 2);
+    this.carriers = new THREE.InstancedMesh(CARRIERS[type], toy, this.perSide * 2);
     this.carriers.frustumCulled = false;
+    this.carriers.castShadow = false;
     this.group.add(this.carriers);
-    this.update(0);
+    this.update(0, 1);
   }
 
   private spot(p: CablePoint, side: number): THREE.Vector3 {
     return new THREE.Vector3((p.x + this.right.x * SIDE * side) * SCALE, p.y * SCALE, (p.z + this.right.z * SIDE * side) * SCALE);
   }
 
+  /** The cable between tower `i` and the next one. It hangs down a bit in the middle. */
+  private hang(i: number, part: number, side: number): THREE.Vector3 {
+    const [a, b] = [this.towers[i], this.towers[i + 1]];
+    const sag = Math.min(1.6, Math.hypot(b.x - a.x, b.z - a.z) * 0.012);
+    return this.spot({ x: a.x + (b.x - a.x) * part, z: a.z + (b.z - a.z) * part, y: a.y + (b.y - a.y) * part - sag * 4 * part * (1 - part) }, side);
+  }
+
   /** The cable `done` meters along; side 1 goes up and side -1 comes down. */
   private cable(done: number, side: number): THREE.Vector3 {
-    const { bottom, top, length } = this.plan;
-    const f = Math.min(1, Math.max(0, done / length));
-    const x = bottom.x + (top.x - bottom.x) * f;
-    const z = bottom.z + (top.z - bottom.z) * f;
+    const { bottom } = this.plan;
     const covered = (t: CablePoint) => Math.hypot(t.x - bottom.x, t.z - bottom.z);
     let i = 0;
     while (i < this.towers.length - 2 && covered(this.towers[i + 1]) < done) i++;
     const [a, b] = [this.towers[i], this.towers[i + 1]];
     const span = Math.min(1, Math.max(0, (done - covered(a)) / (covered(b) - covered(a) || 1)));
-    return this.spot({ x, z, y: a.y + (b.y - a.y) * span }, side);
+    return this.hang(i, span, side);
   }
 
   private phase(time: number): number {
@@ -102,25 +97,43 @@ export class LiftModel {
     return (time * LIFTS[type].speed * CROWD.timeScale) % gap;
   }
 
-  /** Where a guest sits: on the nearest chair. `down` riders come back on the other side. */
-  seat(done: number, down: boolean, time: number): THREE.Vector3 {
-    const gap = this.plan.length / this.perSide;
+  /** Where a guest sits: on the nearest chair, and how large to draw them. `taken` counts who sits on each. `down` riders come back on the other side. */
+  seat(done: number, down: boolean, time: number, taken: Map<string, number>): { at: THREE.Vector3; turn: number; size: number; sits: boolean } {
+    const { type, length } = this.plan;
+    const gap = length / this.perSide;
     const phase = this.phase(time);
-    const onChair = Math.round((done - phase) / gap) * gap + phase;
-    const spot = this.cable(down ? this.plan.length - onChair : onChair, down ? -1 : 1);
-    spot.y -= this.plan.type === 'gondola' ? 0.15 : this.plan.type === 'button' ? 0.14 : 0.09;
-    return spot;
+    const chair = Math.round((done - phase) / gap);
+    const at = this.cable(down ? length - chair * gap - phase : chair * gap + phase, down ? -1 : 1);
+    const seats = SEATS[type];
+    const turn = this.angle + (down ? Math.PI : 0);
+    if (!seats) {
+      at.y -= type === 'gondola' ? 0.15 : 0.14;
+      return { at, turn, size: 1, sits: false };
+    }
+    const key = `${this.id}|${chair}`;
+    const before = taken.get(key) ?? 0;
+    taken.set(key, before + 1);
+    // From the middle outward.
+    const place = before % seats.count;
+    const offset = ((seats.count % 2 ? Math.ceil(place / 2) : Math.floor(place / 2) + 0.5) * (place % 2 ? -1 : 1)) * seats.gap * this.size;
+    at.x += this.right.x * offset;
+    at.z += this.right.z * offset;
+    at.y -= SEAT * this.size;
+    return { at, turn, size: this.size, sits: true };
   }
 
-  update(time: number): void {
+  update(time: number, size: number): void {
+    this.carriers.geometry = (size > FAR ? FAR_CARRIERS : CARRIERS)[this.plan.type];
+    this.size = this.plan.type === 'button' ? 1 : Math.min(LARGEST, size);
     const gap = this.plan.length / this.perSide;
     const phase = this.phase(time);
     const matrix = new THREE.Matrix4();
-    const one = new THREE.Vector3(1, 1, 1);
+    const scale = new THREE.Vector3().setScalar(this.size);
+    for (const wheel of this.wheels) wheel.rotation.y = -(time * LIFTS[this.plan.type].speed * CROWD.timeScale * SCALE) / REACH;
     for (let i = 0; i < this.perSide; i++) {
       const done = i * gap + phase;
-      this.carriers.setMatrixAt(i, matrix.compose(this.cable(done, 1), this.turn, one));
-      this.carriers.setMatrixAt(this.perSide + i, matrix.compose(this.cable(this.plan.length - done, -1), this.back, one));
+      this.carriers.setMatrixAt(i, matrix.compose(this.cable(done, 1), this.turn, scale));
+      this.carriers.setMatrixAt(this.perSide + i, matrix.compose(this.cable(this.plan.length - done, -1), this.back, scale));
     }
     this.carriers.instanceMatrix.needsUpdate = true;
   }
@@ -137,19 +150,19 @@ export class LiftViews {
     for (const [id, model] of this.models) {
       // Another kind of lift gets a new model.
       if (lifts.some(l => l.id === id && l.type === this.types.get(id))) continue;
-      dispose(model.group);
+      dispose(model.group, ...SHARED);
       this.models.delete(id);
     }
     for (const lift of lifts) {
       if (this.models.has(lift.id)) continue;
-      const model = new LiftModel(this.terrain, lift);
+      const model = new LiftModel(this.terrain, lift, lift.id);
       this.types.set(lift.id, lift.type);
       this.models.set(lift.id, model);
       this.group.add(model.group);
     }
   }
 
-  update(lifts: readonly LiftState[]): void {
-    for (const { id, clock } of lifts) this.models.get(id)?.update(clock);
+  update(lifts: readonly LiftState[], size: number): void {
+    for (const { id, clock } of lifts) this.models.get(id)?.update(clock, size);
   }
 }

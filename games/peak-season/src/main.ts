@@ -300,7 +300,8 @@ class Session {
     const far = stage.camera.position.distanceTo(stage.controls.target);
     // Drawn larger from far away, so the crowds stay visible.
     const size = Math.min(3.4, Math.max(1, far / 11));
-    this.lifts.update(resort.lifts);
+    mountain.showDetail(stage.camera.position);
+    this.lifts.update(resort.lifts, size);
     const { night } = this;
     const { dark } = night;
     const { weather } = this;

@@ -4,6 +4,7 @@ import { SLOPE_WIDTH, type SlopeColor } from '../data/slopes';
 import type { Resort, SlopeState } from '../sim/resort';
 import { along, type PathPoint } from '../sim/slope';
 import type { Point, Terrain } from '../sim/terrain';
+import { grained } from './grain';
 import { onGround, strip } from './strips';
 import { box, dispose, FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } from './world';
 
@@ -86,6 +87,7 @@ const bumps = () => {
   });
 };
 
+const SLOPE = { name: 'slope', look: 'snow', patch: 0.75 } as const;
 const bold = new THREE.MeshStandardMaterial({ ...onGround, roughness: 0.85 });
 const flat = (offset: number) => () => offset;
 
@@ -211,9 +213,9 @@ const LOOK_EVERY = 0.2;
 export class SlopeViews {
   readonly group = new THREE.Group();
   private readonly models = new Map<number, Model>();
-  private readonly snow = new THREE.MeshStandardMaterial({ ...onGround, map: corduroy(), roughness: 0.65 });
-  private readonly tracked = new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -2.4, map: tracked(), roughness: 0.85 });
-  private readonly bumpy = new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -2.8, map: bumps(), roughness: 0.9 });
+  private readonly snow = grained(new THREE.MeshStandardMaterial({ ...onGround, map: corduroy(), roughness: 0.65 }), SLOPE);
+  private readonly tracked = grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -2.4, map: tracked(), roughness: 0.85 }), SLOPE);
+  private readonly bumpy = grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -2.8, map: bumps(), roughness: 0.9 }), SLOPE);
   /** Colored borders, for seeing the slopes from far away. */
   private readonly borders = new THREE.MeshBasicMaterial({ ...onGround, polygonOffsetFactor: -3.4, polygonOffsetUnits: -3 });
   private looked = -1;

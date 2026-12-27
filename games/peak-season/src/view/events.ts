@@ -7,7 +7,7 @@ import { along } from '../sim/slope';
 import { distance, type Point } from '../sim/terrain';
 import { Helicopter } from './machines';
 import { People } from './people';
-import { jacket, rest } from './skiers';
+import { Crowd, FIGURES } from './figures';
 import { box, dispose, GLASS, merged, SCALE, toy } from './world';
 
 const CROWD = 90;
@@ -30,6 +30,8 @@ const gate = (hex: number): THREE.BufferGeometry => merged(...[-0.022, 0.022].ma
 const van = (): THREE.BufferGeometry =>
   merged(box(0.07, 0.07, 0.16, 0, 0.05, 0, 0xf4f6fa), box(0.071, 0.02, 0.161, 0, 0.045, 0, 0x2f7de1), box(0.06, 0.03, 0.03, 0, 0.065, 0.07, 0x26324f), ...[-0.05, 0.05].map(z => box(0.075, 0.025, 0.028, 0, 0.0125, z, 0x1a1f2e)), box(0.008, 0.08, 0.008, 0, 0.12, -0.04, 0x8b93a5), box(0.05, 0.05, 0.006, 0, 0.17, -0.04, 0xdfe5ee));
 
+const BIBS = [0xe0402f, 0x2f7de1, 0xf2c200, 0x35a853].map(c => new THREE.Color(c));
+
 /** The concert with its fireworks, the ski race and the TV visit. */
 export class EventView {
   readonly group = new THREE.Group();
@@ -38,10 +40,7 @@ export class EventView {
   private readonly people = new People(CROWD);
   private fans: (Point & { face: number })[] = [];
   private race: SlopeState | null = null;
-  private readonly racers = [
-    new THREE.InstancedMesh(jacket, new THREE.MeshStandardMaterial({ roughness: 0.6 }), RACERS),
-    new THREE.InstancedMesh(rest, toy, RACERS),
-  ];
+  private readonly racers = new Crowd(FIGURES.ski, RACERS);
   private readonly copter = new Helicopter(0x2f7de1, toy);
   private readonly sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly light = new THREE.PointLight(0xd05cff, 0, 4);
@@ -56,12 +55,7 @@ export class EventView {
     this.sparks = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.09, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
     this.sparks.frustumCulled = this.sparks.visible = false;
     this.sparks.renderOrder = 7;
-    this.racers.forEach(mesh => {
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-    });
-    for (let i = 0; i < RACERS; i++) this.racers[0].setColorAt(i, new THREE.Color([0xe0402f, 0x2f7de1, 0xf2c200, 0x35a853][i]));
-    this.group.add(this.things, this.people.group, ...this.racers, this.copter.group, this.sparks, this.light);
+    this.group.add(this.things, this.people.group, ...this.racers.meshes, this.copter.group, this.sparks, this.light);
   }
 
   /** Free, flat ground close to the square. */
@@ -181,6 +175,7 @@ export class EventView {
 
     const { race } = this;
     const count = race && resort.slopes.includes(race) && !resort.closing ? RACERS : 0;
+    this.racers.begin(size);
     if (race && count) {
       const { path, length } = race;
       const matrix = new THREE.Matrix4();
@@ -196,13 +191,10 @@ export class EventView {
         const [x, z] = [p.x - fz * side, p.z + fx * side];
         euler.set(Math.atan2(terrain.height(a.x, a.z) - terrain.height(b.x, b.z), 24) + 0.12, Math.atan2(fx - fz * across, fz + fx * across), -Math.sin(phase) * 0.7);
         matrix.compose(new THREE.Vector3(x * SCALE, (terrain.height(x, z) + 1.8) * SCALE, z * SCALE), new THREE.Quaternion().setFromEuler(euler), new THREE.Vector3(1, 1, 1).multiplyScalar(at >= length - 6 ? 0 : size * 1.1));
-        for (const mesh of this.racers) mesh.setMatrixAt(i, matrix);
+        this.racers.add(matrix, BIBS[i % BIBS.length], i);
       }
     }
-    for (const mesh of this.racers) {
-      mesh.count = count;
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+    this.racers.end();
 
     this.copter.group.visible = false;
     if (events.now === 'tv' && !resort.closing) {

@@ -1,0 +1,166 @@
+import * as THREE from 'three';
+import type { LiftType } from '../data/lifts';
+import { ball, bone, box, coarse, GLASS, merged, painted, soft } from './world';
+
+type Geometry = THREE.BufferGeometry;
+
+export const COLORS: Record<LiftType, number> = { button: 0x6b7a90, chair: 0x1f8a70, fast: 0xe07a1f, gondola: 0xc8323c };
+const STEEL = 0x9aa5b5;
+const IRON = 0x3a4354;
+const RUBBER = 0x20242e;
+const SNOW = 0xf6f9fd;
+const PANE = 0x35507a;
+
+/** Units from the middle to each cable. */
+export const REACH = 0.09;
+/** Units from the cable down to where people sit, and between two seats. */
+export const SEAT = 0.092;
+export const SEATS: Partial<Record<LiftType, { count: number; gap: number }>> = { chair: { count: 3, gap: 0.038 }, fast: { count: 4, gap: 0.038 } };
+
+const wheel = (radius: number, thick: number, x: number, y: number, z: number, hex: number, sides = 10): Geometry =>
+  painted(new THREE.CylinderGeometry(radius, radius, thick, sides).rotateZ(Math.PI / 2).translate(x, y, z), hex);
+
+/** What holds on to the cable. */
+const grip = (): Geometry[] => [soft(0.013, 0.013, 0.03, 0, 0.002, 0, IRON), wheel(0.005, 0.017, 0, 0.002, -0.009, STEEL), wheel(0.005, 0.017, 0, 0.002, 0.009, STEEL)];
+
+/** A chair, facing +z: hanger, seats with cushions, safety bar and footrests. */
+function chair(type: 'chair' | 'fast', bubble: boolean): Geometry {
+  const { count, gap } = SEATS[type]!;
+  const color = COLORS[type];
+  const half = (count * gap) / 2 + 0.003;
+  const parts: Geometry[] = [
+    ...grip(),
+    // The arm reaches behind the seats, so nobody bumps their head.
+    bone([0, 0, 0], [0, -0.018, -0.024], 0.0045, 0.0045, STEEL), bone([0, -0.018, -0.024], [0, -0.052, -0.026], 0.0045, 0.0045, STEEL),
+    bone([-half, -0.052, -0.026], [half, -0.052, -0.026], 0.004, 0.004, STEEL),
+  ];
+  for (const x of [-half, half]) {
+    parts.push(
+      bone([x, -0.052, -0.026], [x, -SEAT - 0.006, -0.02], 0.003, 0.003, STEEL), bone([x, -SEAT - 0.006, -0.02], [x, -SEAT - 0.006, 0.02], 0.003, 0.003, STEEL),
+      // Armrest and the side of the safety bar.
+      bone([x, -0.074, -0.022], [x, -0.074, 0.012], 0.003, 0.003, RUBBER), bone([x, -0.062, -0.022], [x, -0.07, 0.03], 0.002, 0.002, STEEL), bone([x, -0.07, 0.03], [x, -0.128, 0.032], 0.002, 0.002, STEEL),
+    );
+  }
+  parts.push(bone([-half, -0.07, 0.03], [half, -0.07, 0.03], 0.003, 0.003, RUBBER), bone([-half, -0.128, 0.032], [half, -0.128, 0.032], 0.0025, 0.0025, STEEL));
+  for (let i = 0; i < count; i++) {
+    const x = (i - (count - 1) / 2) * gap;
+    parts.push(
+      soft(gap - 0.003, 0.008, 0.04, x, -SEAT - 0.004, 0, color), soft(gap - 0.009, 0.004, 0.032, x, -SEAT + 0.001, 0.001, RUBBER),
+      painted(soft(gap - 0.003, 0.036, 0.007, 0, 0, 0, color).rotateX(-0.15).translate(x, -0.07, -0.0235), color), painted(soft(gap - 0.01, 0.026, 0.004, 0, 0, 0, RUBBER).rotateX(-0.15).translate(x, -0.071, -0.0195), RUBBER),
+    );
+  }
+  if (bubble) {
+    // The wind cover, folded back above the seats.
+    const cover = new THREE.CylinderGeometry(0.036, 0.036, half * 2 + 0.004, 10, 1, true, 0, Math.PI * 0.62).rotateZ(Math.PI / 2).rotateX(-0.75).translate(0, -0.056, -0.012);
+    const inside = cover.clone().scale(1, 1, 1);
+    const { index } = inside;
+    if (index) for (let i = 0; i < index.count; i += 3) index.setXYZ(i, index.getX(i), index.getX(i + 2), index.getX(i + 1));
+    inside.computeVertexNormals();
+    parts.push(painted(cover, 0x6fa7cf), painted(inside, 0x4b7ea6));
+    for (const x of [-half, half]) parts.push(bone([x, -0.056, -0.012], [x, -0.03, -0.034], 0.002, 0.002, color));
+  }
+  return merged(...parts);
+}
+
+/** A cabin with rounded corners, windows all around, doors and skis on the outside. */
+function cabin(): Geometry {
+  const color = COLORS.gondola;
+  const parts: Geometry[] = [
+    ...grip(), bone([0, 0, 0], [0, -0.034, 0], 0.005, 0.005, STEEL), box(0.02, 0.006, 0.07, 0, -0.034, 0, IRON),
+    soft(0.126, 0.012, 0.146, 0, -0.041, 0, 0xf1f4f8), soft(0.142, 0.048, 0.164, 0, -0.064, 0, PANE, 0.35), soft(0.146, 0.062, 0.168, 0, -0.112, 0, color, 0.35),
+    soft(0.12, 0.012, 0.14, 0, -0.146, 0, IRON), box(0.148, 0.005, 0.17, 0, -0.088, 0, 0xf1f4f8),
+  ];
+  for (const x of [-1, 1]) for (const z of [-1, 1]) parts.push(bone([x * 0.064, -0.09, z * 0.075], [x * 0.06, -0.044, z * 0.07], 0.004, 0.004, color));
+  for (const x of [-0.0725, 0.0725]) {
+    // The doors, and a rack with skis beside them.
+    parts.push(box(0.002, 0.088, 0.002, x, -0.092, 0, IRON), box(0.003, 0.076, 0.002, x, -0.092, 0.036, 0xf1f4f8), box(0.003, 0.076, 0.002, x, -0.092, -0.036, 0xf1f4f8), box(0.012, 0.012, 0.05, x * 1.07, -0.128, -0.052, IRON));
+    [0xf2c200, 0x2f7de1, 0xe8edf4].forEach((hex, i) => parts.push(box(0.003, 0.07, 0.006, x * 1.1, -0.094, -0.068 + i * 0.013, hex)));
+  }
+  return merged(...parts);
+}
+
+/** A springy pole with a round seat to stand in front of. */
+const button = (): Geometry =>
+  merged(
+    ...grip(), soft(0.014, 0.026, 0.014, 0, -0.014, 0, COLORS.button), bone([0, -0.02, 0], [0, -0.1, -0.006], 0.0022, 0.0022, STEEL),
+    painted(new THREE.CylinderGeometry(0.013, 0.013, 0.005, 12).rotateX(Math.PI / 2).translate(0, -0.103, -0.007), RUBBER), ball(0.004, 0, -0.103, -0.003, 0xe0402f, 6),
+  );
+
+const carriers = (): Record<LiftType, Geometry> => ({ button: button(), chair: chair('chair', false), fast: chair('fast', true), gondola: cabin() });
+export const CARRIERS = carriers();
+export const FAR_CARRIERS = coarse(carriers);
+
+/** A tower. y = 0 is the ground, and the cables run at 0.14. */
+function tower(type: LiftType): Geometry {
+  const slim = type === 'button';
+  const color = COLORS[type];
+  const [low, high] = slim ? [0.009, 0.007] : type === 'gondola' ? [0.02, 0.013] : [0.015, 0.01];
+  const parts: Geometry[] = [
+    painted(new THREE.CylinderGeometry(low * 1.9, low * 2.3, 0.1, 8).translate(0, -0.042, 0), 0xb4b3b0),
+    painted(new THREE.CylinderGeometry(high, low, 0.15, 10).translate(0, 0.075, 0), STEEL), painted(new THREE.CylinderGeometry(high * 1.25, high * 1.3, 0.012, 10).translate(0, 0.042, 0), color),
+    soft(REACH * 2 + 0.03, 0.012, 0.014, 0, 0.15, 0, STEEL), box(REACH * 2 + 0.01, 0.004, 0.01, 0, 0.1585, 0, SNOW),
+    bone([-0.05, 0.146, 0], [0, 0.118, 0], 0.003, 0.003, STEEL), bone([0.05, 0.146, 0], [0, 0.118, 0], 0.003, 0.003, STEEL),
+  ];
+  for (const side of [-1, 1]) {
+    const x = side * REACH;
+    // A row of small wheels carries the cable.
+    const wheels = slim ? 2 : 4;
+    parts.push(box(0.004, 0.005, wheels * 0.015, x + side * 0.007, 0.137, 0, IRON), bone([x, 0.15, 0], [x + side * 0.007, 0.137, 0], 0.003, 0.003, IRON));
+    for (let i = 0; i < wheels; i++) parts.push(wheel(0.0062, 0.005, x, 0.1335, (i - (wheels - 1) / 2) * 0.0145, i % 2 ? RUBBER : IRON));
+    if (!slim) {
+      // A walkway for the people who look after it.
+      parts.push(box(0.022, 0.002, 0.066, x + side * 0.022, 0.148, 0, IRON), bone([x + side * 0.032, 0.166, -0.032], [x + side * 0.032, 0.166, 0.032], 0.0012, 0.0012, color, 5));
+      for (const z of [-0.032, 0, 0.032]) parts.push(bone([x + side * 0.032, 0.148, z], [x + side * 0.032, 0.166, z], 0.0012, 0.0012, color, 5));
+    }
+  }
+  if (!slim) {
+    for (const x of [-0.005, 0.005]) parts.push(box(0.0014, 0.125, 0.0014, x, 0.08, -low - 0.004, IRON));
+    for (let y = 0.024; y < 0.14; y += 0.011) parts.push(box(0.011, 0.0014, 0.0014, 0, y, -low - 0.004, IRON));
+  }
+  return merged(...parts);
+}
+
+/** The house at each end. Cars arrive under the roof, around a big wheel. */
+function station(type: LiftType): Geometry {
+  const color = COLORS[type];
+  if (type === 'button') {
+    return merged(
+      box(0.16, 0.02, 0.2, 0, -0.004, 0, 0xb4b3b0), bone([-0.05, 0, -0.03], [0, 0.17, 0], 0.008, 0.006, STEEL), bone([0.05, 0, -0.03], [0, 0.17, 0], 0.008, 0.006, STEEL), bone([0, 0, 0.07], [0, 0.17, 0], 0.008, 0.006, STEEL),
+      soft(0.07, 0.04, 0.09, 0, 0.18, 0, color), box(0.066, 0.008, 0.086, 0, 0.203, 0, SNOW), ...hut(0.17, -0.03),
+    );
+  }
+  const long = type === 'chair' ? 0.36 : 0.44;
+  const parts: Geometry[] = [
+    // The platform reaches into the hillside.
+    box(0.3, 0.16, long, 0, -0.073, 0, 0xb4b3b0), box(0.29, 0.006, long - 0.01, 0, 0.009, 0, SNOW),
+    // A long shell with rounded ends, windows along it, and snow on top.
+    soft(0.27, 0.05, long, 0, 0.178, 0, color, 0.45), soft(0.276, 0.02, long * 0.82, 0, 0.18, 0, PANE), soft(0.24, 0.014, long * 0.92, 0, 0.206, 0, SNOW, 0.45), box(0.25, 0.008, long * 0.94, 0, 0.152, 0, 0xe9edf3),
+    soft(0.05, 0.03, 0.07, 0.03, 0.216, -long * 0.18, 0xe9edf3),
+  ];
+  for (let z = -long * 0.38; z <= long * 0.39; z += 0.045) parts.push(box(0.279, 0.021, 0.004, 0, 0.18, z, color));
+  for (const z of [-long * 0.3, long * 0.3]) parts.push(soft(0.034, 0.16, 0.05, 0, 0.075, z, STEEL), box(0.06, 0.01, 0.075, 0, 0.012, z, IRON));
+  for (const x of [-0.1, -0.05, 0.05, 0.1]) parts.push(ball(0.006, x, 0.146, 0.05, GLASS, 6));
+  // Gates where people wait.
+  for (const x of [-0.135, -0.1, -0.065]) parts.push(box(0.004, 0.032, 0.03, x, 0.027, -long * 0.42, RUBBER), box(0.026, 0.004, 0.004, x + 0.014, 0.034, -long * 0.42, 0xe0402f));
+  return merged(...parts, ...hut(0.205, 0));
+}
+
+/** The small house of the person who runs the lift. */
+const hut = (x: number, z: number): Geometry[] => [
+  box(0.084, 0.16, 0.1, x, -0.05, z, 0x8f8b86), box(0.08, 0.075, 0.094, x, 0.064, z, 0xb5713f),
+  ...[0.04, 0.055, 0.07, 0.085].map(y => box(0.082, 0.0016, 0.096, x, y, z, 0x7a4a26)),
+  box(0.05, 0.03, 0.098, x, 0.074, z, GLASS), box(0.004, 0.032, 0.1, x, 0.074, z, 0xf3ead8), box(0.084, 0.03, 0.05, x, 0.074, z + 0.012, GLASS), box(0.085, 0.056, 0.026, x, 0.055, z - 0.028, 0x5c3a24),
+  painted(new THREE.BoxGeometry(0.104, 0.008, 0.12).rotateZ(-0.13).translate(x, 0.11, z), 0x4b3a33), painted(new THREE.BoxGeometry(0.1, 0.011, 0.114).rotateZ(-0.13).translate(x + 0.001, 0.119, z), SNOW),
+];
+
+/** Built once; every lift of a kind uses the same ones. */
+export const TOWERS = Object.fromEntries((Object.keys(COLORS) as LiftType[]).map(t => [t, tower(t)])) as Record<LiftType, Geometry>;
+export const STATIONS = Object.fromEntries((Object.keys(COLORS) as LiftType[]).map(t => [t, station(t)])) as Record<LiftType, Geometry>;
+
+/** The big wheel the cable runs around. */
+export const WHEEL: Geometry = merged(
+  painted(new THREE.TorusGeometry(REACH - 0.004, 0.005, 6, 28).rotateX(Math.PI / 2), RUBBER), painted(new THREE.CylinderGeometry(0.014, 0.014, 0.016, 12), IRON),
+  ...[0, 1, 2].map(i => painted(new THREE.BoxGeometry(REACH * 2 - 0.012, 0.005, 0.008).rotateY((i * Math.PI) / 3), 0xf2c200)),
+);
+/** Everything that is shared, and must not be thrown away with a single lift. */
+export const SHARED: Geometry[] = [...Object.values(CARRIERS), ...Object.values(FAR_CARRIERS), ...Object.values(TOWERS), ...Object.values(STATIONS), WHEEL];

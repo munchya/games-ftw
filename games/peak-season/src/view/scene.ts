@@ -55,11 +55,11 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   const cloud = new THREE.Color(0xc3ccd8);
   const [haze, nightHaze] = [new THREE.Color(0xcfe2f4), new THREE.Color(0x24335c)];
 
-  const camera = new THREE.PerspectiveCamera(38, FIT_ASPECT, 0.3, 400);
+  const camera = new THREE.PerspectiveCamera(38, FIT_ASPECT, 0.2, 400);
   const controls = new MapControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.12;
-  controls.minDistance = 3;
+  controls.minDistance = 1.7;
   controls.maxDistance = 95;
   controls.maxPolarAngle = 1.38;
   controls.zoomToCursor = true;
@@ -76,7 +76,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
     camera.position.add(shift);
     const [cx, cz] = [camera.position.x / SCALE, camera.position.z / SCALE];
     if (terrain.inside({ x: cx, z: cz })) {
-      camera.position.y = Math.max(camera.position.y, terrain.height(cx, cz) * SCALE + 0.5);
+      camera.position.y = Math.max(camera.position.y, terrain.height(cx, cz) * SCALE + 0.3);
     }
   };
 
