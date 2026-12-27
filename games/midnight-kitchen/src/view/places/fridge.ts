@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hdr } from '../bake';
-import { chilled, dressed, film, ramp, sheet } from '../textures';
+import { calm, chilled, dressed, film, ramp, sheet } from '../textures';
 import { glowLamp, group, mainLamp, many, matte, mesh, metal, type Place, spread, sticker, turned } from './common';
 
 /** Inner sides of the cabinet; close, so the walls are always in view. */
@@ -12,7 +12,7 @@ const WIDTH = RIGHT - LEFT;
 
 /** The glass shelf the game is played on, in its steel frame, with the drawers below its front edge. */
 function shelf(): THREE.Object3D[] {
-  const glass = mesh(new THREE.BoxGeometry(WIDTH, 0.3, 17.4), dressed(chilled(1024, 0x8fb2c6), [3.4, 2.1], 2), MIDDLE, -0.15, 4.3);
+  const glass = mesh(new THREE.BoxGeometry(WIDTH, 0.3, 17.4), dressed(calm(chilled(1024, 0x8fb2c6), 0.55, 0.9), [3.4, 2.1], 1.2), MIDDLE, -0.15, 4.3);
   glass.castShadow = false;
   // Frost creeping in from the walls, wires showing through, and shadows of what is below.
   const cold = film(1536, 960, (u, v, broad, fine, grit) => {

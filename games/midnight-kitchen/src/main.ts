@@ -29,7 +29,7 @@ function start(kitchen: Kitchen): void {
   });
   const sound = new Sound(storage);
   const flash = document.querySelector<HTMLElement>('#flash')!;
-  const sel: Selection = { tile: null, preview: null, power: null, aim: null };
+  const sel: Selection = { tile: null, preview: null, build: null, power: null, aim: null };
   let time = 0;
   const loop = new Loop(() => {
     game.step();
@@ -62,7 +62,7 @@ function start(kitchen: Kitchen): void {
     menu.open(playing && !game.over ? game : null);
   };
 
-  const panel = new Panel(stage, () => game, loop, sel, sound, {
+  const panel = new Panel(stage, () => game, loop, sel, sound, kitchen.portraits(), {
     restart() {
       storeGame(storage, null);
       enter(newGame({ map: game.track.id, difficulty: game.difficulty }));
@@ -120,6 +120,11 @@ function start(kitchen: Kitchen): void {
       if (spot) panel.usePower(spot);
       return;
     }
+    if (sel.build) {
+      const place = pickTile(...onCanvas(event), kitchen.camera, game.towers);
+      if (place) panel.place(place);
+      return;
+    }
     const tile = pickTile(...onCanvas(event), kitchen.camera, game.towers);
     panel.select(tile && game.track.isBuildable(tile.x, tile.y) ? tile : null);
   });
@@ -155,6 +160,7 @@ function start(kitchen: Kitchen): void {
     if (events.some(e => e.type === 'leaked')) {
       flash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
     }
+    kitchen.lightTiles(sel.build !== null);
     world.sync(view, sel, time);
     kitchen.setBites(RULES.startLives - view.lives);
     kitchen.render();

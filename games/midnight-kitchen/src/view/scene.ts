@@ -8,8 +8,9 @@ import { setReflections } from './bake';
 import { PLACES } from './places';
 import { glowLamp, matte, mesh, type Place } from './places/common';
 import { createPost } from './post';
-import { dressed, sticky } from './textures';
-import { tilePads } from './tiles';
+import { calm, dressed, sticky } from './textures';
+import { type Portraits, portraits } from './portraits';
+import { lightPads, tilePads } from './tiles';
 import { zoneModels } from './zones';
 
 export interface Kitchen {
@@ -17,6 +18,10 @@ export interface Kitchen {
   camera: THREE.PerspectiveCamera;
   /** Shows another map. */
   setMap(track: Track): void;
+  /** Makes the tiles for towers easier to see. */
+  lightTiles(lit: boolean): void;
+  /** Pictures of the towers; ask before the first frame. */
+  portraits(): Portraits;
   /** Shows the bites the bugs have taken out of the cake. */
   setBites(eaten: number): void;
   resetCamera(): void;
@@ -33,7 +38,7 @@ const FIT_ASPECT = 1.72;
 /** The sticky trails of a map: a thin spill at the edge and a thicker, glossier run down the middle. */
 function trails(track: Track, look: Place['trail']): THREE.Group {
   const group = new THREE.Group();
-  const painting = sticky(512, look.color, look.seeds ?? null);
+  const painting = calm(sticky(512, look.color, look.seeds ?? null), 0.45, 0.85);
   const layers = [
     { width: 0.76, height: 0.045, tint: 0x9a8a80 },
     { width: 0.56, height: 0.06, tint: 0xffffff },
@@ -254,6 +259,7 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
   scene.add(cakeGroup);
   /** Made when first shown, then kept: building one takes a moment. */
   const sets = new Map<MapId, THREE.Group>();
+  const pads: THREE.InstancedMesh[] = [];
 
   const camera = new THREE.PerspectiveCamera(40, FIT_ASPECT, 0.1, 150);
   const post = createPost(renderer, scene, camera);
@@ -285,7 +291,9 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
     setMap(track) {
       const place = PLACES[track.id];
       if (!sets.has(track.id)) {
-        const set = new THREE.Group().add(...place.build(), trails(track, place.trail), ...zoneModels(track), ...tilePads(track, place.pads));
+        const tiles = tilePads(track, place.pads);
+        pads.push(...tiles);
+        const set = new THREE.Group().add(...place.build(), trails(track, place.trail), ...zoneModels(track), ...tiles);
         sets.set(track.id, set);
         scene.add(set);
       }
@@ -295,6 +303,8 @@ export function createKitchen(canvas: HTMLCanvasElement): Kitchen {
       const { x, y } = track.map.cake;
       cakeGroup.position.set(x, 0, y);
     },
+    lightTiles: lit => lightPads(pads, lit),
+    portraits: () => portraits(renderer),
     setBites(eaten) {
       bites.forEach((bite, i) => {
         bite.visible = i >= eaten;

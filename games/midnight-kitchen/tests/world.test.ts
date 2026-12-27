@@ -4,7 +4,7 @@ import { Game } from '../src/sim/game';
 import { type Selection, World } from '../src/view/world';
 import { place } from './helpers';
 
-const nothing: Selection = { tile: null, preview: null, power: null, aim: null };
+const nothing: Selection = { tile: null, preview: null, build: null, power: null, aim: null };
 
 function setup() {
   const scene = new Scene();
@@ -119,4 +119,23 @@ test('a tower turns to a bug before it fires', () => {
   // The bug is straight up the map, which is -z.
   const { y } = models().find(m => m.getObjectByName('head'))!.getObjectByName('head')!.rotation;
   expect(Math.abs(y)).toBeCloseTo(Math.PI, 1);
+});
+
+test('a tower chosen from the bar shows on the tile under the pointer, only where it can go', () => {
+  const { world, game, models } = setup();
+  const at = (x: number, y: number): Selection => ({ ...nothing, build: 'frost', aim: { x, y } });
+  const shown = () => models().filter(m => m.visible);
+  world.sync(game, at(2.3, 1.8), 0);
+  expect(shown()).toHaveLength(1);
+  expect([shown()[0].position.x, shown()[0].position.z]).toEqual([2, 2]);
+  // On the trail, on the stove where ice melts, off the grid, and on another tower.
+  game.build('arrow', 8, 8);
+  world.sync(game, nothing, 0.1);
+  const standing = shown().length;
+  for (const [x, y] of [[2, 1], [15, 4], [-4, 3], [8, 8]]) {
+    world.sync(game, at(x, y), 0.2);
+    expect(shown()).toHaveLength(standing);
+  }
+  world.sync(game, nothing, 0.3);
+  expect(models()).toHaveLength(standing);
 });

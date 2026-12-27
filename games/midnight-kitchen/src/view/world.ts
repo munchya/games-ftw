@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { COLS, ROWS } from '../data/maps';
 import { POWERS } from '../data/powers';
 import type { Enemy, Game, Tower } from '../sim/game';
 import { ROUTE_NAMES, type Track } from '../sim/path';
@@ -12,6 +13,8 @@ export interface Selection {
   tile: Point | null;
   /** Tower kind being considered for the selected tile. */
   preview: TowerKind | null;
+  /** Tower chosen from the bar, to be placed with the next click. */
+  build: TowerKind | null;
   /** Power about to be used, and the spot under the pointer. */
   power: AimedPower | null;
   aim: Point | null;
@@ -116,6 +119,9 @@ export class World {
   private readonly marker = marker();
   private readonly range = rangeRing(0x9fe3ff, 0xcdf2ff);
   private readonly targets: Record<AimedPower, THREE.Object3D> = { freeze: rangeRing(0x5cc4ff, 0xc8f0ff), blast: rangeRing(0xff8a3c, 0xffd9a8) };
+  /** The tower about to be placed, shown where it would go. */
+  private ghost: { kind: TowerKind; rig: TowerRig } | null = null;
+  private readonly refused = refusal();
   /** Kept per map, so going back to one costs nothing. */
   private readonly allWays = new Map<MapId, Ways>();
   private ways!: Ways;
@@ -123,7 +129,7 @@ export class World {
   private time = 0;
 
   constructor(private readonly scene: THREE.Scene) {
-    scene.add(this.root, this.marker, this.range, this.targets.freeze, this.targets.blast);
+    scene.add(this.root, this.marker, this.refused, this.range, this.targets.freeze, this.targets.blast);
   }
 
   /** `timeSeconds` is game time, so that everything stands still while paused. */
@@ -213,7 +219,7 @@ export class World {
 
     view.web.visible = webbed;
     // Tears away over the last moment.
-    view.web.scale.setScalar(Math.min(1, tower.webbedLeft * 4) + 0.001);
+    view.web.scale.set(1.15, 1.5, 1.15).multiplyScalar(Math.min(1, tower.webbedLeft * 4) + 0.001);
 
     const { rushLeft } = game;
     const pulse = Math.sin(time * 14 + tower.id);
@@ -341,7 +347,36 @@ export class World {
     }
   }
 
-  private syncSelection(game: Game, { tile, preview, power, aim }: Selection): void {
+  /** Shows the chosen tower on the tile under the pointer, or that it can not go there; returns that tile if it can. */
+  private syncGhost(game: Game, { build, aim }: Selection): Point | null {
+    const at = build && aim ? { x: Math.round(aim.x), y: Math.round(aim.y) } : null;
+    const inside = at !== null && at.x >= 0 && at.x < COLS && at.y >= 0 && at.y < ROWS;
+    const free = inside && !game.towerAt(at.x, at.y);
+    const fits = free && game.track.canBuild(build!, at.x, at.y);
+    this.refused.visible = free && !fits;
+    if (this.refused.visible) this.refused.position.set(at!.x, 0.1, at!.y);
+    if (this.ghost && this.ghost.kind !== build) {
+      this.scene.remove(this.ghost.rig.model);
+      this.ghost.rig.dispose();
+      this.ghost = null;
+    }
+    if (build && !this.ghost) {
+      this.ghost = { kind: build, rig: towerRig(build, 0) };
+      this.scene.add(this.ghost.rig.model);
+    }
+    if (!this.ghost) return null;
+    this.ghost.rig.model.visible = fits;
+    if (!fits) return null;
+    // Held a little above the tile until it is placed.
+    this.ghost.rig.model.position.set(at!.x, 0.14, at!.y);
+    return at;
+  }
+
+  private syncSelection(game: Game, sel: Selection): void {
+    const { preview, power, aim, build } = sel;
+    const spot = this.syncGhost(game, sel);
+    const tile = spot ?? sel.tile;
+    const wanted = spot ? build : preview;
     for (const kind of ['freeze', 'blast'] as const) {
       const target = this.targets[kind];
       target.visible = kind === power && aim !== null;
@@ -356,8 +391,8 @@ export class World {
     const tower = game.towerAt(tile.x, tile.y);
     const stats = tower
       ? game.track.statsAt(tower.kind, tower.level, tile.x, tile.y)
-      : preview && game.track.canBuild(preview, tile.x, tile.y)
-        ? game.track.statsAt(preview, 0, tile.x, tile.y)
+      : wanted && game.track.canBuild(wanted, tile.x, tile.y)
+        ? game.track.statsAt(wanted, 0, tile.x, tile.y)
         : null;
     if (!stats) return;
     this.range.visible = true;
@@ -380,6 +415,20 @@ function marker(): THREE.Object3D {
   const frame = flat(new THREE.RingGeometry(0.6, 0.68, 4, 1, Math.PI / 4), 0xfff0c2, 0.95);
   frame.position.y = 0.01;
   group.add(frame);
+  group.visible = false;
+  return group;
+}
+
+/** A red cross over a tile. */
+function refusal(): THREE.Object3D {
+  const group = new THREE.Group();
+  group.add(flat(new THREE.PlaneGeometry(0.94, 0.94), 0xff2a2a, 0.34));
+  for (const turn of [1, -1]) {
+    const bar = flat(new THREE.PlaneGeometry(0.8, 0.12), 0xfff0f0, 0.95);
+    bar.rotation.y = (turn * Math.PI) / 4;
+    bar.position.y = 0.01;
+    group.add(bar);
+  }
   group.visible = false;
   return group;
 }

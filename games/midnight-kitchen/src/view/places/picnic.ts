@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hdr } from '../bake';
-import { dressed, film, gingham, ramp, sheet, turf, wicker } from '../textures';
+import { calm, dressed, film, gingham, ramp, sheet, turf, wicker } from '../textures';
 import { glowLamp, group, mainLamp, many, matte, mesh, type Place, spread, turned } from './common';
 
 /** The cloth ends half a tile past whole tiles, so its checks line up with them. */
@@ -13,7 +13,7 @@ function cloth(): THREE.Object3D[] {
   const depth = CLOTH.front - CLOTH.back;
   const x = (CLOTH.left + CLOTH.right) / 2;
   const z = (CLOTH.back + CLOTH.front) / 2;
-  const top = new THREE.Mesh(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2), dressed(gingham(768, 0xf1e6d2, 0xb5443c), [width / 2, depth / 2], 1.6));
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2), dressed(calm(gingham(768, 0xf1e6d2, 0xb5443c), 0.6, 0.9), [width / 2, depth / 2], 1.1));
   top.position.set(x, 0, z);
   top.receiveShadow = true;
   const hem = mesh(new THREE.BoxGeometry(width + 0.3, 0.1, depth + 0.3), matte(0xf3e9d8, 0.95), x, -0.06, z);
@@ -30,7 +30,7 @@ function cloth(): THREE.Object3D[] {
 }
 
 function meadow(): THREE.Object3D[] {
-  const ground = mesh(new THREE.PlaneGeometry(112, 84).rotateX(-Math.PI / 2), dressed(turf(768), [14, 10.5], 3), 10, -0.14, 5);
+  const ground = mesh(new THREE.PlaneGeometry(112, 84).rotateX(-Math.PI / 2), dressed(calm(turf(768), 0.7, 0.92), [14, 10.5], 2), 10, -0.14, 5);
   ground.castShadow = false;
   const uneven = film(512, 384, (_u, _v, broad, fine, grit) => (broad > 0.52 ? { color: 0xe0c050, alpha: ramp(broad, 0.52, 0.72) * 0.3 * fine } : { color: 0x12240e, alpha: ramp(1 - broad, 0.48, 0.7) * (0.35 + grit * 0.2) }));
   const outside = (x: number, z: number) => x < CLOTH.left - 0.5 || x > CLOTH.right + 0.5 || z < CLOTH.back - 0.35 || z > CLOTH.front + 0.35;
