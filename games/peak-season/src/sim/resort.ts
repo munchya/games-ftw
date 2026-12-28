@@ -2,7 +2,7 @@ import { seeded } from '../../../shared/random';
 import { JOIN_RAIL, PARKING, TRAIN, type Way, WAY_NAMES, WAYS } from '../data/travel';
 import { NIGHT, SKIES, SNOW, WEAR } from '../data/weather';
 import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS, MOUNTAIN_REACH, VILLAGE_GROWS } from '../data/buildings';
-import { CROWD, GUEST_KINDS, type GuestKind, GUESTS, likesOf, MOOD, NEEDS } from '../data/guests';
+import { BOARD, boards, CROWD, enjoys, GUEST_KINDS, type GuestKind, GUESTS, MOOD, NEEDS } from '../data/guests';
 import { AVALANCHE, POWDER, REPAIR, TOUR } from '../data/hazards';
 import { LIFT_TYPES, LIFTS, type LiftType } from '../data/lifts';
 import { KOPAONIK, type Mountain, OLD_VILLAGE } from '../data/mountains';
@@ -651,7 +651,7 @@ export class Resort {
       group.left--;
       return group.line;
     }
-    if (this.luck() > POWDER.chance[guest.kind]) return null;
+    if (this.luck() > POWDER.chance[guest.kind] * (boards(guest) ? BOARD.powder : 1)) return null;
     const { places } = this.network;
     // A place can be large, so the line has to start right here.
     const lines = this.powder.filter(l => !l.tour && l.from === guest.place && distance(l.path[0], guest.at) < 120 && places[l.to]);
@@ -1246,14 +1246,14 @@ export class Resort {
     if (this.random() < NEEDS.rental[kind]) {
       const shop = this.withRoom('rental');
       if (shop) guest.rental = shop.id;
-      else this.upset(guest, MOOD.noSkis, 'There is nowhere to rent skis.', { kind: 'rental' });
+      else this.upset(guest, MOOD.noSkis, boards(guest) ? 'There is nowhere to rent a snowboard.' : 'There is nowhere to rent skis.', { kind: 'rental' });
     }
     if (kind === 'beginner' && this.random() < NEEDS.lesson) {
       const school = this.withRoom('school');
       if (school) {
         guest.school = school.id;
         guest.mood += MOOD.lesson;
-        this.note(guest, 'My first ski lesson!', 1);
+        this.note(guest, boards(guest) ? 'My first snowboard lesson!' : 'My first ski lesson!', 1);
       }
     }
     const { pass } = this.business.prices;
@@ -1434,7 +1434,7 @@ export class Resort {
 
   private appeal(guest: Guest, edge: Edge): number {
     const enjoy = (e: Edge): number =>
-      e.kind === 'ski' ? ((likesOf(guest.kind, e.slope) ?? 0) ** 2 * (guest.seen.has(e.slope.id) ? 1 : 1.8)) / (1 + crowded(e) * CROWD.avoid) : 0;
+      e.kind === 'ski' ? (enjoys(guest, e.slope) ** 2 * (guest.seen.has(e.slope.id) ? 1 : 1.8)) / (1 + crowded(e) * CROWD.avoid) : 0;
     // Nobody knows how full the open mountain is.
     const crowded = (e: Extract<Edge, { kind: 'ski' }>): number => (e.slope.use === 'powder' ? 0 : pressure(e.slope as SlopeState));
     if (edge.kind === 'ski') return 0.02 + enjoy(edge);
@@ -1443,7 +1443,7 @@ export class Resort {
     const ride = distance(guest.at, edge.lift.bottom);
     // Lifts at the other end of the village are less tempting.
     const wait = this.waitSeconds(this.liftOf(edge.lift)) + (ride > CROWD.bus.from ? ride / CROWD.bus.speed / CROWD.timeScale : 0);
-    return (best / (1 + (wait / 12) ** 2)) * (this.liftOf(edge.lift).broken === null ? 1 : 0.03);
+    return (best / (1 + (wait / 12) ** 2)) * (edge.lift.type === 'button' && boards(guest) ? BOARD.button : 1) * (this.liftOf(edge.lift).broken === null ? 1 : 0.03);
   }
 
   private liftOf(lift: Lift): LiftState {
@@ -1582,6 +1582,7 @@ export class Resort {
         guest.at = { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f };
         if (f < 1) return;
         if (edge.kind === 'ride') guest.runs++;
+        if (lift.type === 'button' && boards(guest)) guest.thought = 'Button lifts are hard work on a snowboard.';
         this.arriveAt(guest, edge.to);
         return;
       }
@@ -1659,7 +1660,7 @@ export class Resort {
     const cover = this.cover(slope);
     // Half worn is still fine to ski.
     const smooth = clamp(1.5 - wear * 1.5, 0, 1) * (0.4 + 0.6 * cover);
-    const liked = likesOf(guest.kind, slope) ?? 0;
+    const liked = enjoys(guest, slope);
     const share = Math.min(1, (edge.end - edge.start) / 900);
     const known = guest.seen.has(slope.id) ? MOOD.repeat : 1;
     guest.mood += (liked * (0.65 + 0.35 * smooth) - 0.35) * MOOD.run * share * known;
@@ -1668,6 +1669,7 @@ export class Resort {
       this.note(guest, 'We raced down on sledges and laughed all the way!', 1);
     } else if (slope.use === 'park' && liked > 0.7) this.note(guest, 'I landed my first big jump in the snow park!', 1);
     else if (liked > 0.7) this.note(guest, `Loved ${slope.name}!`, 1);
+    else if (slope.color === 'green' && guest.kind !== 'beginner' && boards(guest)) guest.thought = `${slope.name} is so flat that I had to push my board.`;
     else if (liked < 0.5) guest.thought = `That ${slope.color} slope was too easy for me.`;
     if (!guest.seen.has(slope.id)) {
       guest.seen.add(slope.id);

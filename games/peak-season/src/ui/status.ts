@@ -66,7 +66,7 @@ const SPECS: Spec[] = [
   },
   { name: 'Hotel beds', more: 'budgetHotel', fullIsGood: true, read: resort => filled(resort, Object.keys(HOTELS) as BuildingType[], 'taken') },
   { name: 'Restaurant tables', more: 'restaurant', read: resort => filled(resort, ['restaurant', 'mountainRestaurant'], 'seats taken') },
-  { name: 'Rental skis', more: 'rental', read: resort => filled(resort, ['rental'], 'rented') },
+  { name: 'Skis and boards', more: 'rental', read: resort => filled(resort, ['rental'], 'rented') },
   { name: 'Ski school', more: 'school', read: resort => filled(resort, ['school'], 'pupils') },
   {
     name: 'Slope condition',

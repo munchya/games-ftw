@@ -27,7 +27,12 @@ interface Pose {
   tip: Joint | null;
   /** Distance between the feet. */
   stance: number;
+  /** How far the head is turned to the left. */
+  look?: number;
 }
+
+/** What they have on their feet. */
+type Kit = 'skis' | 'board' | 'nothing';
 
 /** Bent knees, body forward, hands in front: ready for the next turn. */
 const SKIING: Pose = { feet: [0.012, 0], knee: [0.031, 0.014], hip: [0.049, -0.009], neck: [0.08, 0.013], head: 0.006, elbow: [0.03, 0.061, 0.004], hand: [0.029, 0.052, 0.027], tip: [0.037, 0.012, -0.03], stance: 0.0115 };
@@ -35,6 +40,17 @@ const SKIING: Pose = { feet: [0.012, 0], knee: [0.031, 0.014], hip: [0.049, -0.0
 const STANDING: Pose = { feet: [0.012, 0], knee: [0.032, 0.004], hip: [0.053, -0.001], neck: [0.088, 0.001], head: 0.003, elbow: [0.027, 0.066, -0.004], hand: [0.03, 0.054, 0.015], tip: [0.034, 0.003, 0.021], stance: 0.0105 };
 /** On a chair. 0 is the seat. */
 const SITTING: Pose = { feet: [-0.026, 0.026], knee: [0.007, 0.022], hip: [0.009, -0.009], neck: [0.044, -0.014], head: 0.003, elbow: [0.02, 0.023, 0.002], hand: [0.012, 0.022, 0.022], tip: null, stance: 0.0095 };
+
+/** On a snowboard they stand sideways, feet apart, arms out for balance, and look over the shoulder. */
+const BOARDING: Pose = { feet: [0.012, 0], knee: [0.029, 0.013], hip: [0.045, -0.01], neck: [0.077, 0.006], head: 0.004, elbow: [0.034, 0.062, 0.004], hand: [0.047, 0.053, 0.01], tip: null, stance: 0.019, look: 1.15 };
+/** The same, but upright: in the queue and on a button lift. */
+const WAITING: Pose = { feet: [0.012, 0], knee: [0.032, 0.005], hip: [0.052, -0.002], neck: [0.087, 0.001], head: 0.003, elbow: [0.027, 0.066, -0.002], hand: [0.03, 0.053, 0.012], tip: null, stance: 0.017, look: 1 };
+
+/** A snowboard lying flat, its nose toward +x: round, turned-up ends and a stripe. */
+function snowboard(y: number): Geometry {
+  const ends = [-1, 1].map(x => painted(new THREE.CylinderGeometry(0.0098, 0.0098, 0.0028, 10).rotateZ(x * 0.38).translate(x * 0.049, y + 0.0026, 0), WHITE));
+  return merged(box(0.092, 0.0028, 0.0184, 0, y, 0, WHITE), ...ends, box(0.024, 0.003, 0.0187, 0, y + 0.0002, 0, SEAM), box(0.07, 0.003, 0.003, 0, y + 0.0003, 0, PANEL));
+}
 
 interface Figure {
   /** These three take a color of their own for each person. */
@@ -45,12 +61,15 @@ interface Figure {
   rest: Geometry;
 }
 
-function figure({ feet, knee, hip, neck, head, elbow, hand, tip, stance }: Pose): Figure {
+function figure({ feet, knee, hip, neck, head, elbow, hand, tip, stance, look = 0 }: Pose, kit: Kit = 'skis'): Figure {
   const at = ([y, z]: [number, number], x: number): Joint => [x, y, z];
   const part = (a: [number, number], b: [number, number], f: number): [number, number] => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
   const sides = [-1, 1];
   const [chest, waist] = [part(hip, neck, 0.72), part(hip, neck, 0.22)];
   const [hy, hz] = [neck[0] + 0.0165, neck[1] + head];
+
+  /** Turns a part of the head to where they look. */
+  const turned = (g: Geometry): Geometry => (look ? g.translate(0, 0, -hz).rotateY(look).translate(0, 0, hz) : g);
 
   // The body is wider than it is deep.
   const torso = [
@@ -84,11 +103,12 @@ function figure({ feet, knee, hip, neck, head, elbow, hand, tip, stance }: Pose)
   const ski = feet[0] - 0.0105;
   const gear = merged(
     // Helmet with a rim, ear pads and vents.
-    painted(new THREE.SphereGeometry(0.0168, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56).rotateX(-0.22).translate(0, hy + 0.0025, hz - 0.0015), WHITE),
+    ...[painted(new THREE.SphereGeometry(0.0168, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56).rotateX(-0.22).translate(0, hy + 0.0025, hz - 0.0015), WHITE),
     painted(new THREE.TorusGeometry(0.0162, 0.0016, 5, 14).rotateX(Math.PI / 2 - 0.22).translate(0, hy + 0.001, hz - 0.001), PANEL),
-    ...sides.flatMap(x => [ball(0.0055, x * 0.0137, hy - 0.004, hz - 0.002, PANEL, 6), box(0.0018, 0.002, 0.011, x * 0.005, hy + 0.0187, hz - 0.002, SEAM)]),
+    ...sides.flatMap(x => [ball(0.0055, x * 0.0137, hy - 0.004, hz - 0.002, PANEL, 6), box(0.0018, 0.002, 0.011, x * 0.005, hy + 0.0187, hz - 0.002, SEAM)])].map(turned),
+    ...(kit === 'board' ? [snowboard(ski)] : []),
     // Skis with a waist, turned-up tips and a stripe.
-    ...sides.flatMap(x => [
+    ...(kit !== 'skis' ? [] : sides).flatMap(x => [
       box(0.0082, 0.0026, 0.05, x * stance, ski, 0.004, WHITE), box(0.0094, 0.0026, 0.036, x * stance, ski, 0.045, WHITE), box(0.009, 0.0026, 0.028, x * stance, ski, -0.034, WHITE), box(0.0036, 0.0028, 0.03, x * stance, ski + 0.0003, 0.045, SEAM),
       painted(new THREE.BoxGeometry(0.0088, 0.0024, 0.013).rotateX(-0.42).translate(x * stance, ski + 0.0026, 0.0685), WHITE), painted(new THREE.BoxGeometry(0.0062, 0.0022, 0.007).rotateX(-0.75).translate(x * stance, ski + 0.0072, 0.077), PANEL),
     ]),
@@ -96,17 +116,19 @@ function figure({ feet, knee, hip, neck, head, elbow, hand, tip, stance }: Pose)
 
   const [gy, gz] = [hy + 0.0005, hz + 0.0135];
   const rest = merged(
-    ball(0.0142, 0, hy, hz, SKIN, 10), ball(0.0026, 0, hy - 0.0045, hz + 0.0145, SKIN, 5),
+    ...[ball(0.0142, 0, hy, hz, SKIN, 10), ball(0.0026, 0, hy - 0.0045, hz + 0.0145, SKIN, 5),
     // Goggles: frame, mirrored glass and the band around the helmet.
     soft(0.0215, 0.0095, 0.006, 0, gy, gz, DARK, 0.45), soft(0.0185, 0.0068, 0.004, 0, gy, gz + 0.0022, 0xf0913a, 0.45), box(0.0085, 0.0062, 0.0042, 0.0042, gy, gz + 0.0023, 0x8a4fd0),
-    painted(new THREE.TorusGeometry(0.0172, 0.0013, 5, 16).rotateX(Math.PI / 2 - 0.1).translate(0, hy + 0.0035, hz - 0.001), DARK),
+    painted(new THREE.TorusGeometry(0.0172, 0.0013, 5, 16).rotateX(Math.PI / 2 - 0.1).translate(0, hy + 0.0035, hz - 0.001), DARK)].map(turned),
     ...sides.flatMap(x => {
       const palm: Joint = [x * hand[0], hand[1], hand[2]];
       return [
         ball(0.0056, ...palm, DARK, 7), bone([palm[0], palm[1] + 0.001, palm[2] - 0.004], [palm[0], palm[1] + 0.001, palm[2] - 0.0065], 0.0056, 0.0056, 0x4a5268, 7),
         // Boots with buckles, and bindings.
         soft(0.0118, 0.013, 0.0145, x * stance, feet[0] + 0.004, feet[1] - 0.001, DARK), soft(0.0112, 0.008, 0.023, x * stance, feet[0] - 0.003, feet[1] + 0.003, DARK), box(0.0122, 0.0014, 0.006, x * stance, feet[0] + 0.006, feet[1] + 0.004, POLE), box(0.0116, 0.0014, 0.005, x * stance, feet[0], feet[1] + 0.01, POLE),
-        box(0.0085, 0.004, 0.007, x * stance, feet[0] - 0.0075, feet[1] + 0.0165, 0xd8392b), box(0.0085, 0.005, 0.007, x * stance, feet[0] - 0.007, feet[1] - 0.012, 0xd8392b),
+        ...(kit === 'skis' ? [box(0.0085, 0.004, 0.007, x * stance, feet[0] - 0.0075, feet[1] + 0.0165, 0xd8392b), box(0.0085, 0.005, 0.007, x * stance, feet[0] - 0.007, feet[1] - 0.012, 0xd8392b)] : []),
+        // Snowboard bindings have a high back.
+        ...(kit === 'board' ? [box(0.0125, 0.017, 0.0024, x * stance, feet[0] + 0.004, feet[1] - 0.0095, 0xd8392b), box(0.0135, 0.0024, 0.02, x * stance, feet[0] - 0.0078, feet[1] + 0.001, 0x3a4256)] : []),
       ];
     }),
     ...(tip ? sides.flatMap(x => {
@@ -126,6 +148,28 @@ interface Model {
 const model = (build: () => Figure): Model => ({ near: build(), far: coarse(build) });
 
 export const FIGURES = { ski: model(() => figure(SKIING)), stand: model(() => figure(STANDING)), sit: model(() => figure(SITTING)) };
+
+/** Turned sideways, so that the nose of the board points to +z. */
+function sideways(pose: Pose): Figure {
+  const all = figure(pose, 'board');
+  for (const g of Object.values(all) as Geometry[]) g.rotateY(-Math.PI / 2);
+  return all;
+}
+/** Someone facing +z with the board somewhere else than under both feet. */
+function holding(pose: Pose, place: (board: Geometry) => Geometry): Figure {
+  const all = figure(pose, 'nothing');
+  return { ...all, gear: merged(all.gear, place(snowboard(0))) };
+}
+
+export const BOARDERS = {
+  ride: model(() => sideways(BOARDING)),
+  /** In the queue and on a button lift. */
+  wait: model(() => sideways(WAITING)),
+  /** Walking, with the board under one arm. */
+  carry: model(() => holding({ ...STANDING, tip: null }, board => board.rotateX(Math.PI / 2).rotateY(Math.PI / 2).rotateX(-0.22).translate(0.041, 0.047, 0.004))),
+  /** On a chair, with the board hanging from one foot. */
+  sit: model(() => holding(SITTING, board => board.rotateY(-Math.PI / 2 + 0.3).translate(-SITTING.stance, SITTING.feet[0] - 0.0105, SITTING.feet[1] + 0.008))),
+};
 
 /** Someone on a wooden sledge, facing +z. */
 export const SLEDGER = model(() => {
@@ -166,6 +210,8 @@ export class Crowd {
       mesh.frustumCulled = false;
       mesh.count = 0;
     }
+    // All parts of a person are at the same place.
+    for (const mesh of this.meshes) mesh.instanceMatrix = this.meshes[0].instanceMatrix;
     for (const mesh of this.meshes.slice(0, 3)) mesh.setColorAt(0, TROUSERS[0]);
   }
 
@@ -176,21 +222,29 @@ export class Crowd {
     this.count = 0;
   }
 
-  /** `id` decides on trousers, helmet and skis, so everyone keeps theirs. */
+  /** `id` decides on trousers, helmet and skis or board, so everyone keeps theirs. */
   add(matrix: THREE.Matrix4, color: THREE.Color, id: number): void {
     if (this.count >= this.most) return;
     const i = this.count++;
-    for (const mesh of this.meshes) mesh.setMatrixAt(i, matrix);
+    this.meshes[0].setMatrixAt(i, matrix);
     this.meshes[0].setColorAt(i, color);
     this.meshes[1].setColorAt(i, TROUSERS[(id * 5) % TROUSERS.length]);
     this.meshes[2].setColorAt(i, GEAR[(id * 3 + Math.floor(id / 8)) % GEAR.length]);
   }
 
   end(): void {
+    const { count } = this;
     for (const mesh of this.meshes) {
-      mesh.count = this.count;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.count = count;
+      mesh.visible = count > 0;
+    }
+    if (count === 0) return;
+    // Only what is used goes to the graphics card.
+    for (const values of [this.meshes[0].instanceMatrix, ...this.meshes.map(m => m.instanceColor)]) {
+      if (!values) continue;
+      values.clearUpdateRanges();
+      values.addUpdateRange(0, count * values.itemSize);
+      values.needsUpdate = true;
     }
   }
 }

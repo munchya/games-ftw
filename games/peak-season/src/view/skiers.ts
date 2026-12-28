@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { CROWD, type GuestKind, GUESTS } from '../data/guests';
+import { boards, CROWD, type GuestKind, GUESTS } from '../data/guests';
 import type { Guest, LiftState, Resort } from '../sim/resort';
 import { along } from '../sim/slope';
 import type { Terrain } from '../sim/terrain';
-import { Crowd, FIGURES, SLEDGER } from './figures';
+import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
 import type { LiftViews } from './lifts';
 import { parkSpots } from './slopes';
 import { SCALE } from './world';
@@ -32,7 +32,8 @@ export class SkierViews {
   private readonly standing = new Crowd(FIGURES.stand, CROWD.max);
   private readonly sitting = new Crowd(FIGURES.sit, CROWD.max);
   private readonly sledging = new Crowd(SLEDGER, CROWD.max);
-  private readonly crowds = [this.skiing, this.standing, this.sitting, this.sledging];
+  private readonly boarding = { ride: new Crowd(BOARDERS.ride, CROWD.max), wait: new Crowd(BOARDERS.wait, CROWD.max), carry: new Crowd(BOARDERS.carry, CROWD.max), sit: new Crowd(BOARDERS.sit, CROWD.max) };
+  private readonly crowds = [this.skiing, this.standing, this.sitting, this.sledging, ...Object.values(this.boarding)];
   private readonly puffs = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(0.02, 0),
     new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xdfeaff, emissiveIntensity: 0.35, transparent: true, opacity: 0.75, depthWrite: false }),
@@ -83,6 +84,7 @@ export class SkierViews {
       let air = 0;
       let sits = false;
       const { edge } = guest;
+      const board = boards(guest);
       if (guest.doing === 'skiing' && edge?.kind === 'ski') {
         const { path, length } = edge.slope;
         const at = edge.start + guest.done;
@@ -91,9 +93,9 @@ export class SkierViews {
         const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
         const { use } = edge.slope;
         sits = use === 'sledge';
-        const lean = sits ? 0.15 : TURNS[guest.kind].lean;
+        const lean = sits ? 0.15 : TURNS[guest.kind].lean * (board ? 1.25 : 1);
         // Long, even turns in deep snow.
-        const long = use === 'powder' ? 62 : sits ? 70 : TURNS[guest.kind].long;
+        const long = use === 'powder' ? 62 : sits ? 70 : TURNS[guest.kind].long * (board ? 1.2 : 1);
         // Wider slopes leave room for wider turns, and people spread out more.
         const wide = use === 'powder' ? 4.5 : sits ? 2 : use === 'park' ? 3 : TURNS[guest.kind].wide * Math.min(1.5, edge.slope.width / 36);
         const fade = Math.max(0, Math.min(1, at / 90, (length - at) / 90));
@@ -115,7 +117,7 @@ export class SkierViews {
             const f = (at - spots[k] - 5) / JUMP.long;
             const rail = k % 3 === 2;
             air = rail ? 3 : Math.sin(f * Math.PI) * JUMP.high * (0.7 + Math.abs(guest.lane) * 0.4) + 3 * (1 - f);
-            if (!rail && guest.kind === 'expert') angle += f * Math.PI * 2 * Math.sign(guest.lane || 1);
+            if (!rail && (guest.kind === 'expert' || (board && guest.lane > 0))) angle += f * Math.PI * 2 * Math.sign(guest.lane || 1);
             if (rail) angle += Math.PI / 2;
           }
         }
@@ -153,7 +155,9 @@ export class SkierViews {
       if (guest.doing === 'eating' || guest.bus || riding?.lift.type === 'gondola') continue;
       const drawn = seat ? Math.min(size, seat.sits ? seat.size : size) : size;
       matrix.compose(position, turn.setFromEuler(euler.set(pitch, angle, roll)), scale.setScalar(drawn));
-      const crowd = sits ? this.sledging : seat?.sits ? this.sitting : guest.doing === 'skiing' ? this.skiing : this.standing;
+      const crowd = sits ? this.sledging
+        : board ? this.boarding[seat?.sits ? 'sit' : guest.doing === 'skiing' ? 'ride' : seat || guest.doing === 'queuing' ? 'wait' : 'carry']
+        : seat?.sits ? this.sitting : guest.doing === 'skiing' ? this.skiing : this.standing;
       // Small differences, so a crowd isn't made of copies.
       crowd.add(matrix, color.set(GUESTS[guest.kind].color).offsetHSL(guest.lane * 0.045, 0, guest.lane * 0.09), guest.id);
       if (size > 0.1) this.drawn.set(guest.id, position.clone());

@@ -29,6 +29,35 @@ export function likesOf(kind: GuestKind, { color, use = 'ski' }: { color: SlopeC
   return plain !== undefined && use === 'park' ? { beginner: 0.25, regular: 0.85, expert: 1 }[kind] : plain;
 }
 
+/** Snowboarders: which part of each kind they are, and what they like more or less than skiers do. */
+export const BOARD = {
+  share: { beginner: 0.2, regular: 0.3, expert: 0.3 } satisfies Record<GuestKind, number>,
+  /** Beginners dare more in the snow park, the others love it. */
+  park: { beginner: 0.6, regular: 1, expert: 1 } satisfies Record<GuestKind, number>,
+  /** On flat green slopes a snowboard gets stuck. */
+  flat: 0.6,
+  /** Button lifts pull sideways between the legs, so they would rather take another lift. */
+  button: 0.5,
+  /** They are this much keener on leaving the slopes for powder. */
+  powder: 1.5,
+};
+
+/** Whether a guest came with a snowboard. It follows from who they are, so it never changes. */
+export function boards({ id, kind, tour }: { id: number; kind: GuestKind; tour?: boolean }): boolean {
+  return !tour && ((Math.imul(id, 2654435761) >>> 0) / 2 ** 32) < BOARD.share[kind];
+}
+
+/** How much one guest enjoys a slope: what their kind likes, and what is good or bad on a snowboard. */
+export function enjoys(guest: { id: number; kind: GuestKind; tour?: boolean }, slope: { color: SlopeColor; use?: SlopeUse }): number {
+  const liked = likesOf(guest.kind, slope);
+  if (liked === undefined) return 0;
+  if (!boards(guest) || slope.use === 'sledge') return liked;
+  if (slope.use === 'park') return BOARD.park[guest.kind];
+  if (slope.use === 'powder') return 1;
+  // Those who are still learning are glad about a flat slope.
+  return slope.color === 'green' && guest.kind !== 'beginner' ? liked * BOARD.flat : liked;
+}
+
 export const CROWD = {
   /** Most skiers simulated at once. */
   max: 600,

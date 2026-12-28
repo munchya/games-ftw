@@ -1,6 +1,6 @@
 import type { Loop } from '../../../shared/loop';
 import { BUILDING_TYPES, BUILDINGS, type BuildingType } from '../data/buildings';
-import { CROWD, GUESTS } from '../data/guests';
+import { boards, CROWD, GUESTS } from '../data/guests';
 import { LIFT_TYPES, LIFTS } from '../data/lifts';
 import { LIFT_COSTS, RESALE } from '../data/money';
 import { type BuiltUse, USES, WIDTHS } from '../data/slopes';
@@ -371,7 +371,7 @@ export class Hud {
         return free ? { text: 'Hungry, and too far from food', go: build } : { text: 'No free table to eat', go: build };
       }
       case 'rental':
-        return { text: 'No skis left to rent', go: build };
+        return { text: 'No skis or snowboards left to rent', go: build };
       case 'bumpy':
         return { text: 'Bumpy slopes, more groomers needed', go: build };
       case 'accident':
@@ -584,7 +584,7 @@ export class Hud {
       title = nameOf(guest.id);
       const mood = guest.mood > 0.75 ? 'delighted' : guest.mood > 0.5 ? 'happy' : guest.mood > 0.3 ? 'so-so' : 'fed up';
       const hotel = resort.buildings.find(b => b.id === guest.hotel);
-      facts.push(['Skis', guest.tour ? 'with touring skis' : { beginner: 'as a beginner', regular: 'well', expert: 'like a pro' }[guest.kind]], ['Mood', mood], ['Now', gone ? 'gone home' : asleep ? 'in the village for the night' : doing(guest)]);
+      facts.push([boards(guest) ? 'Snowboards' : 'Skis', guest.tour ? 'with touring skis' : { beginner: 'as a beginner', regular: 'well', expert: 'like a pro' }[guest.kind]], ['Mood', mood], ['Now', gone ? 'gone home' : asleep ? 'in the village for the night' : doing(guest)]);
       if (gone) facts.push(['Gives you', guest.tour ? 'no rating' : `${gone.stars.toFixed(1)} ★`]);
       else facts.push(['Lift rides', `${guest.runs}`], ['Came by', WAYS[guest.way].name.toLowerCase()], ['Stays', hotel ? `in the ${hotel.name.toLowerCase()}` : 'for the day']);
       if (!gone && !asleep && guest.doing === 'skiing') facts.push(['Speed', `${Math.round(guest.speed * 3.6)} km/h`]);

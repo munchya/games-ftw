@@ -24,7 +24,7 @@ export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
   luxuryHotel: { name: 'Luxury hotel', hint: 'Rooms for 210 rich guests, needs 3.7 stars', cost: 2_900_000, staff: 55, power: 380, radius: 42, where: 'village', room: 35 },
   restaurant: { name: 'Restaurant', hint: 'Feeds guests in the village', cost: 260_000, staff: 14, power: 80, radius: 20, where: 'village', room: 10 },
   mountainRestaurant: { name: 'Mountain hut', hint: 'Food at the end of a lift or slope', cost: 420_000, staff: 16, power: 110, radius: 20, where: 'mountain', room: 12 },
-  rental: { name: 'Ski rental', hint: 'Skis for guests without their own', cost: 180_000, staff: 7, power: 30, radius: 18, where: 'village', room: 60 },
+  rental: { name: 'Ski rental', hint: 'Skis and snowboards for guests without their own', cost: 180_000, staff: 7, power: 30, radius: 18, where: 'village', room: 60 },
   school: { name: 'Ski school', hint: 'Lessons that beginners love', cost: 220_000, staff: 16, power: 25, radius: 18, where: 'village', room: 25 },
   patrol: { name: 'Ski patrol', hint: 'Keeps 5 more slopes safe', cost: 170_000, staff: 8, power: 20, radius: 16, where: 'mountain' },
   groomer: { name: 'Groomer garage', hint: 'Smooths 6 km more of slopes', cost: 300_000, staff: 6, power: 60, radius: 20, where: 'village' },

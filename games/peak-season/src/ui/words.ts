@@ -1,4 +1,4 @@
-import { CROWD } from '../data/guests';
+import { boards, CROWD } from '../data/guests';
 import { fits } from '../sim/crowding';
 import type { Guest } from '../sim/resort';
 import type { Work } from '../sim/land';
@@ -29,10 +29,12 @@ export const roomOn = (slope: Parameters<typeof fits>[0]): number => Math.round(
 export const shape = (age: number): string => (age < 0.25 ? 'like new' : age < 0.5 ? 'good' : age < 0.75 ? 'worn' : 'needs service');
 
 /** What a guest does now. */
-export function doing({ doing: what, bus, edge, exit }: Guest): string {
+export function doing(guest: Guest): string {
+  const { doing: what, bus, edge, exit } = guest;
   if (bus) return 'on the ski bus';
   const use = edge?.kind === 'ski' ? edge.slope.use : undefined;
   if (what === 'touring') return 'walking up on skis';
+  if (what === 'skiing' && boards(guest) && (use === 'ski' || use === 'powder')) return use === 'powder' ? 'snowboarding off the slopes' : 'snowboarding';
   if (what === 'skiing') return use === 'sledge' ? 'sledging' : use === 'powder' ? 'skiing off the slopes' : use === 'park' ? 'in the snow park' : 'skiing';
   if (what === 'riding') return 'on the lift';
   if (what === 'queuing') return 'waiting for the lift';

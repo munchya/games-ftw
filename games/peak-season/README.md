@@ -36,6 +36,8 @@ snow, transport and saved resort. Summer comes later
   is cold but snow is thin.
 - Lifts get old and sometimes stop. Their own staff get them going slowly; a repair crew is faster but costs money. Service a
   lift to keep it like new, or turn it into a better type where it stands.
+- About a quarter of the guests come with snowboards. They love snow parks and powder, but not flat green slopes or button
+  lifts.
 - While drawing a slope, choose **Snow park** (jumps and rails) or **Sledge run** (gentle and narrow, for guests without skis).
 - Click the weather for the snow window. After heavy snow the danger of avalanches rises, and steep slopes close until ski
   patrol makes them safe. A helicopter does it at once, for a price.
