@@ -1069,3 +1069,119 @@ button[aria-pressed='true'] {
   font-size: 0.87rem;
   font-variant-numeric: tabular-nums;
 }
+
+.rides {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.rides button {
+  flex: 1;
+  padding-inline: 0.3rem;
+  white-space: nowrap;
+}
+
+.ride {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ride button,
+.ride-card {
+  pointer-events: auto;
+}
+
+.ride-speed {
+  position: absolute;
+  bottom: 18px;
+  left: 22px;
+  color: #fff;
+  text-shadow: 0 1px 5px #14244acc, 0 0 2px #14244a;
+}
+
+.ride-speed strong {
+  font-size: 3.2rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.ride-speed small {
+  margin-left: 0.35rem;
+  font-size: 1rem;
+}
+
+.ride-speed span {
+  display: block;
+}
+
+.ride-stop {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  background: var(--card);
+}
+
+.ride-help {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  margin: 0;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  background: var(--card);
+  text-align: center;
+  white-space: pre-wrap;
+  transform: translateX(-50%);
+}
+
+.ride-card {
+  position: absolute;
+  bottom: 96px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 4px 16px #1d2b4a26;
+  transform: translateX(-50%);
+}
+
+.ride-card h2,
+.ride-card p {
+  margin: 0;
+}
+
+.ride-card h2 {
+  font-size: 1.15rem;
+}
+
+.pads {
+  position: absolute;
+  right: 18px;
+  bottom: 22px;
+  display: none;
+  gap: 0.6rem;
+}
+
+.touch .pads {
+  display: flex;
+}
+
+.pads button {
+  min-width: 5rem;
+  min-height: 3.6rem;
+  background: var(--card);
+  touch-action: none;
+  user-select: none;
+}
+
+@media (max-width: 700px) {
+  .ride-help {
+    top: 66px;
+  }
+}

@@ -38,6 +38,8 @@ type Kit = 'skis' | 'board' | 'nothing';
 const SKIING: Pose = { feet: [0.012, 0], knee: [0.031, 0.014], hip: [0.049, -0.009], neck: [0.08, 0.013], head: 0.006, elbow: [0.03, 0.061, 0.004], hand: [0.029, 0.052, 0.027], tip: [0.037, 0.012, -0.03], stance: 0.0115 };
 /** Waiting for the lift, or walking up. */
 const STANDING: Pose = { feet: [0.012, 0], knee: [0.032, 0.004], hip: [0.053, -0.001], neck: [0.088, 0.001], head: 0.003, elbow: [0.027, 0.066, -0.004], hand: [0.03, 0.054, 0.015], tip: [0.034, 0.003, 0.021], stance: 0.0105 };
+/** Low and fast, with the poles under the arms. */
+const TUCKED: Pose = { feet: [0.012, 0], knee: [0.03, 0.018], hip: [0.041, -0.014], neck: [0.056, 0.019], head: 0.011, elbow: [0.018, 0.04, 0.016], hand: [0.008, 0.045, 0.036], tip: [0.024, 0.036, -0.036], stance: 0.0125 };
 /** On a chair. 0 is the seat. */
 const SITTING: Pose = { feet: [-0.026, 0.026], knee: [0.007, 0.022], hip: [0.009, -0.009], neck: [0.044, -0.014], head: 0.003, elbow: [0.02, 0.023, 0.002], hand: [0.012, 0.022, 0.022], tip: null, stance: 0.0095 };
 
@@ -147,7 +149,7 @@ interface Model {
 }
 const model = (build: () => Figure): Model => ({ near: build(), far: coarse(build) });
 
-export const FIGURES = { ski: model(() => figure(SKIING)), stand: model(() => figure(STANDING)), sit: model(() => figure(SITTING)) };
+export const FIGURES = { ski: model(() => figure(SKIING)), stand: model(() => figure(STANDING)), sit: model(() => figure(SITTING)), tuck: model(() => figure(TUCKED)) };
 
 /** Turned sideways, so that the nose of the board points to +z. */
 function sideways(pose: Pose): Figure {

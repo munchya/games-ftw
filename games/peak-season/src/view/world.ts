@@ -36,7 +36,7 @@ export const GLASS = 0xffd68a;
 export const nightGlow = { value: 0 };
 
 /** `still` is for things that never move: each one then looks a bit different. */
-function toyMaterial(still: boolean): THREE.MeshStandardMaterial {
+function toyMaterial(still: boolean, snowy = still): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   const { r, g, b } = new THREE.Color(GLASS);
   const glass = `step(distance(vColor.rgb, vec3(${r.toFixed(4)}, ${g.toFixed(4)}, ${b.toFixed(4)})), 0.03)`;
@@ -48,10 +48,12 @@ function toyMaterial(still: boolean): THREE.MeshStandardMaterial {
       totalEmissiveRadiance += vColor.rgb * nightGlow * 1.3 * ${glass};`,
     );
   };
-  return grained(material, { name: still ? 'still' : 'toy', look: 'thing', still, where: `1.0 - ${glass}` });
+  return grained(material, { name: still ? 'still' : snowy ? 'snowy' : 'toy', look: 'thing', still, where: `1.0 - ${glass}`, caps: snowy ? 'roof' : undefined });
 }
 export const toy = toyMaterial(false);
 export const stillToy = toyMaterial(true);
+/** For buildings, whose roofs turn white when it snows. */
+export const snowyToy = toyMaterial(false, true);
 
 let plain = false;
 /** The same shape from fewer pieces, for looking at it from far away. */

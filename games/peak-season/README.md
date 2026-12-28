@@ -32,6 +32,10 @@ snow, transport and saved resort. Summer comes later
 - Slopes can be 36 to 72 m wide (48 to start with, less where houses are in the way). Choose while drawing, or click a slope later. Wide ones cost more, but hold more people and
   wear more slowly. On a slope more than half full guests ski slower, enjoy it less and look for another one. Click a slope to
   see how many people it has room for.
+- **Ski your own slopes:** click a slope and choose **Ski it** or **Snowboard it** (or **Sledge it** on a sledge run). Arrow keys or
+  WASD turn, speed up and brake, Space jumps, R starts again and Esc stops. On a phone, hold the left or right side to turn.
+  Fresh grooming is fast and firm, worn snow is bumpy, powder is slow and soft. You can leave the slope, but mind the trees.
+- New snow turns roofs and trees white, and a thaw takes it away. Your own tracks stay until snow or a groomer covers them.
 - The light follows the day: pink mornings with fog in the valley, golden evenings with long shadows. Clouds drift over the snow
   and wind blows it off the peaks. Skiers sometimes fall, beginners the most, and get up again after a moment.
 - The weather changes: sun, clouds, snow, storms that slow the lifts, and thaws. Snow cannons (click a slope) help when it

@@ -46,6 +46,22 @@ const SHADE = `
     diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.7, 0.86), clouds.z * smoothstep(1.0 - clouds.w, 1.22 - clouds.w, cover));
   }`;
 
+/** x: how much new snow lies on roofs and trees. y: how much of the old snow on them has melted. Both from 0 to 1. */
+export const cap = { value: new THREE.Vector2(0, 0) };
+/** Snow that comes and goes on whatever faces the sky. */
+const CAPS = {
+  tree: `
+    float ragged = texture2D(grainMap, vGrain.xz * 2.3 + vGrain.y * 1.7).g - 0.5;
+    float old = smoothstep(0.42, 0.75, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.17, 0.11) * (1.0 + ragged), old * cap.y * 0.9);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), cap.x * 0.95 * smoothstep(0.12, 0.42, vTop + ragged * 0.55));`,
+  roof: `
+    float ragged = texture2D(grainMap, vGrain.xz * 1.9).g - 0.5;
+    float old = smoothstep(0.7, 0.85, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) * smoothstep(0.3, 0.5, vTop);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.17, 0.12) * (1.0 + ragged * 0.6), old * smoothstep(0.0, 0.25, cap.y * 1.3 - 0.3 + ragged * 0.6));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.97, 1.0), smoothstep(0.35, 0.6, vTop) * smoothstep(0.0, 0.3, cap.x * 1.3 - 0.3 + ragged * 0.6));`,
+};
+
 const SHARED = `
 uniform sampler2D grainMap;
 varying vec3 vGrain;
@@ -98,15 +114,18 @@ interface Options {
   patch?: number;
   /** Where in the shader a value from 0 to 1 says how much of all this shows. */
   where?: string;
+  /** Whether snow falls and melts on it. */
+  caps?: keyof typeof CAPS;
 }
 
 /** Adds patches of color and fine grain to a material, after whatever else changes its shader. */
-export function grained<M extends THREE.MeshStandardMaterial>(material: M, { name, look, still = false, amount = 1, patch = 1, where = '1.0' }: Options): M {
+export function grained<M extends THREE.MeshStandardMaterial>(material: M, { name, look, still = false, amount = 1, patch = 1, where = '1.0', caps }: Options): M {
   const before = material.onBeforeCompile.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
     shader.uniforms.grainMap = map;
     shader.uniforms.clouds = clouds;
+    shader.uniforms.cap = cap;
     const place = still
       ? `vec4 grainAt = vec4(transformed, 1.0);
          #ifdef USE_INSTANCING
@@ -114,11 +133,19 @@ export function grained<M extends THREE.MeshStandardMaterial>(material: M, { nam
          #endif
          vGrain = (modelMatrix * grainAt).xyz;`
       : 'vGrain = transformed;';
-    shader.vertexShader = `varying vec3 vGrain;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${place}`);
+    const top = caps
+      ? `mat3 turnTop = mat3(modelMatrix);
+         #ifdef USE_INSTANCING
+           turnTop = turnTop * mat3(instanceMatrix);
+         #endif
+         vTop = normalize(turnTop * (objectNormal / vec3(dot(turnTop[0], turnTop[0]), dot(turnTop[1], turnTop[1]), dot(turnTop[2], turnTop[2])))).y;`
+      : '';
+    const varying = `varying vec3 vGrain;\n${caps ? 'varying float vTop;\n' : ''}`;
+    shader.vertexShader = `${varying}${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${place}\n${top}`);
     const code = (look === 'snow' ? SNOWY : THING).replaceAll('GRAIN_PATCH', patch.toFixed(2)).replaceAll('GRAIN_AMOUNT', amount.toFixed(2));
-    shader.fragmentShader = `uniform vec4 clouds;\n${SHARED}\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `uniform vec4 clouds;\n${caps ? 'uniform vec2 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
       '#include <alphamap_fragment>',
-      `{\n vec3 untouched = diffuseColor.rgb;\n${code}\n diffuseColor.rgb = mix(untouched, diffuseColor.rgb, ${where});\n}\n${still || look === 'snow' ? SHADE : ''}\n#include <alphamap_fragment>`,
+      `{\n vec3 untouched = diffuseColor.rgb;\n${code}\n diffuseColor.rgb = mix(untouched, diffuseColor.rgb, ${where});\n}\n${caps ? `{${CAPS[caps]}\n}` : ''}\n${still || look === 'snow' ? SHADE : ''}\n#include <alphamap_fragment>`,
     );
   };
   // three.js would otherwise think that all of these are the same.

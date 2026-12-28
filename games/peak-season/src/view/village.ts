@@ -8,7 +8,7 @@ import { distance, type Point, type Terrain } from '../sim/terrain';
 import { car, church, cottage, HOUSES, lamp, PROPS } from './houses';
 import { grained } from './grain';
 import { onGround, strip } from './strips';
-import { dispose, SCALE, toy } from './world';
+import { dispose, SCALE, snowyToy, toy } from './world';
 
 const CARS = 14;
 const SMOKES = 24;
@@ -156,7 +156,7 @@ export class VillageView {
   }
 
   private stand(geometry: THREE.BufferGeometry, at: Point, turn: number, flat = false): THREE.Mesh {
-    const mesh = new THREE.Mesh(geometry, toy);
+    const mesh = new THREE.Mesh(geometry, snowyToy);
     // A car park is flat, so it stands on its highest corner instead of sinking into the hill.
     const reach = flat ? [-21, 0, 21] : [0];
     const ground = Math.max(...reach.flatMap(dx => reach.map(dz => this.terrain.height(at.x + dx, at.z + dz))));

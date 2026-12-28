@@ -23,6 +23,8 @@ export interface Stage {
   refreshShadows(): void;
   resize(width: number, height: number): void;
   render(): void;
+  /** Looks from one place to another instead of over the map, until it gets null. `roll` tilts the picture, `wide` is the angle in degrees. */
+  ride(view: { eye: THREE.Vector3; aim: THREE.Vector3; roll: number; wide: number } | null): void;
   /** The ground under a spot on the screen, in pixels from the top left. */
   groundAt(x: number, y: number): Point | null;
   toScreen(p: THREE.Vector3): { x: number; y: number };
@@ -68,6 +70,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   controls.maxPolarAngle = 1.38;
   controls.zoomToCursor = true;
 
+  let riding: { away: THREE.Vector3 } | null = null;
   const size = { width: 1, height: 1 };
   const raycaster = new THREE.Raycaster();
   const keepOnMap = () => {
@@ -164,9 +167,37 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     },
+    ride(view) {
+      if (!view) {
+        if (!riding) return;
+        // Back above the place where the ride ended, at the angle from before.
+        const { away } = riding;
+        riding = null;
+        controls.enabled = true;
+        camera.near = 0.2;
+        camera.fov = 38;
+        camera.updateProjectionMatrix();
+        camera.position.copy(controls.target).add(away);
+        return;
+      }
+      if (!riding) {
+        const away = camera.position.clone().sub(controls.target);
+        riding = { away: away.setLength(Math.min(16, Math.max(7, away.length()))) };
+        controls.enabled = false;
+        camera.near = 0.02;
+      }
+      controls.target.copy(view.aim);
+      camera.position.copy(view.eye);
+      camera.lookAt(view.aim);
+      camera.rotateZ(-view.roll);
+      camera.fov = view.wide * (camera.aspect < 1 ? 1.25 : 1);
+      camera.updateProjectionMatrix();
+    },
     render() {
-      controls.update();
-      keepOnMap();
+      if (!riding) {
+        controls.update();
+        keepOnMap();
+      }
       camera.updateMatrixWorld();
       renderer.render(scene, camera);
     },

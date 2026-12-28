@@ -9,6 +9,7 @@ import { WEEKS_IN_WINTER } from './data/money';
 import { FILES } from './data/files';
 import { MAP_SIDE, type Mountain, type MountainId, MOUNTAINS } from './data/mountains';
 import { describeGround, Land, type MapFile, pointsOf } from './sim/land';
+import { closest } from './sim/network';
 import { Night } from './sim/night';
 import { Resort, type Saved, STEP, villageOf } from './sim/resort';
 import { decodeHeights, distance, type Point, Terrain } from './sim/terrain';
@@ -31,12 +32,16 @@ import { createStage, type Stage } from './view/scene';
 import { NightlifeView } from './view/nightlife';
 import { TownlifeView } from './view/townlife';
 import { SkierViews } from './view/skiers';
-import { dayPart, daylight } from './view/sky';
-import { SlopeViews } from './view/slopes';
+import { dayPart, daylight, smooth } from './view/sky';
+import { parkSpots, SlopeViews } from './view/slopes';
 import { TravelView } from './view/travel';
 import { VillageView } from './view/village';
 import { WeatherView } from './view/weather';
+import { CLOSE, type Gear, RideView, TrailView, TREES } from './view/ride';
 import { dispose, nightGlow, SCALE } from './view/world';
+import { cap } from './view/grain';
+import { finished, Ride, rideWorld, startOf } from './sim/ride';
+import { RidePanel } from './ui/ride';
 
 const root = document.querySelector<HTMLElement>('#stage')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -84,6 +89,9 @@ class Session {
   private readonly village: VillageView;
   private readonly nightlife: NightlifeView;
   private readonly townlife: TownlifeView;
+  /** The player's own way down a slope. */
+  private riding: { ride: Ride; view: RideView; panel: RidePanel; slope: number; gear: Gear; before: { speed: number; paused: boolean }; done: boolean; airborne: boolean; falls: number } | null = null;
+  private readonly trail: TrailView;
   /** False for the resort shown behind the start screen, which must not be saved. */
   playing = false;
   private version = -1;
@@ -111,6 +119,7 @@ class Session {
       ...[...this.nightlife.spots, ...this.townlife.spots].map(at => ({ at, room: 16 })),
       ...this.village.standing.map(({ at, room }) => ({ at, room: room + 4 })),
     ]);
+    this.trail = new TrailView(terrain);
     this.marks = new MarkView(resort);
     this.use = new UseView(resort);
     this.travel = new TravelView(terrain, resort);
@@ -128,12 +137,95 @@ class Session {
       resetCamera: stage.resetCamera,
       show: ({ x, z }) => stage.follow(new Vector3(x * SCALE, resort.terrain.height(x, z) * SCALE, z * SCALE), 1, false),
       leave,
+      ride: (slope, gear) => this.startRide(slope, gear),
     });
-    this.group.add(this.hazards.group, this.powder.group, this.events.group, this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview);
+    this.group.add(this.hazards.group, this.powder.group, this.trail.group, this.events.group, this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview);
     stage.scene.add(this.group);
     this.places = this.name(terrain);
     this.hud.node.prepend(...this.places.map(p => p.node));
     root.append(this.hud.node);
+  }
+
+  /** Down a slope on the player's own skis. The resort goes on around them. */
+  startRide(id: number, gear: Gear): void {
+    const { resort, mountain, hud, loop } = this;
+    const slope = resort.slopes.find(s => s.id === id);
+    if (!slope || slope.closed > 0) return;
+    const before = this.riding?.before ?? { speed: loop.speed, paused: loop.paused };
+    const panel = this.riding?.panel ?? new RidePanel(slope.name, { again: () => this.startRide(id, gear), end: () => this.endRide() });
+    const view = new RideView(resort.terrain, gear);
+    this.riding?.view.end();
+    this.trail.pause();
+    this.tools.choose(null);
+    hud.select(null);
+    hud.node.hidden = true;
+    panel.restart();
+    root.append(panel.node);
+    this.group.add(view.group);
+    mountain.resize(TREES);
+    this.slopes.closeUp(true);
+    this.trail.closeUp(true);
+    this.marks.show(null, null);
+    this.use.update(false, 0);
+    root.classList.remove('pointing');
+    this.stage.refreshShadows();
+    const kickers = resort.slopes.filter(s => s.use === 'park').flatMap(s => parkSpots(s.length).filter((_, i) => i % 3 !== 2).map(at => {
+      const [p, a, b] = [along(s.path, at), along(s.path, at - 10), along(s.path, at + 10)];
+      const run = distance(a, b) || 1;
+      return { ...p, dx: (b.x - a.x) / run, dz: (b.z - a.z) / run };
+    }));
+    const ride = new Ride(rideWorld(resort, p => mountain.obstacle(p), kickers), ...startOf(slope));
+    this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0 };
+    loop.speed = 1;
+    loop.paused = false;
+  }
+
+  endRide(): void {
+    const { riding, loop } = this;
+    if (!riding) return;
+    this.riding = null;
+    riding.view.end();
+    riding.panel.node.remove();
+    this.trail.pause();
+    this.hud.node.hidden = false;
+    this.mountain.resize(1);
+    this.slopes.closeUp(false);
+    this.trail.closeUp(false);
+    this.stage.refreshShadows();
+    this.stage.ride(null);
+    Object.assign(loop, riding.before);
+  }
+
+  /** Keys and fingers, while skiing. Returns whether they were used. */
+  rideKey(key: string, down: boolean): boolean {
+    return this.riding?.panel.key(key, down) ?? false;
+  }
+  get skis(): RidePanel | null {
+    return this.riding?.panel ?? null;
+  }
+
+  private ski(seconds: number, dark: number): void {
+    const { riding, sound, resort } = this;
+    if (!riding) return;
+    const { ride, view, panel } = riding;
+    const input = panel.input(seconds);
+    // Small steps, so nobody passes through a tree between two pictures.
+    const steps = Math.max(1, Math.ceil(seconds * 120));
+    for (let i = 0; i < steps; i++) ride.step({ ...input, jump: input.jump && i === 0 }, seconds / steps);
+    if (ride.falls > riding.falls) sound.cue('fall');
+    else if (ride.air && !riding.airborne && ride.vy > 2) sound.cue('jump');
+    else if (!ride.air && riding.airborne && ride.thump > 3) sound.cue('land');
+    [riding.airborne, riding.falls] = [ride.air, ride.falls];
+    this.trail.draw(ride);
+    view.update(ride, seconds, dark);
+    this.stage.ride(view.camera(ride, seconds));
+    const slope = resort.slopes.find(s => s.id === riding.slope);
+    if (slope && !riding.done && finished(slope, ride)) {
+      riding.done = true;
+      panel.finish(ride);
+    }
+    const near = slope && closest(slope.path, ride);
+    panel.update(ride, slope && near && near.away < slope.width * 1.5 ? slope.length - near.at : null);
   }
 
   /** The most important first: names that would cover an earlier one stay hidden. */
@@ -165,6 +257,8 @@ class Session {
   }
 
   end(): void {
+    this.endRide();
+    this.trail.end();
     this.hud.node.remove();
     this.group.removeFromParent();
     this.marks.dispose();
@@ -290,6 +384,8 @@ class Session {
       this.saved = now;
       if (!this.loop.paused || changed) this.save();
     }
+    this.ski(seconds, this.night.dark);
+    const { riding } = this;
     tools.update();
     root.classList.toggle('building', tools.active !== null);
     const lining = tools.active === 'slope';
@@ -301,7 +397,7 @@ class Session {
     mountain.showSnow(resort.weather);
     const far = stage.camera.position.distanceTo(stage.controls.target);
     // Drawn larger from far away, so the crowds stay visible.
-    const size = Math.min(3.4, Math.max(1, far / 11));
+    const size = riding ? CLOSE : Math.min(3.4, Math.max(1, far / 11));
     mountain.showDetail(stage.camera.position);
     const { night } = this;
     const { dark } = night;
@@ -310,7 +406,12 @@ class Session {
     const clock = resort.time + night.total;
     this.lifts.update(resort.lifts, size, clock, weather.wind);
     mountain.live(clock, stage.controls.target, far, weather.wind);
-    weather.update(sky, this.slopes.cannons, cold, stage.camera, stage.controls.target, clock, this.loop.paused ? 0 : seconds, dark);
+    weather.update(sky, this.slopes.cannons, cold, stage.camera, stage.controls.target, clock, this.loop.paused ? 0 : seconds, dark, riding !== null);
+    // New snow lies on trees and roofs until it has settled; in a thaw even the old snow goes.
+    const melt = 1 - Math.exp(-seconds * 0.5);
+    cap.value.x += (smooth(0.5, 9, resort.weather.fresh) - cap.value.x) * melt;
+    cap.value.y += (1 - smooth(16, 42, resort.weather.snow) - cap.value.y) * melt;
+    this.trail.age(resort.weather.fresh, night.active && night.dark > 0.9);
     const day = daylight(dayPart(resort.business, night.hour));
     stage.setLight(day, { dark, gray: weather.gray, thick: Math.max(0, weather.falling - 0.15) * 0.9, fog: Math.min(0.88, weather.fog + day.dawn * 0.7), time: clock });
     const sunny = (1 - weather.gray * 0.8) * (1 - dark);
@@ -330,6 +431,11 @@ class Session {
     this.hazards.update(resort.time, size);
     this.powder.update(resort.knownPowder, new Set(resort.guests.flatMap(g => (g.doing === 'touring' && g.edge?.kind === 'ski' ? [g.edge.slope.id] : []))));
     this.events.update(clock, size, dark, night.active);
+    if (riding) {
+      stage.render();
+      this.listen(far);
+      return;
+    }
     this.follow(now, seconds);
     this.showSigns();
     if (now - this.looked > 60) {
@@ -404,7 +510,7 @@ class Session {
 
   /** What the player hears: more of whatever is close to the middle of the screen. */
   private listen(far: number): void {
-    const { resort, stage, sound, night, heard } = this;
+    const { resort, stage, sound, night, heard, riding } = this;
     const { news, business } = resort;
     if (night.active && !heard.night) sound.cue('night');
     else if (news && news !== heard.news) sound.cue(news.kind === 'info' ? 'news' : news.kind);
@@ -420,6 +526,8 @@ class Session {
     const lift = Math.max(0, ...resort.lifts.map(l => Math.max(near(l.bottom, 500), near(l.top, 500))));
     sound.surround(
       {
+        edges: riding && !riding.ride.air && riding.ride.fallen <= 0 ? Math.min(1, 0.06 + riding.ride.speed * 0.008 + riding.ride.skid * 0.14 + Math.abs(riding.ride.edge) * riding.ride.speed * 0.016) : 0,
+        rush: riding ? Math.min(1, riding.ride.speed / 38) ** 1.4 : 0,
         wind: 0.12 + this.weather.wind * 0.3 + far / 300,
         skis: Math.min(1, skiing / 5) * close,
         lifts: still || night.closing ? 0 : lift * close,
@@ -477,6 +585,7 @@ function start(stage: Stage, first: Place): void {
     overlay?.remove();
     overlay = screen;
     if (screen) {
+      session?.endRide();
       if (session) session.loop.paused = true;
       root.append(screen);
     }
@@ -555,12 +664,21 @@ function start(stage: Stage, first: Place): void {
     const rect = canvas.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
+  /** While skiing, holding a side of the picture steers. */
+  const steer = (event: PointerEvent, down: boolean): boolean => {
+    const { skis } = session ?? {};
+    if (!skis) return false;
+    skis.pointer(event.pointerId, down ? (local(event).x < root.clientWidth / 2 ? 'left' : 'right') : null, event.pointerType === 'touch');
+    return true;
+  };
+  canvas.addEventListener('pointercancel', event => steer(event, false));
   canvas.addEventListener('pointerdown', event => {
+    if (steer(event, true)) return;
     pressed = local(event);
     if (event.isPrimary && event.button === 0) clicks.down(pressed);
   });
   const moved = (event: PointerEvent) => {
-    if (!event.isPrimary) return;
+    if (!event.isPrimary || session?.skis) return;
     cursor = local(event);
     // Dragging the map means looking somewhere else.
     if (event.buttons === 1 && session && pressed && Math.hypot(cursor.x - pressed.x, cursor.y - pressed.y) > 8) session.hud.following = false;
@@ -571,19 +689,28 @@ function start(stage: Stage, first: Place): void {
   canvas.addEventListener('pointermove', moved);
   // The first sign of the pointer after a menu closes can be this, without a move.
   canvas.addEventListener('pointerenter', moved);
-  canvas.addEventListener('pointerleave', () => {
+  canvas.addEventListener('pointerleave', event => {
+    steer(event, false);
     cursor = null;
     session?.move(null);
   });
   canvas.addEventListener('pointerup', event => {
+    if (steer(event, false)) return;
     if (event.isPrimary && event.button === 0 && clicks.up(local(event))) session?.click(local(event));
   });
   document.addEventListener('keydown', event => {
     if (overlay || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target instanceof HTMLButtonElement && (event.key === 'Enter' || event.key === ' ')) return;
+    if (session?.rideKey(event.key, true)) {
+      event.preventDefault();
+      return;
+    }
+    if (session?.skis) return;
     if (event.key === ' ') event.preventDefault();
     session?.key(event.key);
   });
+  document.addEventListener('keyup', event => session?.rideKey(event.key, false));
+  window.addEventListener('blur', () => session?.skis?.release());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && !overlay) session?.save();
   });

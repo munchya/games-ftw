@@ -21,7 +21,7 @@ const LOOKS: Record<Sky, { gray: number; falling: number; wind: number; fog: num
 };
 
 /** A soft round dot. */
-function dot(): THREE.CanvasTexture {
+export function dot(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 32;
   const c = canvas.getContext('2d')!;
@@ -87,7 +87,7 @@ export class WeatherView {
     this.wisps = points(this.peaks.length * WISPS, 0.55);
   }
 
-  update(sky: Sky, cannons: Cannon[], blowing: boolean, camera: THREE.Camera, target: THREE.Vector3, time: number, seconds: number, dark: number): void {
+  update(sky: Sky, cannons: Cannon[], blowing: boolean, camera: THREE.Camera, target: THREE.Vector3, time: number, seconds: number, dark: number, close = false): void {
     const look = LOOKS[sky];
     // Weather comes and goes slowly.
     const near = 1 - Math.exp(-seconds * 0.9);
@@ -106,7 +106,8 @@ export class WeatherView {
     this.blow(time, bright);
     this.flakes.visible = this.falling > 0.02;
     if (this.flakes.visible) {
-      const side = Math.max(8, camera.position.distanceTo(target) * 1.5);
+      // Skiing through it, every flake counts; from above only the many.
+      const side = Math.max(close ? 0.9 : 8, camera.position.distanceTo(target) * 1.5);
       const { places } = this;
       const position = this.flakes.geometry.attributes.position as THREE.BufferAttribute;
       const middle = camera.position.clone().lerp(target, 0.45);

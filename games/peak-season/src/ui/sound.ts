@@ -5,9 +5,12 @@ export interface Surroundings {
   lifts: number;
   village: number;
   groomers: number;
+  /** The player's own skis, and the air rushing past. */
+  edges?: number;
+  rush?: number;
 }
 
-export type Cue = 'built' | 'removed' | 'goal' | 'storm' | 'night' | 'week' | 'news';
+export type Cue = 'built' | 'removed' | 'goal' | 'storm' | 'night' | 'week' | 'news' | 'jump' | 'land' | 'fall';
 
 const VOLUME = 0.5;
 const KEY = 'peak-season.muted';
@@ -74,6 +77,8 @@ export class Sound {
     const skis = this.filtered('bandpass', 2600, 0.7);
     this.wobble(0.7, 900, skis.frequency);
     bed('skis', skis);
+    bed('edges', this.filtered('bandpass', 1500, 0.55));
+    bed('rush', this.filtered('bandpass', 750, 0.5));
     bed('lifts', this.hum(62, 'triangle', 0.6), this.hum(124.5, 'sine', 0.35), this.hum(187, 'sine', 0.12));
     const talk = this.filtered('bandpass', 520, 2.2);
     this.wobble(2.3, 170, talk.frequency);
@@ -121,8 +126,8 @@ export class Sound {
   surround(levels: Surroundings, bright: boolean): void {
     const { ctx } = this;
     if (!ctx || ctx.state !== 'running') return;
-    const most: Surroundings = { wind: 0.5, skis: 0.1, lifts: 0.12, village: 0.2, groomers: 0.16 };
-    for (const [name, gain] of this.beds) gain.gain.setTargetAtTime(Math.min(1, Math.max(0, levels[name])) * most[name], ctx.currentTime, 0.35);
+    const most: Required<Surroundings> = { wind: 0.5, skis: 0.1, lifts: 0.12, village: 0.2, groomers: 0.16, edges: 0.34, rush: 0.42 };
+    for (const [name, gain] of this.beds) gain.gain.setTargetAtTime(Math.min(1, Math.max(0, levels[name] ?? 0)) * most[name], ctx.currentTime, name === 'edges' ? 0.06 : 0.35);
     const now = ctx.currentTime;
     if (levels.village > 0.45 && now > this.nextBell) {
       if (this.nextBell > 0) for (const [i, f] of [523, 415, 523].entries()) this.bell(f, i * 1.1, 0.08 * levels.village);
@@ -153,6 +158,14 @@ export class Sound {
       case 'week':
         this.tone(1250, 1250, 0.05, 0.05, 'square');
         return this.tone(1870, 1870, 0.16, 0.05, 'square', 0.06);
+      case 'jump':
+        return this.hiss(0.16, 0.14, 1900);
+      case 'land':
+        this.tone(120, 55, 0.16, 0.3);
+        return this.hiss(0.22, 0.22, 900);
+      case 'fall':
+        this.tone(150, 45, 0.4, 0.4);
+        return this.hiss(0.9, 0.35, 1000);
       case 'news':
         return this.tone(660, 700, 0.12, 0.08);
     }

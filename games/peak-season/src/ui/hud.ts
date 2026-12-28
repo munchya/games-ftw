@@ -19,6 +19,7 @@ import { Goals } from './goals';
 import { MoneyPanel } from './money';
 import { SnowPanel } from './snow';
 import type { Sound } from './sound';
+import { type Gear, gearFor } from '../view/ride';
 import { ResortPanel, running } from './status';
 import type { Tool, Tools } from './tools';
 import { type Peek, PeekView } from './peek';
@@ -37,6 +38,8 @@ interface Actions {
   show(at: Point): void;
   /** Saves and goes to the start screen. */
   leave(): void;
+  /** Lets the player ski down a slope. */
+  ride(slope: number, gear: Gear): void;
 }
 
 const NEWS_SECONDS = 9;
@@ -79,6 +82,7 @@ export class Hud {
   private readonly widthTools = el('div', 'levels');
   private readonly slopeWidth = el('strong');
   private readonly slopeTools = el('div', 'slope-tools');
+  private readonly rides = new Map<Gear, HTMLButtonElement>();
   private readonly wider: HTMLButtonElement;
   private readonly narrower: HTMLButtonElement;
   private readonly cannons: HTMLButtonElement;
@@ -249,7 +253,13 @@ export class Hud {
     const stepper = el('div', 'levels');
     stepper.append(this.narrower, this.slopeWidth, this.wider);
     this.stepper.append(el('span', '', 'Width'), stepper);
-    this.slopeTools.append(this.blast, this.stepper, this.cannons, this.park);
+    const rides = el('div', 'rides');
+    for (const [gear, text] of [['skis', 'Ski it'], ['board', 'Snowboard it'], ['sledge', 'Sledge it']] as const) {
+      const go = button(text, () => actions.ride(slopeId(), gear), 'main');
+      this.rides.set(gear, go);
+      rides.append(go);
+    }
+    this.slopeTools.append(rides, this.blast, this.stepper, this.cannons, this.park);
     const close = button('×', () => this.select(null), 'close');
     close.setAttribute('aria-label', 'Close');
     this.popup.append(close, this.title, this.facts, this.slopeTools, this.liftTools, this.note, this.diary, this.followButton, this.removeButton);
@@ -601,6 +611,10 @@ export class Hud {
     this.updateLift(selected && 'lift' in selected ? selected.lift : null);
     this.slopeTools.hidden = !slope;
     if (slope) {
+      for (const [gear, go] of this.rides) {
+        go.hidden = !gearFor(slope.use).includes(gear);
+        go.disabled = slope.closed > 0;
+      }
       this.blast.hidden = slope.closed === 0;
       setText(this.blast, `Open it now by helicopter, ${euros(resort.helicopterCost)}`);
       this.stepper.hidden = this.park.hidden = slope.use === 'sledge';

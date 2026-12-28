@@ -105,10 +105,16 @@ const EARTH = new THREE.Color(0x8b7b5e);
 
 /** Needles and stone: much rougher than anything people make. */
 const rough = grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), { name: 'rough', look: 'thing', still: true, amount: 2.1 });
+/** Trees, which turn white after snowfall and green when it thaws. */
+const needles = grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), { name: 'needles', look: 'thing', still: true, amount: 2.1, caps: 'tree' });
 
 /** Meters along one square of forest, and units to its middle within which its trees are detailed. */
 const SQUARE = 700;
 const DETAILED = 13;
+
+const CLEAR = 20;
+const NEAR = 40;
+const square = (x: number, z: number, side: number): number => Math.round(z / side) * 10_000 + Math.round(x / side);
 
 interface Spot extends Point {
   size: number;
@@ -136,6 +142,12 @@ export class MountainView {
   private readonly far = fir(true);
   private readonly rocks: THREE.InstancedMesh;
   private readonly crags: Spot[] = [];
+  /** Ground that has been cleared, in squares of `CLEAR` meters. */
+  private taken = new Set<number>();
+  /** How large trees and rocks are drawn. */
+  private scale = 1;
+  /** Trees and rocks by the square of `NEAR` meters they stand in, for running into them. */
+  private readonly standing = new Map<number, { x: number; z: number; r: number }[]>();
 
   constructor(
     private readonly terrain: Terrain,
@@ -250,7 +262,7 @@ export class MountainView {
       else squares.set(key, [spot]);
     }
     for (const square of squares.values()) {
-      const mesh = new THREE.InstancedMesh(this.far, rough, square.length);
+      const mesh = new THREE.InstancedMesh(this.far, needles, square.length);
       tinted(mesh, square.length);
       mesh.castShadow = true;
       const [x, z] = [square.reduce((sum, s) => sum + s.x, 0) / square.length, square.reduce((sum, s) => sum + s.z, 0) / square.length];
@@ -286,7 +298,7 @@ export class MountainView {
         outside.push(new THREE.Matrix4().makeRotationY(random() * 6).scale(new THREE.Vector3(s, s, s)).setPosition(px * SCALE, (land(px, pz) - 3) * SCALE, pz * SCALE));
       }
     }
-    const others = new THREE.InstancedMesh(this.far, rough, outside.length);
+    const others = new THREE.InstancedMesh(this.far, needles, outside.length);
     outside.forEach((matrix, i) => others.setMatrixAt(i, matrix));
     tinted(others, outside.length);
     others.frustumCulled = false;
@@ -350,9 +362,6 @@ export class MountainView {
   /** Clears the trees from everything that has been built. */
   clearFor(resort: Resort, meeting: { x: number; z: number }[] = [], town: { x: number; z: number }[] = [], event: { x: number; z: number }[] = []): void {
     this.town.sync(resort);
-    const matrix = new THREE.Matrix4();
-    const turn = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
     const lines = [
       ...resort.slopes.map(s => ({ points: s.path as { x: number; z: number }[], width: s.width / 2 + 12 })),
       // Glades, where groups ski between the trees.
@@ -374,8 +383,8 @@ export class MountainView {
       { points: event, width: 30 },
     ];
     // Marks the ground near each line, so thousands of trees need only one lookup each.
-    const cell = 20;
-    const taken = new Set<number>();
+    const cell = CLEAR;
+    const taken = (this.taken = new Set<number>());
     for (const { points, width } of lines) {
       for (const p of points) {
         const reach = Math.ceil(width / cell);
@@ -387,13 +396,22 @@ export class MountainView {
         }
       }
     }
+    this.plantAll();
+  }
+
+  /** Puts every tree and rock where nothing was built. */
+  private plantAll(): void {
+    const { taken, scale } = this;
+    const matrix = new THREE.Matrix4();
+    const turn = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
     const plant = (mesh: THREE.InstancedMesh, spots: Spot[], sink: number) => {
       spots.forEach(({ x, z, size, turn: angle }, i) => {
-      const cleared = taken.has(Math.round(z / cell) * 10_000 + Math.round(x / cell));
+      const cleared = taken.has(square(x, z, CLEAR));
       turn.setFromAxisAngle(up, angle);
-      const s = cleared ? 0 : size;
+      const s = cleared ? 0 : size * scale;
       matrix.compose(
-        new THREE.Vector3(x * SCALE, (this.terrain.height(x, z) - sink) * SCALE, z * SCALE),
+        new THREE.Vector3(x * SCALE, (this.terrain.height(x, z) - sink * scale) * SCALE, z * SCALE),
         turn,
         new THREE.Vector3(s, s, s),
       );
@@ -406,6 +424,35 @@ export class MountainView {
       mesh.computeBoundingSphere();
     }
     plant(this.rocks, this.crags, 1);
+  }
+
+  /** Trees and rocks at another size, which is closer to life for someone standing next to them. */
+  resize(scale: number): void {
+    if (scale === this.scale) return;
+    this.scale = scale;
+    this.plantAll();
+  }
+
+  /** A tree or rock someone would run into at a spot. */
+  obstacle(p: Point): { x: number; z: number; r: number } | null {
+    const { standing, taken, scale } = this;
+    if (standing.size === 0) {
+      const add = ({ x, z, size }: Spot, r: number) => {
+        const key = square(x, z, NEAR);
+        const list = standing.get(key);
+        if (list) list.push({ x, z, r: r * size });
+        else standing.set(key, [{ x, z, r: r * size }]);
+      };
+      for (const { spots } of this.woods) for (const spot of spots) add(spot, 7.5);
+      for (const spot of this.crags) add(spot, 10);
+    }
+    for (const dz of [-NEAR, 0, NEAR]) {
+      for (const dx of [-NEAR, 0, NEAR]) {
+        const hit = standing.get(square(p.x + dx, p.z + dz, NEAR))?.find(o => distance(o, p) < o.r * scale + 0.4 && !taken.has(square(o.x, o.z, CLEAR)));
+        if (hit) return { ...hit, r: hit.r * scale + 0.6 };
+      }
+    }
+    return null;
   }
 
   /** Smoke over the old houses. */

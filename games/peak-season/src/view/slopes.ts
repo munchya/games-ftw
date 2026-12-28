@@ -349,6 +349,11 @@ export class SlopeViews {
     for (const slope of slopes) if (!this.models.has(slope.id)) this.build(slope);
   }
 
+  /** For someone standing on it, the ribs of the groomer are much finer. */
+  closeUp(on: boolean): void {
+    this.snow.map!.repeat.set(on ? 4 : 1, on ? 4 : 1);
+  }
+
   /** Every snow cannon there is. */
   get cannons(): Cannon[] {
     return [...this.models.values()].flatMap(m => m.cannons);

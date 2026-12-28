@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import { SURFACES } from '../src/data/ride';
+import { finished, type Input, rampAt, Ride, type RideWorld, rideWorld, startOf, type Surface } from '../src/sim/ride';
+import type { Terrain } from '../src/sim/terrain';
+import { Resort } from '../src/sim/resort';
+import { made, ramp } from './helpers';
+
+const STILL: Input = { steer: 0, tuck: false, brake: false, jump: false };
+const snow = (kind: keyof typeof SURFACES): Surface => ({ ...SURFACES[kind], bumps: 0, soft: 0, onSlope: 1 });
+const world = (terrain: Terrain, more: Partial<RideWorld> = {}): RideWorld => ({ terrain, surface: () => snow('groomed'), obstacle: () => null, ramp: () => 0, ...more });
+/** Facing down the ramp, which falls toward +z. */
+const top = (w: RideWorld) => new Ride(w, { x: 2500, z: 500 }, { x: 2500, z: 600 });
+function go(ride: Ride, seconds: number, input: Partial<Input> = {}): Ride {
+  for (let i = 0; i < seconds * 60; i++) ride.step({ ...STILL, ...input }, 1 / 60);
+  return ride;
+}
+
+describe('skiing yourself', () => {
+  it('is faster where it is steeper, and fastest in a tuck', () => {
+    const [green, red] = [0.12, 0.35].map(grade => go(top(world(ramp(grade))), 25).speed);
+    expect(green).toBeGreaterThan(8);
+    expect(red).toBeGreaterThan(green * 1.4);
+    expect(red).toBeLessThan(40);
+    expect(go(top(world(ramp(0.35))), 25, { tuck: true }).speed).toBeGreaterThan(red * 1.15);
+  });
+
+  it('is slower in deep snow than on a groomed slope', () => {
+    const powder = go(top(world(ramp(0.25), { surface: () => snow('powder') })), 15);
+    expect(powder.speed).toBeLessThan(go(top(world(ramp(0.25))), 15).speed * 0.9);
+  });
+
+  it('turns to the side the player steers, and slows down across the slope', () => {
+    const ride = go(top(world(ramp(0.3))), 6);
+    const { speed } = ride;
+    // Facing south, right is west.
+    go(ride, 1, { steer: 1 });
+    expect(ride.vx).toBeLessThan(-5);
+    go(ride, 0.4, { steer: 1 });
+    go(ride, 4);
+    expect(ride.speed).toBeLessThan(speed);
+    const left = go(go(top(world(ramp(0.3))), 6), 1, { steer: -1 });
+    expect(left.vx).toBeGreaterThan(5);
+  });
+
+  it('stops when braking, and can push itself over flat ground', () => {
+    const ride = go(top(world(ramp(0.3))), 8);
+    go(ride, 5, { brake: true });
+    expect(ride.speed).toBeLessThan(0.5);
+    const flat = go(top(world(made(() => 1000))), 6, { tuck: true });
+    expect(flat.speed).toBeGreaterThan(2);
+  });
+
+  it('jumps and lands again', () => {
+    const ride = go(top(world(ramp(0.2))), 5);
+    ride.step({ ...STILL, jump: true }, 1 / 60);
+    expect(ride.air).toBe(true);
+    go(ride, 2);
+    expect(ride.air).toBe(false);
+    expect(ride.falls).toBe(0);
+  });
+
+  it('flies further off a park jump', () => {
+    const jump = go(top(world(ramp(0.2), { ramp: p => rampAt({ x: 2500, z: 620, dx: 0, dz: 1 }, p) })), 0.1);
+    let high = 0;
+    for (let i = 0; i < 900; i++) {
+      jump.step(STILL, 1 / 60);
+      high = Math.max(high, jump.y - (1000 + (5000 - jump.z) * 0.2));
+    }
+    // Higher than the jump itself, and down again on both feet.
+    expect(high).toBeGreaterThan(6.5);
+    expect(high).toBeLessThan(14);
+    expect(jump.air).toBe(false);
+    expect(jump.falls).toBe(0);
+  });
+
+  it('falls when it hits a tree, gets up and can go on', () => {
+    const tree = { x: 2500, z: 700, r: 1.5 };
+    const ride = top(world(ramp(0.25), { obstacle: p => (Math.hypot(p.x - tree.x, p.z - tree.z) < tree.r ? tree : null) }));
+    for (let i = 0; i < 1200 && !ride.falls; i++) ride.step(STILL, 1 / 60);
+    expect(ride.falls).toBe(1);
+    expect(ride.z).toBeLessThan(700);
+    // Up again beside the tree, not in it.
+    go(ride, 2.2);
+    expect(Math.hypot(ride.x - tree.x, ride.z - tree.z)).toBeGreaterThan(tree.r + 1.5);
+    go(ride, 10);
+    expect(ride.falls).toBe(1);
+    expect(ride.z).toBeGreaterThan(720);
+  });
+
+  it('meets the resort as it is: groomed, worn or powder, and reaches the bottom', () => {
+    const resort = new Resort(ramp(0.2), { x: 2000, z: 3000 }, 3);
+    resort.addLift('chair', { x: 2000, z: 2900 }, { x: 2000, z: 1500 });
+    expect(resort.addSlope([{ x: 2000, z: 1500 }, { x: 2000, z: 2900 }]).problem).toBeNull();
+    resort.weather.restore({ sky: 'sunny', left: 1e6, snow: 120, luck: 1, fresh: 20 });
+    const [slope] = resort.slopes;
+    const around = rideWorld(resort, () => null);
+    const [on, off] = [around.surface({ x: 2000, z: 2000 }), around.surface({ x: 2200, z: 2000 })];
+    expect([on.onSlope, off.onSlope]).toEqual([1, 0]);
+    expect(off.soft).toBeGreaterThan(0.8);
+    expect(off.friction).toBeGreaterThan(on.friction);
+    slope.wear.fill(1);
+    expect(around.surface({ x: 2000, z: 2000 }).bumps).toBeGreaterThan(on.bumps + 0.5);
+    slope.wear.fill(0);
+    const ride = new Ride(around, ...startOf(slope));
+    let seconds = 0;
+    for (; seconds < 200 && !finished(slope, ride); seconds += 1 / 60) ride.step(STILL, 1 / 60);
+    expect(seconds).toBeGreaterThan(40);
+    expect(seconds).toBeLessThan(110);
+    expect(ride.falls).toBe(0);
+  });
+
+  it('never leaves the map or breaks, whatever the player does', () => {
+    const terrain = made((x, z) => 1500 + Math.sin(x / 90) * 60 + Math.cos(z / 70) * 60 - z * 0.1);
+    const ride = top(world(terrain));
+    for (let i = 0; i < 60 * 120; i++) ride.step({ steer: Math.sin(i / 50), tuck: i % 400 > 200, brake: i % 900 > 850, jump: i % 170 === 0 }, 1 / 60);
+    for (const v of [ride.x, ride.y, ride.z, ride.speed, ride.heading]) expect(Number.isFinite(v)).toBe(true);
+    expect(terrain.inside(ride)).toBe(true);
+    expect(ride.speed).toBeLessThan(80);
+  });
+});
