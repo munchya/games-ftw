@@ -2,14 +2,14 @@ import { seeded } from '../../../shared/random';
 import { JOIN_RAIL, PARKING, TRAIN, type Way, WAY_NAMES, WAYS } from '../data/travel';
 import { NIGHT, SKIES, SNOW, WEAR } from '../data/weather';
 import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS, MOUNTAIN_REACH, VILLAGE_GROWS } from '../data/buildings';
-import { BOARD, boards, CROWD, enjoys, GUEST_KINDS, type GuestKind, GUESTS, MOOD, NEEDS } from '../data/guests';
+import { BOARD, boards, CROWD, enjoys, FALL, GUEST_KINDS, type GuestKind, GUESTS, MOOD, NEEDS } from '../data/guests';
 import { AVALANCHE, POWDER, REPAIR, TOUR } from '../data/hazards';
 import { LIFT_TYPES, LIFTS, type LiftType } from '../data/lifts';
 import { KOPAONIK, type Mountain, OLD_VILLAGE } from '../data/mountains';
 import {
   CAMPAIGN, DAY_GUESTS, LAND_COSTS, LEVELS, LIFT_COSTS, type ModeName, PRICES, RESALE, RUNNING, SERVICE, SKI_DAYS, SLOPE_COST_PER_METER, WEEK,
 } from '../data/money';
-import { type BuiltUse, PARK_COST_PER_METER, SLEDGE, SLOPE_WIDTH, USES, WIDTHS } from '../data/slopes';
+import { type BuiltUse, PARK_COST_PER_METER, SLEDGE, SLOPE_WIDTH, USES, WIDENED, WIDTHS } from '../data/slopes';
 import { VillageArea } from './area';
 import { type BuildingPlan, planBuilding } from './building';
 import { type Books, Business, emptyBooks, type Item, type Running } from './business';
@@ -79,6 +79,8 @@ export interface Guest {
   bus?: boolean;
   /** What they will tell at home. */
   diary: Memory[];
+  /** Seconds until they are back on their feet after a fall. */
+  fallen?: number;
   /** They came to walk up the mountain on touring skis. */
   tour?: boolean;
 }
@@ -160,6 +162,8 @@ export interface Saved {
   built: { lifts: number; slopes: number };
   // Ids are missing in saves from the first version.
   lifts: { id?: number; name: string; price: number; type: LiftType; bottom: Point; top: Point; carried: number; age?: number; broken?: number | null; crew?: boolean }[];
+  /** Whether slopes already have their newer, larger widths. */
+  wide?: boolean;
   slopes: { id?: number; name: string; price: number; points: Point[]; width?: number; wear?: number[]; cannons?: boolean; made?: number; use?: BuiltUse; closed?: number; runs?: number[] }[];
   buildings: { id?: number; name: string; price: number; type: BuildingType; at: Point; turn: number; style?: number; opens?: number }[];
   weather?: SavedWeather;
@@ -300,6 +304,8 @@ export class Resort {
   private nextTour = 0;
   /** Chance for everything that came later, so older parts of the game keep theirs. */
   private readonly luck: () => number;
+  /** Its own dice, so that a fall changes nothing else. */
+  private readonly slips: () => number;
   private readonly trips = new WeakMap<Guest, Trip>();
   private readonly random: () => number;
   private readonly complaints = new Map<string, { complaint: Complaint; weight: number }>();
@@ -322,6 +328,7 @@ export class Resort {
     this.land = place?.land ?? null;
     this.random = seeded(seed);
     this.luck = seeded(seed + 501);
+    this.slips = seeded(seed + 907);
     this.events = new Events(this);
     this.business = new Business(mode);
     this.business.wageLevel = this.mountain.costs;
@@ -398,7 +405,18 @@ export class Resort {
     return { ...plan, problem: plan.problem ?? this.liftBlocked(a, b) ?? this.refusal(this.liftCost(plan), staff, power) };
   }
 
+  /** Between houses a slope only gets as wide as there is room for, so its width can be less than asked. */
   planSlope(points: Point[], width = SLOPE_WIDTH, use: BuiltUse = 'ski'): SlopePlan {
+    const asked = this.fixedSlope(points, width, use);
+    if (use === 'sledge' || !asked.problem?.endsWith('in the way')) return asked;
+    for (let less = width - WIDTHS.step; less >= WIDTHS.min; less -= WIDTHS.step) {
+      const plan = this.fixedSlope(points, less, use);
+      if (!plan.problem?.endsWith('in the way')) return plan;
+    }
+    return asked;
+  }
+
+  private fixedSlope(points: Point[], width: number, use: BuiltUse): SlopePlan {
     const plan = planSlope(this.terrain, points, use === 'sledge' ? SLEDGE.width : width, this.land);
     const steep = use === 'sledge' && plan.steepest > SLEDGE.steepest ? 'Too steep for sledges, try going around' : null;
     return { ...plan, problem: plan.problem ?? steep ?? this.blocked(plan) ?? this.refusal(this.slopeCost(plan, use), 0, 0) };
@@ -735,6 +753,17 @@ export class Resort {
     slope.price += cost;
     this.changed();
     return null;
+  }
+
+  /** Gives slopes from older saves the widths they would get today, as far as there is room. */
+  private widen(): void {
+    for (const slope of this.slopes) {
+      if (slope.use === 'sledge') continue;
+      for (let width = slope.width + WIDENED; width > slope.width; width -= WIDTHS.step) {
+        if (this.blocked({ path: slope.path, width }) || (this.land && planSlope(this.terrain, slope.points, width, this.land).problem)) continue;
+        slope.width = width;
+      }
+    }
   }
 
   /** Returns the problem, or null once it is done. */
@@ -1379,6 +1408,7 @@ export class Resort {
 
   /** Picks the next lift, slope or meal at the place the guest has reached. */
   private decide(guest: Guest): void {
+    guest.fallen = undefined;
     const { village, routes } = this.network;
     const { from, home } = this.open[guest.kind];
     const options = from[guest.place];
@@ -1603,6 +1633,10 @@ export class Resort {
       }
       case 'skiing': {
         if (edge.kind !== 'ski') return;
+        if (guest.fallen) {
+          guest.fallen = Math.max(0, guest.fallen - STEP);
+          return;
+        }
         const { path, length } = edge.slope;
         const from = edge.start + guest.done;
         const [a, b] = [along(path, from - 8), along(path, from + 8)];
@@ -1614,7 +1648,14 @@ export class Resort {
           * (use === 'powder' || this.closing ? 1 : 1 - CROWD.slower * pressure(edge.slope as SlopeState));
         const target = Math.min(wanted, 2.5 + (length - from) * 0.09);
         guest.speed = Math.max(1.5, guest.speed + clamp(target - guest.speed, -5 * seconds, 2.2 * seconds));
-        guest.done += guest.speed * seconds * (this.closing ? NIGHT.hurry.ski : 1);
+        const ahead = guest.speed * seconds * (this.closing ? NIGHT.hurry.ski : 1);
+        guest.done += ahead;
+        // Not at the very end, where others wait, and not on the way home.
+        if (!this.closing && length - from > 60 && this.slips() < (ahead / 1000) * FALL.perKm[guest.kind] * (use === 'park' ? FALL.park : 1)) {
+          guest.fallen = FALL.seconds;
+          guest.speed = 0;
+          guest.thought = 'Oops! Only snow in my face.';
+        }
         if (use !== 'powder') this.scrape(guest, edge.slope as SlopeState, from, edge.start + guest.done);
         const at = Math.min(edge.end, edge.start + guest.done);
         guest.at = along(path, at);
@@ -1775,6 +1816,7 @@ export class Resort {
     const { money, loan, rescue, prices, campaign, weeks, last, modeName } = this.business;
     return {
       version: 1,
+      wide: true,
       mode: modeName,
       business: { money, loan, rescue, prices: { ...prices }, campaign, weeks, last },
       mood: this.mood,
@@ -1854,13 +1896,14 @@ export class Resort {
     }
     for (const { points, id, width, wear, cannons = false, made = 0, use = 'ski', closed = 0, runs, ...rest } of saved.slopes) {
       if (!USES[use]) throw new Error('Unknown slope');
-      const plan = planSlope(terrain, points, use === 'sledge' ? SLEDGE.width : clamp(width ?? SLOPE_WIDTH, WIDTHS.min, WIDTHS.max));
+      const plan = planSlope(terrain, points, use === 'sledge' ? SLEDGE.width : clamp(width ?? SLOPE_WIDTH - WIDENED, WIDTHS.min - WIDENED, WIDTHS.max));
       if (!plan.problem) resort.slopes.push({ ...plan, ...rest, id: id ?? resort.nextId++, skiers: 0, ...resort.wearOf(plan.length, wear), cannons, made, use, closed, runs: weekly(runs) });
     }
     for (const b of saved.buildings) {
       if (!BUILDINGS[b.type]) throw new Error('Unknown building');
       resort.buildings.push({ ...b, id: b.id ?? resort.nextId++, style: b.style ?? resort.nextStyle(b.type), guests: 0 });
     }
+    if (!saved.wide) resort.widen();
     resort.changed();
     if (saved.live) resort.resume(structuredClone(saved.live));
     const { seasonStart, live: _, ...now } = saved;

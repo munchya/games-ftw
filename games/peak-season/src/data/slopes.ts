@@ -9,8 +9,10 @@ export const COLOR_LIMITS: Record<SlopeColor, number> = { green: 0.15, blue: 0.2
 export const SUSTAINED = 100;
 export const MIN_SLOPE_LENGTH = 150;
 /** Meters across: what a slope starts with, and what it can be changed to. */
-export const SLOPE_WIDTH = 36;
-export const WIDTHS = { min: 24, max: 60, step: 6 };
+export const SLOPE_WIDTH = 48;
+export const WIDTHS = { min: 36, max: 72, step: 6 };
+/** Slopes were this much narrower in resorts saved before 28 December 2026. */
+export const WIDENED = 12;
 /** Meters a slope may climb back up over a bump. */
 export const MAX_CLIMB = 6;
 

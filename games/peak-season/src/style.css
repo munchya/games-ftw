@@ -49,6 +49,8 @@ body {
 }
 
 #view {
+  /* Pink mornings and golden evenings, over the day and the night. */
+  background: linear-gradient(rgb(150 140 215 / calc(var(--dawn, 0) * 0.75)), rgb(255 190 190 / calc(var(--dawn, 0) * 0.95)) 46%), linear-gradient(rgb(120 130 200 / calc(var(--dusk, 0) * 0.7)), rgb(255 184 110 / calc(var(--dusk, 0) * 0.95)) 46%);
   position: absolute;
   inset: 0;
   width: 100%;

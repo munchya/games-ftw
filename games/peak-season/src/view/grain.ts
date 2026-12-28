@@ -37,6 +37,15 @@ function noise(): THREE.DataTexture {
 }
 const map = { value: noise() };
 
+/** Shadows of clouds drifting over the land: how far they have moved in units, how dark they are and how much of the sky they cover. */
+export const clouds = { value: new THREE.Vector4(0, 0, 0, 0.5) };
+const SHADE = `
+  if (clouds.z > 0.01) {
+    vec2 above = (vGrain.xz - clouds.xy) / 62.0;
+    float cover = texture2D(grainMap, above).r * 0.75 + texture2D(grainMap, above * 2.7 + 0.4).g * 0.25;
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.7, 0.86), clouds.z * smoothstep(1.0 - clouds.w, 1.22 - clouds.w, cover));
+  }`;
+
 const SHARED = `
 uniform sampler2D grainMap;
 varying vec3 vGrain;
@@ -97,6 +106,7 @@ export function grained<M extends THREE.MeshStandardMaterial>(material: M, { nam
   material.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
     shader.uniforms.grainMap = map;
+    shader.uniforms.clouds = clouds;
     const place = still
       ? `vec4 grainAt = vec4(transformed, 1.0);
          #ifdef USE_INSTANCING
@@ -106,9 +116,9 @@ export function grained<M extends THREE.MeshStandardMaterial>(material: M, { nam
       : 'vGrain = transformed;';
     shader.vertexShader = `varying vec3 vGrain;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${place}`);
     const code = (look === 'snow' ? SNOWY : THING).replaceAll('GRAIN_PATCH', patch.toFixed(2)).replaceAll('GRAIN_AMOUNT', amount.toFixed(2));
-    shader.fragmentShader = `${SHARED}\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `uniform vec4 clouds;\n${SHARED}\n${shader.fragmentShader}`.replace(
       '#include <alphamap_fragment>',
-      `{\n vec3 untouched = diffuseColor.rgb;\n${code}\n diffuseColor.rgb = mix(untouched, diffuseColor.rgb, ${where});\n}\n#include <alphamap_fragment>`,
+      `{\n vec3 untouched = diffuseColor.rgb;\n${code}\n diffuseColor.rgb = mix(untouched, diffuseColor.rgb, ${where});\n}\n${still || look === 'snow' ? SHADE : ''}\n#include <alphamap_fragment>`,
     );
   };
   // three.js would otherwise think that all of these are the same.

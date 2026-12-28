@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { boards, CROWD, type GuestKind, GUESTS } from '../data/guests';
+import { boards, CROWD, FALL, type GuestKind, GUESTS } from '../data/guests';
 import type { Guest, LiftState, Resort } from '../sim/resort';
 import { along } from '../sim/slope';
 import type { Terrain } from '../sim/terrain';
@@ -23,7 +23,7 @@ interface Puff {
   drift: THREE.Vector3;
   age: number;
 }
-const PUFFS = 260;
+const PUFFS = 620;
 const PUFF_LIFE = 0.55;
 
 export class SkierViews {
@@ -121,7 +121,16 @@ export class SkierViews {
             if (rail) angle += Math.PI / 2;
           }
         }
-        if (elapsed > 0 && hard > 0.7 && guest.speed > 5 && fade > 0.5 && Math.random() < elapsed * 14) this.puff(x, z, -Math.sign(Math.sin(phase)) * fz, Math.sign(Math.sin(phase)) * fx, size);
+        if (guest.fallen) {
+          // Over in a moment, some time in the snow, and slowly up again.
+          const since = FALL.seconds - guest.fallen;
+          const lying = Math.min(1, since / 0.3) * Math.min(1, guest.fallen / 0.7);
+          const way = guest.lane < 0 ? -1 : 1;
+          roll = way * lying * 1.4;
+          angle += way * Math.min(1, since / 0.5) * lying * 1.3;
+          air += lying * 1.3 * size;
+          if (elapsed > 0 && since < 0.5) for (let k = 0; k < 2; k++) this.puff(x, z, Math.random() - 0.5, Math.random() - 0.5, size * 1.2);
+        } else if (elapsed > 0 && hard > 0.45 && guest.speed > 4 && fade > 0.3 && Math.random() < elapsed * Math.min(3, guest.speed / 4) * 17 * hard) this.puff(x, z, -Math.sign(Math.sin(phase)) * fz, Math.sign(Math.sin(phase)) * fx, size);
       } else if (guest.doing === 'touring' && edge?.kind === 'ski') {
         // Beside the way down, one behind the other.
         const at = edge.slope.length - guest.done;
@@ -148,7 +157,7 @@ export class SkierViews {
       const seat = riding && lifts.models.get(riding.lift.id)?.seat(guest.done, riding.kind === 'down', (riding.lift as LiftState).clock, taken);
       if (seat) {
         position.copy(seat.at);
-        [angle, pitch, roll] = [seat.turn, 0, 0];
+        [angle, pitch, roll] = [seat.turn, 0, seat.sway];
       } else position.set(x * SCALE, (terrain.height(x, z) + 1.8 + air) * SCALE, z * SCALE);
       this.last.set(guest.id, { x, z, turn: angle });
       // Inside a cabin, a bus or a restaurant.

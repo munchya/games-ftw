@@ -32,6 +32,7 @@ export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade 
   const color: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
+  const before: [number, number][] = [];
   for (let row = 0; row < rows; row++) {
     const at = (length * row) / (rows - 1);
     const p = along(path, at);
@@ -41,7 +42,12 @@ export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade 
     const end = Math.min(1, fade > 0 ? at / fade : 1, fadeEnd > 0 ? (length - at) / fadeEnd : 1);
     rails.forEach((rail, k) => {
       const offset = rail.offset(at);
-      const [x, z] = [p.x + sx * offset, p.z + sz * offset];
+      let [x, z] = [p.x + sx * offset, p.z + sz * offset];
+      // In a bend tighter than the strip is wide, the inner side would run
+      // backwards and fold over, so it waits at the corner instead.
+      const last = before[k];
+      if (last && (x - last[0]) * sz - (z - last[1]) * sx < 0) [x, z] = last;
+      before[k] = [x, z];
       position.push(x * SCALE, (terrain.height(x, z) + above) * SCALE, z * SCALE);
       color.push(rail.color.r, rail.color.g, rail.color.b, rail.opacity * end);
       uv.push(offset / texture[0] + 0.5, at / texture[1]);
@@ -57,6 +63,9 @@ export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade 
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
+  // Where the inner side of a bend is pinched together, the snow still faces up.
+  const normal = geometry.attributes.normal;
+  for (let i = 0; i < normal.count; i++) if (normal.getY(i) < 0.2) normal.setXYZ(i, 0, 1, 0);
   return geometry;
 }
 

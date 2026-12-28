@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import type { Point, Terrain } from '../sim/terrain';
 import { hitGround } from './picking';
+import { type Daylight, mist } from './sky';
 import { SCALE } from './world';
 
 const HOME_DISTANCE = 30;
@@ -16,8 +17,8 @@ export interface Stage {
   resetCamera(): void;
   /** Moves the view a bit closer to a spot, keeping its angle. `part` is how much of the way, `closer` also zooms in. */
   follow(at: THREE.Vector3, part: number, closer: boolean): void;
-  /** All from 0 to 1: how dark it is, how gray, and how thick the falling snow is. */
-  setLight(dark: number, gray: number, thick: number): void;
+  /** All from 0 to 1: how dark it is, how gray, how thick the falling snow is and how much fog lies in the valley. */
+  setLight(day: Daylight, look: { dark: number; gray: number; thick: number; fog: number; time: number }): void;
   /** Call after anything that casts a shadow changes. */
   refreshShadows(): void;
   resize(width: number, height: number): void;
@@ -52,6 +53,9 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   const sky = new THREE.HemisphereLight(0xd6e8ff, 0x8fa9d6, 1.5);
   scene.add(sun, sun.target, sky);
   const [sunlight, moonlight] = [new THREE.Color(0xfff3e0), new THREE.Color(0x9db8ff)];
+  const [pink, gold] = [new THREE.Color(0xffb09a), new THREE.Color(0xffab52)];
+  const [blueSky, pinkSky, goldSky] = [new THREE.Color(0xd6e8ff), new THREE.Color(0xdcd6ff), new THREE.Color(0xcfd6ff)];
+  const [pinkHaze, goldHaze] = [new THREE.Color(0xf3cfd6), new THREE.Color(0xf6cfa6)];
   const cloud = new THREE.Color(0xc3ccd8);
   const [haze, nightHaze] = [new THREE.Color(0xcfe2f4), new THREE.Color(0x24335c)];
 
@@ -80,11 +84,19 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
     }
   };
 
+  /** Where the light comes from, and when that last changed. */
+  const from = new THREE.Vector3(-0.65, 0.65, 0.4).normalize();
+  const moon = from.clone();
+  let moved = 0;
   const light = () => {
     const middle = (terrain.size * SCALE) / 2;
     const level = terrain.height(village.x, village.z) * SCALE;
-    sun.position.set(middle - 45, level + 45, middle + 28);
     sun.target.position.set(middle, level - 3, middle);
+    sun.position.copy(from).multiplyScalar(80).add(sun.target.position);
+    // The fog fills the lowest part of the land, and reaches the village at most.
+    let low = Infinity;
+    for (let i = 0; i < terrain.heights.length; i += 7) low = Math.min(low, terrain.heights[i]);
+    mist.x = Math.min(level + 0.1, low * SCALE + 2.4);
   };
   light();
 
@@ -116,12 +128,27 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       const away = camera.position.clone().sub(controls.target);
       if (closer && away.length() > 9) camera.position.copy(controls.target).add(away.multiplyScalar(1 - part * 0.35));
     },
-    setLight(dark, gray, thick) {
-      sun.intensity = (3.1 - 1.7 * gray) * (1 - 0.45 * thick) * (1 - dark) + 0.35 * dark;
-      sun.color.lerpColors(sunlight, moonlight, Math.max(dark, gray * 0.4));
-      sky.intensity = (1.5 + 0.35 * gray) * (1 - 0.35 * thick) * (1 - dark) + 0.38 * dark;
+    setLight({ sun: toSun, dawn, dusk }, { dark, gray, thick, fog: lying, time }) {
+      // Shadows of a whole mountain take a while to draw, so the sun moves in small steps.
+      const next = dark > 0.97 ? moon : toSun;
+      const now = performance.now();
+      if (from.angleTo(next) > 0.016 && now - moved > 450) {
+        moved = now;
+        from.copy(next);
+        sun.position.copy(from).multiplyScalar(80).add(sun.target.position);
+        renderer.shadowMap.needsUpdate = true;
+      }
+      // Behind clouds there is little of the morning and evening light.
+      const [rosy, golden] = [dawn * (1 - gray * 0.8), dusk * (1 - gray * 0.8)];
+      mist.y = lying * (1 - dark * 0.5);
+      mist.z = time * 0.12;
+      // Low light only grazes the snow, so it has to be stronger to look as bright.
+      sun.intensity = (3.1 + 1.1 * Math.max(rosy, golden) - 1.7 * gray) * (1 - 0.45 * thick) * (1 - dark) + 0.35 * dark;
+      sun.color.copy(sunlight).lerp(pink, rosy * 0.75).lerp(gold, golden * 0.85).lerp(moonlight, Math.max(dark, gray * 0.4));
+      sky.color.copy(blueSky).lerp(pinkSky, rosy).lerp(goldSky, golden).lerp(blueSky, dark);
+      sky.intensity = (1.5 + 0.35 * gray) * (1 - 0.35 * thick) * (1 + 0.12 * Math.max(rosy, golden)) * (1 - dark) + 0.38 * dark;
       const fog = scene.fog as THREE.Fog;
-      fog.color.lerpColors(haze, cloud, gray).lerp(nightHaze, dark);
+      fog.color.copy(haze).lerp(pinkHaze, rosy).lerp(goldHaze, golden).lerp(cloud, gray).lerp(nightHaze, dark);
       // The view closes in, but what is being looked at stays visible.
       const away = camera.position.distanceTo(controls.target);
       fog.near = 80 + (away * 0.6 - 80) * thick;

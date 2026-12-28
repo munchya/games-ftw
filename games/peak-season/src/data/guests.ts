@@ -58,6 +58,14 @@ export function enjoys(guest: { id: number; kind: GuestKind; tour?: boolean }, s
   return slope.color === 'green' && guest.kind !== 'beginner' ? liked * BOARD.flat : liked;
 }
 
+/** Tumbles that end well: how many for each km skied, and how many seconds until they are up again. */
+export const FALL = {
+  perKm: { beginner: 0.13, regular: 0.05, expert: 0.025 } satisfies Record<GuestKind, number>,
+  /** Jumps go wrong more often. */
+  park: 2.5,
+  seconds: 2.6,
+};
+
 export const CROWD = {
   /** Most skiers simulated at once. */
   max: 600,

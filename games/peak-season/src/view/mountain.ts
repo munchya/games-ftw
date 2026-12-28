@@ -408,6 +408,11 @@ export class MountainView {
     plant(this.rocks, this.crags, 1);
   }
 
+  /** Smoke over the old houses. */
+  live(time: number, middle: THREE.Vector3, far: number, wind: number): void {
+    this.town.update(time, middle, far, wind);
+  }
+
   /** Detailed trees only where they can be seen as such. */
   showDetail(camera: THREE.Vector3): void {
     for (const { mesh, middle } of this.woods) mesh.geometry = camera.distanceTo(middle) < DETAILED ? this.near : this.far;

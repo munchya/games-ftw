@@ -31,6 +31,7 @@ import { createStage, type Stage } from './view/scene';
 import { NightlifeView } from './view/nightlife';
 import { TownlifeView } from './view/townlife';
 import { SkierViews } from './view/skiers';
+import { dayPart, daylight } from './view/sky';
 import { SlopeViews } from './view/slopes';
 import { TravelView } from './view/travel';
 import { VillageView } from './view/village';
@@ -58,7 +59,7 @@ class Session {
   readonly night: Night;
   private readonly groomers: GroomerViews;
   private readonly travel: TravelView;
-  private readonly weather = new WeatherView();
+  private readonly weather: WeatherView;
   /** Names on the map: the highest and lowest places and the village. */
   private readonly places: { node: HTMLElement; at: Vector3 }[];
   private readonly hazards: HazardView;
@@ -96,6 +97,7 @@ class Session {
     leave: () => void,
   ) {
     const { terrain } = resort;
+    this.weather = new WeatherView(terrain);
     this.lifts = new LiftViews(terrain);
     this.slopes = new SlopeViews(terrain);
     this.skiers = new SkierViews(terrain);
@@ -301,14 +303,19 @@ class Session {
     // Drawn larger from far away, so the crowds stay visible.
     const size = Math.min(3.4, Math.max(1, far / 11));
     mountain.showDetail(stage.camera.position);
-    this.lifts.update(resort.lifts, size);
     const { night } = this;
     const { dark } = night;
     const { weather } = this;
     const { sky, cold } = resort.weather;
     const clock = resort.time + night.total;
+    this.lifts.update(resort.lifts, size, clock, weather.wind);
+    mountain.live(clock, stage.controls.target, far, weather.wind);
     weather.update(sky, this.slopes.cannons, cold, stage.camera, stage.controls.target, clock, this.loop.paused ? 0 : seconds, dark);
-    stage.setLight(dark, weather.gray, Math.max(0, weather.falling - 0.15) * 0.9);
+    const day = daylight(dayPart(resort.business, night.hour));
+    stage.setLight(day, { dark, gray: weather.gray, thick: Math.max(0, weather.falling - 0.15) * 0.9, fog: Math.min(0.88, weather.fog + day.dawn * 0.7), time: clock });
+    const sunny = (1 - weather.gray * 0.8) * (1 - dark);
+    root.style.setProperty('--dawn', (day.dawn * sunny).toFixed(3));
+    root.style.setProperty('--dusk', (day.dusk * sunny).toFixed(3));
     root.style.setProperty('--gray', weather.gray.toFixed(3));
     nightGlow.value = dark;
     root.style.setProperty('--night', dark.toFixed(3));

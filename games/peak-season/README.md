@@ -29,9 +29,11 @@ snow, transport and saved resort. Summer comes later
   home, night falls and the groomers smooth them again. Meanwhile hotel guests and locals go out in the village: dinner at your
   restaurants, a bonfire, a market and an ice rink. Day and night, locals are out wherever there are houses: they walk the
   streets, visit each other, meet at small fires, markets, rinks and tables, and their children build snowmen. In the morning the guests come back. Garages bring more groomers.
-- Slopes can be 24 to 60 m wide. Choose while drawing, or click a slope later. Wide ones cost more, but hold more people and
+- Slopes can be 36 to 72 m wide (48 to start with, less where houses are in the way). Choose while drawing, or click a slope later. Wide ones cost more, but hold more people and
   wear more slowly. On a slope more than half full guests ski slower, enjoy it less and look for another one. Click a slope to
   see how many people it has room for.
+- The light follows the day: pink mornings with fog in the valley, golden evenings with long shadows. Clouds drift over the snow
+  and wind blows it off the peaks. Skiers sometimes fall, beginners the most, and get up again after a moment.
 - The weather changes: sun, clouds, snow, storms that slow the lifts, and thaws. Snow cannons (click a slope) help when it
   is cold but snow is thin.
 - Lifts get old and sometimes stop. Their own staff get them going slowly; a repair crew is faster but costs money. Service a

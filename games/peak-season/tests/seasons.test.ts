@@ -47,7 +47,7 @@ describe('snow and weather', () => {
 
   test('skiing wears a slope down, a wide one more slowly, and grooming makes it smooth again', () => {
     const [normal, wide] = [open(), open()];
-    expect(wide.setWidth(wide.slopes[0].id, 60)).toBeNull();
+    expect(wide.setWidth(wide.slopes[0].id, 72)).toBeNull();
     for (const resort of [normal, wide]) {
       resort.weather.restore({ sky: 'sunny', left: 1e6, snow: 100, luck: 1 });
       run(resort, WEEK * 3 - 2);
@@ -93,16 +93,16 @@ describe('slope width', () => {
     const resort = open();
     const { id } = resort.slopes[0];
     const { money } = resort.business;
-    expect(resort.setWidth(id, 42)).toBeNull();
+    expect(resort.setWidth(id, 54)).toBeNull();
     expect(resort.business.money).toBeLessThan(money);
     const after = resort.business.money;
-    expect(resort.setWidth(id, 24)).toBeNull();
+    expect(resort.setWidth(id, 36)).toBeNull();
     expect(resort.business.money).toBe(after);
-    expect(resort.setWidth(id, 18)).not.toBeNull();
-    expect(resort.setWidth(id, 66)).not.toBeNull();
+    expect(resort.setWidth(id, 30)).not.toBeNull();
+    expect(resort.setWidth(id, 78)).not.toBeNull();
     resort.business.money = 10;
-    expect(resort.setWidth(id, 60)).toBe('Not enough money');
-    expect(resort.slopes[0].width).toBe(24);
+    expect(resort.setWidth(id, 72)).toBe('Not enough money');
+    expect(resort.slopes[0].width).toBe(36);
   });
 });
 
@@ -161,7 +161,7 @@ test('all of this survives saving, and older saves still open', () => {
   build(resort, 'power');
   build(resort, 'housing');
   build(resort, 'station');
-  resort.setWidth(resort.slopes[0].id, 48);
+  resort.setWidth(resort.slopes[0].id, 54);
   resort.addCannons(resort.slopes[0].id);
   resort.setContract('bus', 1);
   run(resort, 90);
@@ -170,11 +170,12 @@ test('all of this survives saving, and older saves still open', () => {
   expect(JSON.parse(JSON.stringify(back.save()))).toEqual(saved);
   expect(back.power).toEqual(resort.power);
 
-  for (const key of ['weather', 'contracts', 'rail', 'goals', 'arrived', 'nightDue'] as const) delete saved[key];
+  for (const key of ['wide', 'weather', 'contracts', 'rail', 'goals', 'arrived', 'nightDue'] as const) delete saved[key];
   for (const s of saved.slopes) for (const key of ['width', 'wear', 'cannons', 'made'] as const) delete s[key];
   delete (saved.business.last as Partial<Record<string, number>>).transport;
   const old = Resort.load(resort.terrain, village, 8, saved);
   run(old, WEEK + 5);
   expect(Number.isFinite(old.business.money)).toBe(true);
-  expect(old.slopes[0].width).toBe(36);
+  // They get the width slopes have today.
+  expect(old.slopes[0].width).toBe(48);
 });

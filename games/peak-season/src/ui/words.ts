@@ -33,6 +33,7 @@ export function doing(guest: Guest): string {
   const { doing: what, bus, edge, exit } = guest;
   if (bus) return 'on the ski bus';
   const use = edge?.kind === 'ski' ? edge.slope.use : undefined;
+  if (what === 'skiing' && guest.fallen) return 'getting up after a fall';
   if (what === 'touring') return 'walking up on skis';
   if (what === 'skiing' && boards(guest) && (use === 'ski' || use === 'powder')) return use === 'powder' ? 'snowboarding off the slopes' : 'snowboarding';
   if (what === 'skiing') return use === 'sledge' ? 'sledging' : use === 'powder' ? 'skiing off the slopes' : use === 'park' ? 'in the snow park' : 'skiing';

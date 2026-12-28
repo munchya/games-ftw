@@ -21,6 +21,9 @@ export class LiftModel {
   private readonly wheels: THREE.Mesh[] = [];
   private readonly perSide: number;
   private size = 1;
+  /** Seconds for the swaying, which goes on when the lift stands still, and how strong the wind is. */
+  private clock = 0;
+  private wind = 0;
   private readonly turn: THREE.Quaternion;
   private readonly back: THREE.Quaternion;
   /** Unit vector pointing right when looking up the lift. */
@@ -98,7 +101,7 @@ export class LiftModel {
   }
 
   /** Where a guest sits: on the nearest chair, and how large to draw them. `taken` counts who sits on each. `down` riders come back on the other side. */
-  seat(done: number, down: boolean, time: number, taken: Map<string, number>): { at: THREE.Vector3; turn: number; size: number; sits: boolean } {
+  seat(done: number, down: boolean, time: number, taken: Map<string, number>): { at: THREE.Vector3; turn: number; size: number; sits: boolean; sway: number } {
     const { type, length } = this.plan;
     const gap = length / this.perSide;
     const phase = this.phase(time);
@@ -108,7 +111,7 @@ export class LiftModel {
     const turn = this.angle + (down ? Math.PI : 0);
     if (!seats) {
       at.y -= type === 'gondola' ? 0.15 : 0.14;
-      return { at, turn, size: 1, sits: false };
+      return { at, turn, size: 1, sits: false, sway: 0 };
     }
     const key = `${this.id}|${chair}`;
     const before = taken.get(key) ?? 0;
@@ -116,24 +119,40 @@ export class LiftModel {
     // From the middle outward.
     const place = before % seats.count;
     const offset = ((seats.count % 2 ? Math.ceil(place / 2) : Math.floor(place / 2) + 0.5) * (place % 2 ? -1 : 1)) * seats.gap * this.size;
-    at.x += this.right.x * offset;
-    at.z += this.right.z * offset;
-    at.y -= SEAT * this.size;
-    return { at, turn, size: this.size, sits: true };
+    // They swing with the chair around the cable.
+    const sway = this.sway(chair, time, down ? 1 : 0);
+    const side = down ? -1 : 1;
+    const [across, below] = [offset * Math.cos(sway) - side * Math.sin(sway) * SEAT * this.size, SEAT * this.size * Math.cos(sway) + side * offset * Math.sin(sway)];
+    at.x += this.right.x * across;
+    at.z += this.right.z * across;
+    at.y -= below;
+    return { at, turn, size: this.size, sits: true, sway };
   }
 
-  update(time: number, size: number): void {
+  /** How far a chair leans to its side, as an angle. */
+  private sway(i: number, time: number, side: number): number {
+    // Chairs move up one place when the first one has gone; this number stays with each of them.
+    const gap = this.plan.length / this.perSide;
+    const own = i - Math.floor((time * LIFTS[this.plan.type].speed * CROWD.timeScale) / gap) + side * 0.37;
+    const strong = 0.022 + Math.min(1, this.wind) * 0.075;
+    return (Math.sin(this.clock * 1.5 + own * 2.4) * 0.7 + Math.sin(this.clock * 0.9 + own * 1.1) * 0.3) * strong;
+  }
+
+  update(time: number, size: number, clock = 0, wind = 0): void {
+    [this.clock, this.wind] = [clock, wind];
     this.carriers.geometry = (size > FAR ? FAR_CARRIERS : CARRIERS)[this.plan.type];
     this.size = this.plan.type === 'button' ? 1 : Math.min(LARGEST, size);
     const gap = this.plan.length / this.perSide;
     const phase = this.phase(time);
     const matrix = new THREE.Matrix4();
     const scale = new THREE.Vector3().setScalar(this.size);
+    const lean = new THREE.Quaternion();
+    const forward = new THREE.Vector3(0, 0, 1);
     for (const wheel of this.wheels) wheel.rotation.y = -(time * LIFTS[this.plan.type].speed * CROWD.timeScale * SCALE) / REACH;
     for (let i = 0; i < this.perSide; i++) {
       const done = i * gap + phase;
-      this.carriers.setMatrixAt(i, matrix.compose(this.cable(done, 1), this.turn, scale));
-      this.carriers.setMatrixAt(this.perSide + i, matrix.compose(this.cable(this.plan.length - done, -1), this.back, scale));
+      this.carriers.setMatrixAt(i, matrix.compose(this.cable(done, 1), lean.setFromAxisAngle(forward, this.sway(i, time, 0)).premultiply(this.turn), scale));
+      this.carriers.setMatrixAt(this.perSide + i, matrix.compose(this.cable(this.plan.length - done, -1), lean.setFromAxisAngle(forward, this.sway(i, time, 1)).premultiply(this.back), scale));
     }
     this.carriers.instanceMatrix.needsUpdate = true;
   }
@@ -162,7 +181,7 @@ export class LiftViews {
     }
   }
 
-  update(lifts: readonly LiftState[], size: number): void {
-    for (const { id, clock } of lifts) this.models.get(id)?.update(clock, size);
+  update(lifts: readonly LiftState[], size: number, time: number, wind: number): void {
+    for (const { id, clock } of lifts) this.models.get(id)?.update(clock, size, time, wind);
   }
 }
