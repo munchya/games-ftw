@@ -60,15 +60,50 @@ const DARK = 0x1a1f2e;
 const SKIN = 0xe3ab80;
 const STEEL = 0xb4bcc9;
 const WHITE = 0xffffff;
+const ACROSS = vec(1, 0, 0);
 const THIGH = 0.45;
 const SHIN = 0.45;
 const ARM = 0.3;
 const FOREARM = 0.29;
 
+/** How far a completely rounded back turns the shoulders forward, and the part of the back that bends. */
+const CURL = 1.05;
+const SPINE = 0.44;
+/** Moves a point of the upright upper body to where a completely rounded back has it. Returns how far it turned. */
+function rounded(p: Vec): number {
+  const turn = (Math.min(SPINE, Math.max(0, p.y)) / SPINE) * CURL;
+  const [sin, cos, r, above] = [Math.sin(turn), Math.cos(turn), SPINE / CURL, p.y - Math.min(SPINE, Math.max(0, p.y))];
+  p.set(p.x, r * sin + above * cos - p.z * sin, r * (1 - cos) + above * sin + p.z * cos);
+  return turn;
+}
+/** Lets a part of the upper body follow the back: its second shape is the rounded one. */
+function supple(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const { position, normal } = geometry.attributes;
+  const [places, normals] = [position.clone(), normal.clone()] as THREE.BufferAttribute[];
+  const [p, n] = [vec(), vec()];
+  for (let i = 0; i < position.count; i++) {
+    const turn = rounded(p.fromBufferAttribute(position, i));
+    places.setXYZ(i, p.x, p.y, p.z);
+    n.fromBufferAttribute(normal, i).applyAxisAngle(ACROSS, turn);
+    normals.setXYZ(i, n.x, n.y, n.z);
+  }
+  geometry.morphAttributes = { position: [places], normal: [normals] };
+  return geometry;
+}
+
+/** More rings between the given ones, so that the back bends without corners. */
+const smooth = (line: THREE.Vector2[]): THREE.Vector2[] =>
+  line.flatMap((p, i) => {
+    const next = line[i + 1];
+    const steps = next ? Math.max(1, Math.round(Math.abs(next.y - p.y) / 0.035)) : 1;
+    return Array.from({ length: steps }, (_, k) => (next ? p.clone().lerp(next, k / steps) : p.clone()));
+  });
+
 /** Body from the hips (0) to the neck, wider than deep, with a hem, a zipper, a collar and seams. */
 function torso(): THREE.BufferGeometry {
-  const line = [[0.0, -0.1], [0.172, -0.1], [0.178, -0.04], [0.16, 0.08], [0.166, 0.2], [0.188, 0.34], [0.182, 0.42], [0.13, 0.49], [0.078, 0.53], [0.08, 0.575], [0.0, 0.575]].map(([r, y]) => new THREE.Vector2(r, y));
-  const body = painted(new THREE.LatheGeometry(line, 22).scale(1.06, 1, 0.74), WHITE);
+  // The hem is open at the bottom, and the seat of the trousers fills it.
+  const line = [[0.0, -0.02], [0.15, -0.03], [0.166, -0.1], [0.178, -0.1], [0.18, -0.04], [0.16, 0.08], [0.166, 0.2], [0.188, 0.34], [0.182, 0.42], [0.13, 0.49], [0.078, 0.53], [0.08, 0.575], [0.0, 0.575]].map(([r, y]) => new THREE.Vector2(r, y));
+  const body = painted(new THREE.LatheGeometry(smooth(line), 22).scale(1.06, 1, 0.74), WHITE);
   const { position, color } = body.attributes;
   for (let i = 0; i < position.count; i++) {
     // Darker shoulders and a lighter band, like on real ski jackets.
@@ -77,7 +112,7 @@ function torso(): THREE.BufferGeometry {
     color.setXYZ(i, shade, shade, shade);
   }
   return merged(
-    body, box(0.012, 0.54, 0.01, 0, 0.23, 0.131, 0x555b66), ...[-1, 1].map(x => box(0.008, 0.11, 0.008, x * 0.1, 0.06, 0.112, 0x555b66)),
+    body, ...Array.from({ length: 12 }, (_, i) => box(0.012, 0.047, 0.01, 0, -0.018 + i * 0.045, 0.131, 0x555b66)), ...[-1, 1].map(x => box(0.008, 0.11, 0.008, x * 0.1, 0.06, 0.112, 0x555b66)),
   );
 }
 
@@ -212,8 +247,8 @@ const PARTS = { stick: 8, joint: 9, torso: 1, helmet: 1, face: 1, boot: 2, glove
 type Part = keyof typeof PARTS;
 type Stuff = 'cloth' | 'shell' | 'skis' | 'boards' | 'labels' | 'bibs';
 const SHAPES: Record<Part, [() => THREE.BufferGeometry, Stuff]> = {
-  stick: [stick, 'cloth'], joint: [joint, 'cloth'], torso: [torso, 'cloth'], glove: [glove, 'cloth'], helmet: [helmet, 'shell'], face: [face, 'shell'], boot: [boot, 'shell'], binding: [binding, 'shell'], strapped: [strapped, 'shell'], pole: [pole, 'shell'],
-  ski: [ski, 'skis'], board: [board, 'boards'], strap: [strap, 'labels'], crest: [crest, 'labels'], logo: [logo, 'labels'], bib: [bib, 'bibs'],
+  stick: [stick, 'cloth'], joint: [joint, 'cloth'], torso: [() => supple(torso()), 'cloth'], glove: [glove, 'cloth'], helmet: [helmet, 'shell'], face: [face, 'shell'], boot: [boot, 'shell'], binding: [binding, 'shell'], strapped: [strapped, 'shell'], pole: [pole, 'shell'],
+  ski: [ski, 'skis'], board: [board, 'boards'], strap: [strap, 'labels'], crest: [crest, 'labels'], logo: [() => supple(logo()), 'labels'], bib: [() => supple(bib()), 'bibs'],
 };
 const stuffs = (): Record<Stuff, THREE.Material> => {
   const { skis, boards, labels, bibs } = prints();
@@ -226,6 +261,9 @@ const stuffs = (): Record<Stuff, THREE.Material> => {
 const GLOVE = new THREE.Color(0x2a2f3f);
 const PLAIN = new THREE.Color(WHITE);
 const UP = vec(0, 1, 0);
+/** Carries how rounded a back is to three, which only takes it from a mesh. */
+const WEIGHTS = new THREE.Mesh();
+WEIGHTS.morphTargetInfluences = [0];
 
 /** Skiers and snowboarders with real joints, for looking at them from close by. Every frame: `begin`, `add` for each, `end`. */
 export class Riders {
@@ -259,6 +297,7 @@ export class Riders {
         mesh.receiveShadow = !ghost;
         mesh.renderOrder = ghost ? 6 : 0;
         mesh.setColorAt(0, PLAIN);
+        if (geometry.morphAttributes.position) mesh.setMorphAt(0, WEIGHTS);
         mesh.count = 0;
         return [name, mesh];
       }),
@@ -269,6 +308,7 @@ export class Riders {
     this.under = this.meshes.map(mesh => {
       const twin = new THREE.InstancedMesh(mesh.geometry, deep, 1);
       twin.instanceMatrix = mesh.instanceMatrix;
+      twin.morphTexture = mesh.morphTexture;
       twin.frustumCulled = false;
       twin.renderOrder = 5.5;
       return twin;
@@ -305,6 +345,13 @@ export class Riders {
     designs.setX(this.parts[part].count, design);
     this.put(part, at, turn, PLAIN, 1, 1, long);
   }
+  /** How rounded the back is for the part that was put last, 0 to 1. */
+  private round(part: Part, curl: number): void {
+    const mesh = this.parts[part];
+    if (!mesh.count) return;
+    WEIGHTS.morphTargetInfluences![0] = curl;
+    mesh.setMorphAt(mesh.count - 1, WEIGHTS);
+  }
   /** A limb between two joints. */
   private limb(a: Vec, b: Vec, r: number, color: THREE.Color): void {
     const way = b.clone().sub(a);
@@ -334,7 +381,7 @@ export class Riders {
     const [sin, cos] = [Math.sin(lean), Math.cos(lean)];
     const onBoard = gear === 'board';
     const breath = Math.sin(time * 5.2) * 0.012 * (1 - low);
-    const high = 0.88 - low * 0.34 - Math.abs(lean) * 0.14 - air * 0.16 - grab * 0.2 + breath + cheer * Math.abs(Math.sin(time * 5.5)) * 0.05;
+    const high = 0.92 - low * (onBoard ? 0.4 : 0.36) - Math.abs(lean) * 0.14 - air * 0.16 - grab * 0.2 + breath + cheer * Math.abs(Math.sin(time * 5.5)) * 0.05;
     // On a board everything is turned sideways: the feet are along it, and the chest looks across.
     const spin = onBoard ? 1.12 : 0;
     const around = new THREE.Quaternion().setFromAxisAngle(UP, spin);
@@ -343,7 +390,7 @@ export class Riders {
     const tilt = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean);
 
     const feet = [-1, 1].map(s => {
-      if (onBoard) return vec(0, 0.02, s * 0.26).applyQuaternion(tilt);
+      if (onBoard) return vec(0, 0.02, s * 0.26 + sit * 0.24).applyQuaternion(tilt);
       // The inner ski is a bit ahead, and the inner leg is bent more.
       const apart = 0.13 + low * 0.03 + Math.abs(lean) * 0.07 + wedge * 0.17;
       const foot = vec(s * apart, 0, -s * lean * 0.16);
@@ -353,13 +400,27 @@ export class Riders {
       if (s === kicker) foot.add(vec(s * 0.24 * skate, 0.09 * skate * Math.min(1, phase), -0.26 * skate));
       return foot;
     });
-    const hip = vec(-sin * high * 0.86, 0.1 + cos * high, 0).addScaledVector(front, -0.13 - low * 0.17 + hop * 0.12);
+    const hip = vec(-sin * high * 0.86, 0.1 + cos * high, 0).addScaledVector(front, (onBoard ? -0.09 - low * 0.15 : -0.12 - low * 0.18) + hop * 0.12);
     hip.x -= kicker * skate * 0.07;
     if (sit) hip.lerp(vec(0, 0.55, -0.1), sit);
-    // The upper body stays more upright than the legs, and looks downhill.
-    const bend = (0.42 + low * 0.74 - air * 0.12 + fold + grab * 0.3) * (1 - cheer * 0.95) * (1 - sit * 0.9);
-    const body = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 0.42).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin + lean * 0.22)).multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), bend));
-    const on = (x: number, y: number, z: number) => vec(x, y, z).applyQuaternion(body).add(hip);
+    // The upper body stays more upright than the legs, and looks downhill. Folding forward is shared: the hips tip a part of it, and the back rounds for the rest.
+    const upright = (1 - cheer * 0.95) * (1 - sit * 0.9);
+    const bend = (0.42 + low * 0.74 - air * 0.12 + fold + grab * 0.3) * upright;
+    const tip = (onBoard ? 0.14 + low * 0.36 + grab * 0.25 : 0.2 + low * 0.5 + fold * 0.7 + grab * 0.2) * upright;
+    const curl = Math.min(1, Math.max(0, ((onBoard ? 0.2 : 0.24) + low * (onBoard ? 0.5 : 0.54) - air * 0.1 + fold * 0.3 + grab * 0.3) * upright + sit * 0.15));
+    const facing = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 0.42).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin + lean * 0.22));
+    const tipped = (angle: number) => facing.clone().multiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, angle));
+    const body = tipped(tip);
+    /** A place on the upper body, which follows the back. */
+    const on = (x: number, y: number, z: number) => {
+      const bent = vec(x, y, z);
+      rounded(bent);
+      return vec(x, y, z).lerp(bent, curl).applyQuaternion(body).add(hip);
+    };
+    /** Hands are held out from the shoulders. */
+    const held = tipped(bend);
+    const chest = on(0, 0.42, 0);
+    const reach = (x: number, y: number, z: number) => vec(x, y - 0.42, z).applyQuaternion(held).add(chest);
 
     [-1, 1].forEach((s, i) => {
       const foot = feet[i];
@@ -384,9 +445,11 @@ export class Riders {
         this.put('binding', foot, stand, PLAIN);
       }
       const ankle = vec(0, 0.32, onBoard ? 0.01 : 0.03).applyQuaternion(stand).add(foot);
-      const socket = hip.clone().addScaledVector(onBoard ? vec(0, 0, 1) : side, s * 0.095);
-      const knee = between(socket, ankle, THIGH, SHIN - 0.13, front.clone().addScaledVector(onBoard ? vec(0, 0, 1) : side, s * (onBoard ? 0.3 : 0.12 - wedge * 0.5)));
-      this.limb(socket, knee, 0.092, trousers);
+      // Sideways on a board, the front foot belongs to the other side of the body.
+      const socket = on((onBoard ? -s : s) * 0.082, -0.075, 0);
+      const knee = between(socket, ankle, THIGH, SHIN - 0.13, front.clone().addScaledVector(onBoard ? vec(0, 0, 1) : side, s * (onBoard ? 0.3 : 0.12 - wedge * 0.5)).addScaledVector(UP, onBoard ? sit * 3 : 0));
+      this.limb(socket, knee, 0.1, trousers);
+      this.knob(socket, 0.1, trousers);
       this.limb(knee, ankle, 0.078, trousers);
       this.knob(knee, 0.077, trousers);
 
@@ -394,20 +457,20 @@ export class Riders {
       const wave = Math.sin(time * 3.1 + s) * 0.02;
       const hand = onBoard
         // Arms out for balance.
-        ? on(s * (0.52 + air * 0.12), 0.24 + s * lean * 0.18 + wave + air * 0.18, 0.16 + low * 0.1)
-        : on(s * (0.42 - low * 0.33 + air * 0.2), 0.2 + low * 0.18 + wave + air * 0.12 - s * lean * 0.06, 0.4 + low * 0.08 - air * 0.12);
-      if (flail > 0) hand.lerp(on(s * (0.5 + wild(7) * 0.18), 0.42 + wild(8) * 0.4, 0.12 + wild(9) * 0.4), flail);
+        ? reach(s * (0.52 + air * 0.12), 0.24 + s * lean * 0.18 + wave + air * 0.18, 0.16 + low * 0.1)
+        : reach(s * (0.42 - low * 0.32 + air * 0.2), 0.2 + low * 0.4 + wave + air * 0.12 - s * lean * 0.06, 0.4 + low * 0.03 - air * 0.12);
+      if (flail > 0) hand.lerp(reach(s * (0.5 + wild(7) * 0.18), 0.42 + wild(8) * 0.4, 0.12 + wild(9) * 0.4), flail);
       if (sit > 0) hand.lerp(vec(s * 0.17, 0.72, 0.24), sit);
       // One hand reaches for the edge, the other goes up and back.
-      if (grab > 0) hand.lerp(s === 1 ? (onBoard ? vec(0, 0.06, 0).addScaledVector(front, 0.16) : feet[1].clone().add(vec(0.05, 0.1, 0.24))) : on(-0.55, 0.62, -0.25), grab);
-      if (cheer > 0) hand.lerp(on(s * 0.3, 0.98 + Math.sin(time * 5.5 + s * 0.6) * 0.05, 0.06), cheer);
+      if (grab > 0) hand.lerp(s === 1 ? (onBoard ? vec(0, 0.06, 0).addScaledVector(front, 0.16) : feet[1].clone().add(vec(0.05, 0.1, 0.24))) : reach(-0.55, 0.62, -0.25), grab);
+      if (cheer > 0) hand.lerp(reach(s * 0.3, 0.98 + Math.sin(time * 5.5 + s * 0.6) * 0.05, 0.06), cheer);
       if (poling > 0) {
         // Forward and high, down past the knees, and out behind the hips.
         hand.lerp(vec(s * (0.27 + stroke * 0.07), 1.14 - wind * 0.16 + hop * 0.1 - 0.5 * Math.min(1, stroke * 1.5) + stroke * 0.06, 0.52 - stroke * 0.92).add(vec(hip.x, 0, 0)), poling);
-        const reach = hand.clone().sub(shoulder);
-        if (reach.length() > ARM + FOREARM - 0.01) hand.copy(shoulder).addScaledVector(reach.normalize(), ARM + FOREARM - 0.01);
+        const arm = hand.clone().sub(shoulder);
+        if (arm.length() > ARM + FOREARM - 0.01) hand.copy(shoulder).addScaledVector(arm.normalize(), ARM + FOREARM - 0.01);
       }
-      const elbow = between(shoulder, hand, ARM, FOREARM, vec(s * 0.7, -0.8, -0.35).applyQuaternion(body));
+      const elbow = between(shoulder, hand, ARM, FOREARM, vec(s * 0.7, -0.8, -0.35).applyQuaternion(held));
       this.limb(shoulder, elbow, 0.08, jacket);
       this.limb(elbow, hand, 0.066, jacket);
       this.knob(shoulder, 0.081, jacket);
@@ -432,12 +495,15 @@ export class Riders {
       const flat = legs ? tilt.clone().slerp(legs.turn, legs.set) : tilt;
       this.print('board', a.clone().add(b).multiplyScalar(0.5).add(vec(0, -0.02, 0).applyQuaternion(flat)), flat, clothes.board);
     }
-    this.knob(on(0, -0.075, 0.015), 0.128, trousers);
+    // The seat goes over into both thighs.
+    this.put('joint', on(0, -0.082, -0.004), body, trousers, 0.166, 0.1, 0.12);
     this.put('torso', hip, body, jacket);
+    this.round('torso', curl);
     if (clothes.bib === undefined) this.print('logo', hip, body, LABELS.jackets + clothes.maker);
     else this.print('bib', hip, body, clothes.bib);
-    // The eyes stay on the way down.
-    const head = on(0, 0.665, 0.035 - low * 0.03);
+    this.round(clothes.bib === undefined ? 'logo' : 'bib', curl);
+    // The eyes stay on the way down, so the neck bends back when the shoulders point to the ground.
+    const head = on(0, 0.665 - low * 0.03, 0.035 - low * 0.09);
     const look = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 0.22).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin * 0.2 - lean * 0.4)).multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), 0.1 + low * 0.16));
     this.put('face', head, look, PLAIN);
     this.put('helmet', head, look, clothes.helmet);
@@ -460,6 +526,7 @@ export class Riders {
     for (const mesh of this.meshes) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
+      if (mesh.morphTexture) mesh.morphTexture.needsUpdate = true;
       const { design } = mesh.geometry.attributes as Record<string, THREE.BufferAttribute | undefined>;
       for (const values of [mesh.instanceMatrix, mesh.instanceColor!, ...(design ? [design] : [])]) {
         values.clearUpdateRanges();
