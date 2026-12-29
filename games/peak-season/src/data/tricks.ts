@@ -14,3 +14,18 @@ export const TRICKS = {
   most: 4,
   points: { air: 50, grab: 100, grabSecond: 260, flip: 600, meter: 14, slide: 1.6, clean: 1.2, again: 0.5, mixed: 0.3 },
 };
+
+/** Medals for one run through a snow park. */
+export const SHOW = {
+  /** Points for gold, silver and bronze: for each jump and rail, times what a combo without a fall multiplies it by there. */
+  each: [260, 190, 110],
+  /** Shorter parks have no medals, and what comes after this many jumps and rails is a bonus. */
+  least: 3,
+  most: 20,
+  /** Euros, the first time in a winter. */
+  prizes: [80_000, 45_000, 20_000] as [number, number, number],
+  /** A park with gold is famous until the winter ends: that many more guests, more of them good, and this part of those on skis brings a snowboard instead. */
+  draw: 1.1,
+  experts: 1.8,
+  boards: 0.35,
+};

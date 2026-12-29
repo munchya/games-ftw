@@ -2062,7 +2062,25 @@ details dd {
 .medal.rank2 { background: #b9c3cf; }
 .medal.rank3 { background: #c98350; }
 
-.run .medal {
+.run .needs {
+  display: flex;
+  grid-column: 2 / -1;
+  gap: 0.9rem;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.needs span {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.run strong .medal {
+  margin-left: 0.4rem;
+}
+
+.run button .medal {
   position: absolute;
   top: -5px;
   right: -4px;

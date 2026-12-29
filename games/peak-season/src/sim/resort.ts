@@ -20,6 +20,7 @@ import { type Books, Business, emptyBooks, type Item, type Running } from './bus
 import { Events, type SavedEvents } from './events';
 import { BUZZ } from '../data/events';
 import { LEVEL_NAMES, type LevelName, LEVELS as RACES, type RaceKind } from '../data/race';
+import { SHOW } from '../data/tricks';
 import type { Best } from './race';
 import { fullness, pressure } from './crowding';
 import { GOALS } from './goals';
@@ -146,9 +147,11 @@ export interface SlopeState extends Slope, Owned {
   show?: { score: number; trick: string };
 }
 
-/** 1 is gold. The prize is paid once a winter; a better medal pays the rest. */
-export type Cups = Record<string, { rank: number; winter: number; paid: number }>;
+/** 1 is gold. The prize is paid once a winter; a better medal pays the rest. `now` is the best one of that winter. */
+export type Cups = Record<string, { rank: number; winter: number; paid: number; now?: number }>;
 export const cupKey = (kind: RaceKind, level: LevelName): string => `${kind}-${level}`;
+/** The medal of a snow park. */
+export const PARK_CUP = 'park';
 
 export interface BuildingState extends Owned {
   type: BuildingType;
@@ -415,11 +418,25 @@ export class Resort {
 
   /** The player came first, second or third. Returns the prize in euros. */
   award(slope: SlopeState, kind: RaceKind, level: LevelName, rank: number): number {
+    return this.medal(slope, cupKey(kind, level), RACES[level].prizes, rank);
+  }
+  /** The same for a run through a snow park. Gold makes it famous. */
+  awardPark(slope: SlopeState, rank: number): number {
+    const famous = this.famousPark !== null;
+    const prize = this.medal(slope, PARK_CUP, SHOW.prizes, rank);
+    if (!famous && this.famousPark) this.tell(`The snow park on ${slope.name} is famous! More good skiers and snowboarders come until the winter ends.`, 'goal');
+    return prize;
+  }
+  /** A snow park where the player won gold this winter. */
+  get famousPark(): SlopeState | null {
+    return this.slopes.find(s => s.use === 'park' && s.cups?.[PARK_CUP]?.now === 1 && s.cups[PARK_CUP].winter === this.business.winter && !this.network.problems.has(s.id)) ?? null;
+  }
+
+  private medal(slope: SlopeState, key: string, prizes: [number, number, number], rank: number): number {
     const { winter } = this.business;
     const cups = (slope.cups ??= {});
-    const key = cupKey(kind, level);
     const old = cups[key];
-    const worth = Math.round((RACES[level].prizes[rank - 1] * this.mountain.wealth) / 1000) * 1000;
+    const worth = Math.round((prizes[rank - 1] * this.mountain.wealth) / 1000) * 1000;
     const paid = old?.winter === winter ? old.paid : 0;
     const prize = Math.max(0, worth - paid);
     if (prize > 0) {
@@ -427,7 +444,7 @@ export class Resort {
       this.business.earn('events', prize, slope.id);
       this.talk();
     }
-    cups[key] = { rank: Math.min(rank, old?.rank ?? 3), winter, paid: Math.max(paid, worth) };
+    cups[key] = { rank: Math.min(rank, old?.rank ?? 3), winter, paid: Math.max(paid, worth), now: Math.min(rank, old?.winter === winter ? (old.now ?? 3) : 3) };
     judge(this);
     return prize;
   }
@@ -1135,7 +1152,7 @@ export class Resort {
     // Snow is the reason people come. In a thin winter many go elsewhere.
     const snow = clamp(0.55 + this.weather.snow / 110, 0.6, 1.12) * SKIES[this.weather.sky].draw;
     const price = clamp(2 - this.business.prices.pass / this.fairPass, 0.03, 1.4);
-    const market = (day + reach + staying) * snow * price * (this.business.campaign > 0 ? CAMPAIGN.draw : 1) * this.events.draw * (this.skill('draw') ?? 1);
+    const market = (day + reach + staying) * snow * price * (this.business.campaign > 0 ? CAMPAIGN.draw : 1) * this.events.draw * (this.famousPark ? SHOW.draw : 1) * (this.skill('draw') ?? 1);
     return Math.min(CROWD.max, comfortable * Math.min(1, snow), market);
   }
 
@@ -1421,6 +1438,8 @@ export class Resort {
     const hotels = this.buildings.filter(b => b.guests < this.bookings(b.type));
     const free = hotels.reduce((sum, b) => sum + this.bookings(b.type) - b.guests, 0);
     const hotel = this.random() < free / (free + (way === 'plane' ? 4 : 25)) ? hotels[this.pick(hotels.map(b => this.bookings(b.type) - b.guests))] : undefined;
+    // Who has a snowboard follows from the number of a guest.
+    if (this.famousPark && kind !== 'beginner' && this.random() < SHOW.boards) while (!boards({ id: this.nextId, kind })) this.nextId++;
     const guest = this.newGuest(kind, way, hotel ?? null, this.random);
     remember(guest, hotel ? `Came by ${WAYS[way].name.toLowerCase()} and stays in the ${hotel.name.toLowerCase()}.` : `Came by ${WAYS[way].name.toLowerCase()} for the day.`, 0);
     if (hotel) hotel.guests++;
@@ -1499,7 +1518,8 @@ export class Resort {
   /** Word gets around: few come if nothing suits them. */
   private pickKind(): GuestKind {
     const { village } = this.network;
-    const weights = GUEST_KINDS.map(kind => GUESTS[kind].share * (this.open[kind].from[village].length > 0 ? 1 : 0.12));
+    const good = this.famousPark ? SHOW.experts : 1;
+    const weights = GUEST_KINDS.map(kind => GUESTS[kind].share * (kind === 'expert' ? good : 1) * (this.open[kind].from[village].length > 0 ? 1 : 0.12));
     return GUEST_KINDS[this.pick(weights)];
   }
 

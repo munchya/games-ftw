@@ -1,8 +1,10 @@
+import { boards } from '../src/data/guests';
+import { WEEK, WEEKS_IN_WINTER } from '../src/data/money';
 import { describe, expect, test } from 'vitest';
 import { TRICKS } from '../src/data/tricks';
 import { type Input, Ride, type RideWorld, rideWorld } from '../src/sim/ride';
 import { Resort } from '../src/sim/resort';
-import { newStunt, Show, sloppiness, trickOf, turnBody } from '../src/sim/tricks';
+import { medalFor, medalPoints, newStunt, Show, sloppiness, trickOf, turnBody } from '../src/sim/tricks';
 import { ramp } from './helpers';
 
 const HALF = Math.PI;
@@ -44,6 +46,61 @@ describe('a trick', () => {
     expect(show.combo).toBe(1);
     expect(show.score).toBe(1800);
     expect(show.best?.name).toBe('720');
+  });
+});
+
+describe('medals of a snow park', () => {
+  test('need more points in longer parks, and short ones have none', () => {
+    expect(medalPoints(250)).toBeNull();
+    const [short, long] = [medalPoints(400)!, medalPoints(1500)!];
+    expect(short[0]).toBeGreaterThan(short[1]);
+    expect(short[1]).toBeGreaterThan(short[2]);
+    expect(long[2]).toBeGreaterThan(short[0]);
+    expect(medalPoints(2600)).toEqual(medalPoints(4000));
+    expect([long[0], long[0] - 1, long[2], long[2] - 1].map(p => medalFor(p, 1500))).toEqual([1, 2, 3, 0]);
+    expect(medalFor(99999, 250)).toBe(0);
+  });
+
+  test('pay once a winter, and gold makes the park famous until it ends', () => {
+    const resort = new Resort(ramp(0.25), { x: 2000, z: 3900 }, 3);
+    resort.business.money = 1e8;
+    resort.addLift('chair', { x: 2000, z: 3800 }, { x: 2000, z: 3000 });
+    resort.addSlope([{ x: 2000, z: 3000 }, { x: 2200, z: 3400 }, { x: 2030, z: 3800 }]);
+    const [slope] = resort.slopes;
+    expect(resort.setPark(slope.id, true)).toBeNull();
+    expect(resort.awardPark(slope, 2)).toBeGreaterThan(0);
+    expect(resort.famousPark).toBeNull();
+    const { money } = resort.business;
+    const gold = resort.awardPark(slope, 1);
+    expect(resort.business.money).toBe(money + gold);
+    expect(resort.famousPark).toBe(slope);
+    expect(resort.awardPark(slope, 1)).toBe(0);
+    expect(resort.awardPark(slope, 3)).toBe(0);
+    expect(resort.famousPark).toBe(slope);
+    // A medal in the park opens no races.
+    expect(resort.unlocked('national')).toBe(false);
+    const again = Resort.load(ramp(0.25), { x: 2000, z: 3900 }, 3, JSON.parse(JSON.stringify(resort.save())));
+    expect(again.famousPark?.id).toBe(slope.id);
+    const guests = (famous: boolean) => {
+      const r = Resort.load(ramp(0.25), { x: 2000, z: 3900 }, 3, JSON.parse(JSON.stringify(resort.save())));
+      if (!famous) delete r.slopes[0].cups;
+      const all = new Map<number, { good: boolean; board: boolean }>();
+      for (let i = 0; i < WEEK * 5 * 60; i++) {
+        r.step();
+        for (const g of r.guests) all.set(g.id, { good: g.kind === 'expert', board: boards(g) });
+      }
+      const part = (key: 'good' | 'board') => [...all.values()].filter(g => g[key]).length / all.size;
+      return [part('good'), part('board')];
+    };
+    const [plain, famous] = [guests(false), guests(true)];
+    expect(famous[0]).toBeGreaterThan(plain[0] * 1.2);
+    expect(famous[1]).toBeGreaterThan(plain[1] * 1.2);
+    // The next winter starts without it; the medal stays.
+    resort.business.weeks += WEEKS_IN_WINTER;
+    expect(resort.famousPark).toBeNull();
+    expect(resort.medals).toEqual([1, 0, 0]);
+    expect(resort.awardPark(slope, 3)).toBeGreaterThan(0);
+    expect(resort.famousPark).toBeNull();
   });
 });
 

@@ -21,7 +21,7 @@ import { raceKind, raceSlope } from './sim/events';
 import { cleanRun, courseOn, gridOf, type InTheWay, type Placed, Race, rivalFor, standings, startHill } from './sim/race';
 import { type Tip, Scout } from './sim/scout';
 import { Recorder, type Track } from './sim/track';
-import { Show, trickOf } from './sim/tricks';
+import { medalFor, medalPoints, Show, trickOf } from './sim/tricks';
 import { WIDTHS } from './data/slopes';
 import { type Push, Start } from './sim/start';
 import { Company } from './sim/company';
@@ -585,14 +585,14 @@ class Session {
       riding.done = true;
       this.wrapUp(slope);
     }
-    if (show) panel.showing(show, seconds);
+    if (show) panel.showing(show, seconds, slope ? medalPoints(slope.length) : null);
     const near = slope && closest(slope.path, ride);
     panel.update(ride, slope && near && near.away < slope.width * 1.5 ? (contest?.race.course.finish ?? slope.length) - near.at : null, show !== null);
   }
 
   /** The end of a run that was no race: points, what the player noticed, and where to go next. */
   private wrapUp(slope: SlopeState): void {
-    const { resort } = this;
+    const { resort, sound } = this;
     const { panel, ride, show, scout } = this.riding!;
     const old = slope.show?.score ?? 0;
     let news = '';
@@ -601,7 +601,12 @@ class Session {
       if (resort.record()) news = TALK;
       this.save();
     } else if (!show && resort.greet()) news = 'Guests liked to meet the boss on the slope.';
-    panel.finish(ride, show, old, news);
+    const rank = show ? medalFor(show.score, slope.length) : 0;
+    const prize = rank ? resort.awardPark(slope, rank) : 0;
+    if (prize) this.save();
+    if (rank) sound.cue('goal');
+    const famous = rank === 1 && prize > 0;
+    panel.finish(ride, show, old, { news: famous ? 'Your park is famous: more good skiers and snowboarders come until the winter ends.' : news, rank, prize, points: medalPoints(slope.length) });
     const tips = scout.tips(resort, slope);
     panel.notes(show ? tips.filter(t => t.fix).slice(0, 1) : tips, tip => this.fix(slope, tip));
     panel.offer(this.ways(slope));

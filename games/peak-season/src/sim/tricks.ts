@@ -1,4 +1,5 @@
-import { TRICKS } from '../data/tricks';
+import { SHOW, TRICKS } from '../data/tricks';
+import { parkSpots } from './park';
 
 /** What somebody does between leaving a jump and standing on the snow again. */
 export interface Stunt {
@@ -66,6 +67,17 @@ export function trickOf(s: Stunt, board: boolean): Trick | null {
   const name = parts.map(([n]) => n).join(' + ');
   return { name: name[0].toUpperCase() + name.slice(1), points: Math.round(sum / 10) * 10, clean };
 }
+
+/** The points for gold, silver and bronze in a snow park of this length, or null if it is too short for medals. */
+export function medalPoints(length: number): number[] | null {
+  const things = parkSpots(length).length;
+  if (things < SHOW.least) return null;
+  let sum = 0;
+  for (let i = 0; i < Math.min(things, SHOW.most); i++) sum += Math.min(TRICKS.most, 1 + i / 2);
+  return SHOW.each.map(p => Math.round((p * sum) / 100) * 100);
+}
+/** 1 is gold, 0 is no medal. */
+export const medalFor = (score: number, length: number): number => (medalPoints(length)?.findIndex(p => score >= p) ?? -1) + 1;
 
 /** Counts the points of one run through a snow park. */
 export class Show {

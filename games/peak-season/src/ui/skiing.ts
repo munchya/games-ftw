@@ -1,6 +1,8 @@
 import { LEVEL_NAMES, type LevelName, LEVELS, MEDALS, RACE_KINDS, type RaceKind, RACES } from '../data/race';
 import { clockText, raceable } from '../sim/race';
-import { cupKey, type Resort, type SlopeState } from '../sim/resort';
+import { SHOW } from '../data/tricks';
+import { medalPoints } from '../sim/tricks';
+import { cupKey, PARK_CUP, type Resort, type SlopeState } from '../sim/resort';
 import { type Gear, gearFor } from '../view/ride';
 import { button, el, euros, setText } from './dom';
 import { photo, slopePic } from './pics';
@@ -57,7 +59,7 @@ export class SkiPanel {
     for (const [name, node] of this.tabs) node.setAttribute('aria-pressed', `${name === tab}`);
     const open = LEVEL_NAMES.filter(l => resort.unlocked(l));
     const level = this.level && open.includes(this.level) ? this.level : open[open.length - 1];
-    const key = JSON.stringify([tab, level, open, resort.slopes.map(s => [s.id, s.closed > 0, s.use, s.length, s.best, s.cups, s.show])]);
+    const key = JSON.stringify([tab, level, open, resort.slopes.map(s => [s.id, s.closed > 0, s.use, s.length, s.best, s.cups, s.show]), resort.business.winter]);
     if (key === this.shown) return;
     this.shown = key;
     this.levels.hidden = tab !== 'race' || resort.slopes.length === 0;
@@ -70,10 +72,11 @@ export class SkiPanel {
     }));
     const slopes = resort.slopes.filter(s => (tab === 'race' ? RACE_KINDS.some(k => raceable(s, k)) : tab === 'park' ? s.use === 'park' : true));
     const { prizes, hint } = LEVELS[level];
+    const money = (all: number[]) => all.map(p => euros(Math.round((p * resort.mountain.wealth) / 1000) * 1000)).join(', ');
     setText(this.lead, resort.slopes.length === 0 ? 'You need a lift and a slope before you can ski here.'
       : slopes.length === 0 ? (tab === 'race' ? 'A slalom needs a slope of at least 280 m, a downhill 600 m.' : 'No snow park yet. Pick one of your slopes and turn it into one.')
-      : tab === 'race' ? `${hint} Prizes: ${prizes.map(p => euros(Math.round((p * resort.mountain.wealth) / 1000) * 1000)).join(', ')}.`
-      : tab === 'park' ? 'Spin, flip and grab off the jumps, and slide on the rails. Different tricks in a row make a combo.'
+      : tab === 'race' ? `${hint} Prizes: ${money(prizes)}.`
+      : tab === 'park' ? `Spin, flip and grab off the jumps, and slide on the rails. Different tricks in a row make a combo. Prizes: ${money(SHOW.prizes)}. Gold makes your park famous until the winter ends.`
       : 'No clock. You will see what your guests see, and get tips for the slope.');
     if (resort.slopes.length === 0) this.list.replaceChildren(button('Draw a slope', this.actions.draw, 'main'));
     else if (slopes.length === 0 && tab === 'park') {
@@ -87,8 +90,23 @@ export class SkiPanel {
     name.prepend(el('i', `dot ${slope.color}`));
     const go = el('div', 'rides');
     go.append(...buttons);
-    row.append(photo(slopePic(slope), 'thumb'), name, el('span', '', slope.closed > 0 ? 'Closed' : slope.show && this.tab === 'park' ? `Best: ${slope.show.score.toLocaleString('en')} points` : `${Math.round(slope.length)} m`), go);
+    row.append(photo(slopePic(slope), 'thumb'), name, el('span', '', slope.closed > 0 ? 'Closed' : this.tab === 'park' && slope.show ? `Best: ${slope.show.score.toLocaleString('en')} points` : `${Math.round(slope.length)} m`), go);
+    const cup = this.tab === 'park' && slope.cups?.[PARK_CUP];
+    if (cup) name.append(medalMark(cup.rank));
+    if (this.tab === 'park' && slope.use === 'park') go.before(this.needs(slope));
     return row;
+  }
+
+  /** How many points each medal of a park needs. */
+  private needs(slope: SlopeState): HTMLElement {
+    const points = medalPoints(slope.length);
+    const node = el('div', 'needs', points ? '' : 'Too short for medals');
+    node.append(...(points ?? []).map((p, i) => {
+      const one = el('span');
+      one.append(medalMark(i + 1), p.toLocaleString('en'));
+      return one;
+    }));
+    return node;
   }
 
   private races(slope: SlopeState, level: LevelName): HTMLElement[] {

@@ -66,7 +66,8 @@ The game has its own guide for new players: **New here?** on the start screen, a
 - Your best run comes along as a see-through skier, or a rival does if you have no time yet. At each gate, green or red shows how far
   ahead or behind you are.
 - In a snow park, jumps are for tricks: ← → spin, ↓ and ↑ flip, Space grabs. Let go before you land. Tricks in a row count for
-  more, repeating one counts for less, and a fall ends the row. On a phone the buttons change to Backflip and Grab in the air.
+  more, repeating one counts for less, and a fall ends the row. Enough points win bronze, silver or gold with prize money once a winter,
+  and gold makes the park famous: more good skiers and snowboarders come until the winter ends. On a phone the buttons change to Backflip and Grab in the air.
 - After a run, take a lift back up and look around, or skip to the top. If several slopes start there, choose one.
 - What you notice on the way down, such as worn snow, can be fixed right on the card at the end. Records and medals bring more guests
   for two weeks.

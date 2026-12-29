@@ -36,6 +36,19 @@ export interface Result {
 }
 
 /** A button on the card at the end of a run. */
+/** What a run through a snow park brought. `points` are what gold, silver and bronze need. */
+export interface ParkResult {
+  news: string;
+  rank: number;
+  prize: number;
+  points: number[] | null;
+}
+/** The next better medal and its points. */
+const nextMedal = (score: number, points: number[] | null): { name: string; points: number } | null => {
+  const i = points?.findLastIndex(p => score < p) ?? -1;
+  return points && i >= 0 ? { name: MEDALS[i], points: points[i] } : null;
+};
+
 export interface Choice {
   text: string;
   go(): void;
@@ -326,7 +339,7 @@ export class RidePanel {
   }
 
   /** Points and combo in a snow park. */
-  showing(show: Show, seconds: number): void {
+  showing(show: Show, seconds: number, points: number[] | null): void {
     this.toast -= seconds;
     if (this.toast <= 0) this.trick.hidden = true;
     this.clock.hidden = false;
@@ -334,7 +347,8 @@ export class RidePanel {
     this.split.classList.remove('behind');
     setText(this.watch, show.score.toLocaleString('en'));
     setText(this.split, show.combo > 1 ? `×${show.combo}` : '');
-    setText(this.gates, 'Points');
+    const next = nextMedal(show.score, points);
+    setText(this.gates, next ? `${next.name} at ${next.points.toLocaleString('en')}` : points ? 'Enough for gold' : 'Points');
   }
 
   /** The clock of a race: `wait` is how many seconds are left until it starts. */
@@ -386,12 +400,13 @@ export class RidePanel {
   }
 
   /** The bottom of the slope. The ride can simply go on. */
-  finish({ time, top, falls }: Ride, show: Show | null, old: number, news: string): void {
-    setText(this.head, show ? `${show.score.toLocaleString('en')} points` : `${this.name} done`);
+  finish({ time, top, falls }: Ride, show: Show | null, old: number, { news, rank, prize, points }: ParkResult): void {
+    const next = show && nextMedal(show.score, points);
+    setText(this.head, show ? `${rank ? `${MEDALS[rank - 1]}! ` : ''}${show.score.toLocaleString('en')} points` : `${this.name} done`);
     this.trick.hidden = true;
     this.table.hidden = true;
     const [minutes, seconds] = [Math.floor(time / 60), Math.floor(time % 60)];
-    if (show) setText(this.result, `${show.tricks} ${show.tricks === 1 ? 'trick' : 'tricks'}${show.best ? `, the best one a ${show.best.name} for ${show.best.points}` : ''}.${show.score > old && show.score > 0 ? ' Your best run here!' : old ? ` Your best is ${old.toLocaleString('en')}.` : ''}${news ? ` ${news}` : ''}`);
+    if (show) setText(this.result, `${show.tricks} ${show.tricks === 1 ? 'trick' : 'tricks'}${show.best ? `, the best one a ${show.best.name} for ${show.best.points.toLocaleString('en')}` : ''}.${show.score > old && show.score > 0 ? ' Your best run here!' : old ? ` Your best is ${old.toLocaleString('en')}.` : ''}${prize ? ` Prize money for the resort: ${euros(prize)}.` : ''}${next ? ` ${next.name} needs ${next.points.toLocaleString('en')}.` : ''}${news ? ` ${news}` : ''}`);
     else setText(this.result, `${minutes}:${`${seconds}`.padStart(2, '0')} min, up to ${Math.round(top * 3.6)} km/h${falls ? `, ${falls} ${falls === 1 ? 'fall' : 'falls'}` : ', no falls'}`);
     this.card.hidden = false;
   }
