@@ -15,7 +15,7 @@ import { Resort, type Saved, type SlopeState, STEP, villageOf } from './sim/reso
 import { CROWD } from './data/guests';
 import { RIDE } from './data/ride';
 import { BOARDS, SKIS } from './data/brands';
-import { COUNTDOWN, type RaceKind, RACES } from './data/race';
+import { COUNTDOWN, type RaceKind, RACES, START } from './data/race';
 import { raceKind, raceSlope } from './sim/events';
 import { clean, courseOn, gridOf, type InTheWay, Race, standings, startHill } from './sim/race';
 import { type Push, Start } from './sim/start';
@@ -73,6 +73,8 @@ interface Contest {
   view: CourseView;
   wait: number;
   start: Start;
+  /** Whether a push waits for its turn. */
+  pressed: boolean;
   par: number | null;
 }
 
@@ -235,7 +237,7 @@ class Session {
     if (course && kind && gates) {
       const key = `${id}${kind}${resort.version}`;
       if (!this.pars.has(key)) this.pars.set(key, clean(course, world));
-      contest = { race: new Race(course, ride), view: gates, wait: COUNTDOWN, start: new Start(ride), par: this.pars.get(key)! };
+      contest = { race: new Race(course, ride), view: gates, wait: COUNTDOWN, start: new Start(ride), pressed: false, par: this.pars.get(key)! };
       this.sound.cue('beep');
     }
     this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest };
@@ -305,15 +307,20 @@ class Session {
       if (contest.wait <= 0) sound.cue('go');
       else if (Math.ceil(contest.wait) < before) sound.cue('beep');
     }
-    // Pushing before the signal does nothing.
-    const wants = panel.takePush();
+    // Before the signal, pushing only makes the racer crouch. Just before it, it counts as soon as the signal is there.
+    const pressed = panel.takePush();
+    if (contest && pressed) contest.pressed = contest.wait <= START.eager;
+    const holds = panel.pushing;
     let push: Push | null = null;
     if (contest && contest.wait <= 0) {
-      push = wants ? contest.start.push() : null;
-      if (push) sound.cue('pole');
-      contest.start.step(seconds);
+      push = contest.pressed ? contest.start.push() : null;
+      contest.pressed = false;
+      push = contest.start.step(seconds, holds) ?? push;
+      if (push) sound.cue(contest.start.pushes === 1 ? 'kick' : 'pole');
       if (contest.start.left) contest.view.house.leave();
-    }
+    } else contest?.start.wait(seconds, holds);
+    // The poles have both hands until the start is over.
+    if (contest && !contest.start.over) input.tuck = false;
     contest?.view.house.show(contest.wait);
     panel.start(contest?.start ?? null, contest?.wait ?? 0, push);
     const waiting = contest !== null && !contest.start.left;

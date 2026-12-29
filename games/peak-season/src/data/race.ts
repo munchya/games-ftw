@@ -33,14 +33,26 @@ export const RACE_KINDS = Object.keys(RACES) as RaceKind[];
 export const COUNTDOWN = 3;
 /** Pushing off with both poles. Times are in seconds, pushes in meters per second. */
 export const START = {
-  /** How long the push phase lasts, and how much of a push is the pull on the poles before the arms come back. */
-  seconds: 2.6,
-  drive: 0.18,
-  /** The arms need this long until the next push, and it is perfect for a while after that. */
-  beat: 0.42,
-  window: 0.2,
-  good: 1.6,
-  late: 1.2,
+  /** How long the push phase lasts. */
+  seconds: 3,
+  /** How long the pull on the poles takes: the first one, out of the crouch, and all others. */
+  first: 0.34,
+  drive: 0.24,
+  /** The arms need this long until the next push. A bit too soon is fine, and it is perfect for a while after that. */
+  beat: 0.46,
+  soon: 0.09,
+  window: 0.24,
+  /** The first push right after the signal, one in rhythm, one that came late, and what holding the key gives. */
+  perfect: 3.1,
+  good: 2.2,
+  late: 1.7,
+  steady: 1.45,
+  /** Seconds after the signal that are still a perfect start, and how long before it a press already counts. */
+  quick: 0.4,
+  eager: 0.25,
+  /** Poles do less the faster the skis already are: nothing at this speed, but never less than this part. */
+  fast: 17,
+  least: 0.3,
   /** How long a racer may wait after the signal. */
   patience: 8,
   /** The platform reaches this many meters behind and in front of the racer, and its ramp ends this far down. */

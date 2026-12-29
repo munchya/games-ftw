@@ -178,7 +178,7 @@ describe('the start', () => {
   const raised: RideWorld = { ...world, ramp: p => Math.max(world.ramp(p), hill(p)) };
   const FRAME = 1 / 120;
   /** Leaves at once and pushes again every `gap` seconds. */
-  const go = (gap: number, seconds: number = START.seconds) => {
+  const go = (gap: number, seconds: number = START.seconds, held = false) => {
     const ride = new Ride(raised, ...gridOf(course));
     const start = new Start(ride);
     const pushes: (Push | null)[] = [start.push()];
@@ -187,20 +187,56 @@ describe('the start', () => {
         pushes.push(start.push());
         last = t;
       }
-      start.step(FRAME);
+      const own = start.step(FRAME, held);
+      if (own) pushes.push(own);
       ride.step({ steer: 0, tuck: false, brake: false, jump: false }, FRAME);
     }
     return { ride, start, pushes };
   };
 
-  test('good rhythm is faster than pushing slowly, and that is faster than hammering the key', () => {
-    const [good, slow, hammer, once] = [START.beat + 0.03, 0.85, 0.1, 99].map(gap => go(gap, 2.5));
-    expect(new Set(good.pushes)).toEqual(new Set(['good']));
+  test('good rhythm is faster than holding the key, and that is faster than hammering it', () => {
+    const [good, slow, hammer, once] = [START.beat + 0.03, 0.85, 0.1, 99].map(gap => go(gap, 2.9));
+    const held = go(99, 2.9, true);
+    expect(good.pushes[0]).toBe('perfect');
+    expect(new Set(good.pushes.slice(1))).toEqual(new Set(['good']));
     expect(slow.pushes[1]).toBe('late');
     expect(hammer.pushes[1]).toBe('early');
-    expect(good.ride.speed).toBeGreaterThan(slow.ride.speed + 1);
-    expect(slow.ride.speed).toBeGreaterThan(hammer.ride.speed + 1);
+    expect(held.pushes.length).toBeGreaterThan(3);
+    expect(new Set(held.pushes.slice(1))).toEqual(new Set(['steady']));
+    expect(good.ride.speed).toBeGreaterThan(slow.ride.speed + 0.5);
+    expect(good.ride.speed).toBeGreaterThan(held.ride.speed + 1);
+    expect(held.ride.speed).toBeGreaterThan(hammer.ride.speed + 0.5);
     expect(hammer.ride.speed - once.ride.speed).toBeLessThan(1);
+  });
+
+  test('a bit too soon still is a good push', () => {
+    expect(go(START.beat - START.soon + 0.02, 1).pushes[1]).toBe('good');
+  });
+
+  test('the speed comes while the arms pull, not all at once', () => {
+    const ride = new Ride(raised, ...gridOf(course));
+    const start = new Start(ride);
+    start.push();
+    start.step(FRAME);
+    expect(ride.speed).toBeLessThan(START.perfect * 0.1);
+    for (let t = 0; t < START.first; t += FRAME) start.step(FRAME);
+    expect(ride.speed).toBeCloseTo(START.perfect, 1);
+  });
+
+  test('holding the key before the signal makes the racer crouch, and leave with it', () => {
+    const ride = new Ride(raised, ...gridOf(course));
+    const start = new Start(ride);
+    for (let t = 0; t < 1; t += FRAME) start.wait(FRAME, true);
+    expect(ride.poles!.wind).toBeGreaterThan(0.9);
+    expect([start.left, ride.speed]).toEqual([false, 0]);
+    expect(start.step(FRAME, true)).toBe('perfect');
+    expect(start.left).toBe(true);
+  });
+
+  test('whoever hesitates after the signal gets a normal push', () => {
+    const start = new Start(new Ride(raised, ...gridOf(course)));
+    for (let t = 0; t < START.quick + 0.1; t += FRAME) start.step(FRAME);
+    expect(start.push()).toBe('good');
   });
 
   test('poles only help at the start', () => {

@@ -53,8 +53,8 @@ snow, transport and saved resort. Summer comes later
 - Each winter brings invitations: a New Year's concert, a ski race and a TV visit. Say yes and have everything ready in time to
   earn money and become famous for a few weeks.
 - Click a slope and choose **Slalom** or **Downhill** to race on it. The painted line shows the way through the gates; whoever misses
-  one is disqualified. After "Go!", press ↑ (or W, Space, or tap) to push off through the bar, which starts the clock. Push again
-  each time the bar turns yellow: a steady rhythm is much faster than hammering the key. After that, hold ↑ to tuck.
+  one is disqualified. Press ↑ (or W, Space, or tap) right at "Go!" for a perfect start: it opens the bar, which starts the clock. Push again
+  each time the bar turns yellow. A steady rhythm is fastest; holding ↑ also pushes, but slower, and hammering the key hardly helps. After that, hold ↑ to tuck.
 - Everything solid stops you: snow guns, nets, poles, lifts, houses, cars and people. A light touch only turns the skis along it. In a snow
   park you can go over the jumps and slide along the boxes and rails, but not through their sides. There are eight ways to fall, from sitting down to a somersault with lost skis, depending on the speed and what was hit. The best times are saved with the resort. When a ski race comes to the resort, it can be joined.
 - Click a guest to read about their day, and **Follow** to go along with them.

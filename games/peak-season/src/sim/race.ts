@@ -247,9 +247,10 @@ export function clean(course: Course, world: RideWorld): number | null {
     const race = new Race(course, ride);
     const go = new Start(ride);
     while (!race.done && race.missed === null && ride.time < 600) {
-      if (go.ready) go.push();
+      if (go.since >= START.beat) go.push();
       go.step(step);
-      ride.step(pilot(ride, course, pace), step);
+      const input = pilot(ride, course, pace);
+      ride.step({ ...input, tuck: input.tuck && go.over }, step);
       race.step(ride, step);
     }
     // Slower paces are only for courses too hard for this one.

@@ -15,7 +15,7 @@ const REST = 1.2;
 /** Seconds that the difference to the best run stays. */
 const SPLIT = 2.6;
 
-const PRAISE: Record<Push, string> = { good: 'Good push!', early: 'Too early', late: 'A bit late' };
+const PRAISE: Record<Push, string> = { perfect: 'Perfect start!', good: 'Good push!', early: 'Too early', late: 'A bit late', steady: 'Tap in rhythm for more' };
 /** The meter shows this many seconds. */
 const METER = 0.8;
 
@@ -43,6 +43,8 @@ export class RidePanel {
   private readonly held = new Set<Action>();
   /** Which half of the screen each finger or button holds. */
   private readonly fingers = new Map<number, Action>();
+  /** Fingers that push off at the start. They don't steer until they come back. */
+  private readonly pushers = new Set<number>();
   private readonly speed = el('strong');
   private readonly more = el('span');
   private readonly help = el('p', 'ride-help');
@@ -96,8 +98,8 @@ export class RidePanel {
     }
     this.jumpPad = this.pads.lastElementChild as HTMLButtonElement;
     const zone = el('b');
-    zone.style.left = `${(START.beat / METER) * 100}%`;
-    zone.style.width = `${(START.window / METER) * 100}%`;
+    zone.style.left = `${((START.beat - START.soon) / METER) * 100}%`;
+    zone.style.width = `${((START.soon + START.window) / METER) * 100}%`;
     const bar = el('div', 'push-bar');
     bar.append(zone, this.fill);
     this.meter.append(this.praise, bar);
@@ -131,15 +133,20 @@ export class RidePanel {
   /** Holding the left or right half of the picture steers. */
   pointer(id: number, side: 'left' | 'right' | null, touch: boolean): void {
     if (touch) this.touch = true;
-    if (side && !this.fingers.has(id) && this.starting) this.pushed = true;
-    if (side) this.fingers.set(id, side);
-    else this.fingers.delete(id);
+    if (!side) {
+      this.fingers.delete(id);
+      this.pushers.delete(id);
+    } else if (this.starting || this.pushers.has(id)) {
+      if (!this.pushers.has(id)) this.pushed = true;
+      this.pushers.add(id);
+    } else this.fingers.set(id, side);
   }
 
   /** When the window loses the keyboard, nothing stays pressed. */
   release(): void {
     this.held.clear();
     this.fingers.clear();
+    this.pushers.clear();
   }
 
   input(seconds: number): Input {
@@ -149,6 +156,11 @@ export class RidePanel {
     const jump = this.jumped;
     this.jumped = false;
     return { steer, tuck: this.held.has('tuck') || (this.touch && this.steered > REST), brake: this.held.has('brake'), jump };
+  }
+
+  /** Whether a key or a finger for pushing is held down. */
+  get pushing(): boolean {
+    return this.starting && (this.held.has('tuck') || this.held.has('jump') || this.pushers.size > 0);
   }
 
   /** Whether the player pushed since the last question. */
@@ -168,7 +180,8 @@ export class RidePanel {
     if (!start.left) {
       this.fill.style.width = '0';
       this.praise.className = '';
-      setText(this.praise, wait > 0 ? 'Poles over the bar' : `${key} to push off!`);
+      this.meter.classList.toggle('now', wait <= 0);
+      setText(this.praise, wait > 0 ? 'Get ready' : `${key} to push off!`);
       return;
     }
     this.fill.style.width = `${Math.min(1, start.since / METER) * 100}%`;
@@ -176,6 +189,9 @@ export class RidePanel {
     if (how) {
       setText(this.praise, PRAISE[how]);
       this.praise.className = how;
+    } else if (start.since > START.beat && !this.pushing) {
+      setText(this.praise, 'Push!');
+      this.praise.className = 'good';
     }
   }
 
@@ -239,7 +255,7 @@ export class RidePanel {
     this.node.classList.toggle('touch', this.touch);
     setText(this.speed, `${Math.round(ride.speed * 3.6)}`);
     setText(this.more, `${this.name}${left !== null && this.card.hidden ? `, ${Math.max(0, Math.round(left / 10) * 10)} m to go` : ''}`);
-    setText(this.help, this.starting ? (this.touch ? 'After “Go!”, tap to push off with your poles. Tap again each time the bar turns yellow.' : 'After “Go!”, press ↑ to push off with your poles. Press again each time the bar turns yellow.') : this.touch ? 'Hold the left or right side to turn. Let go to speed up.' : '← → turn   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
+    setText(this.help, this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Hold the left or right side to turn. Let go to speed up.' : '← → turn   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
     this.help.hidden = (!this.starting && ride.time > HELP) || !this.card.hidden;
   }
 }

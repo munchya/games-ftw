@@ -106,6 +106,16 @@ export interface Tune {
   edging: number;
 }
 
+/** Pushing off at the start of a race. */
+export interface Poles {
+  /** From 0 to 1 the arms pull, and up to 2 they come back to the front. */
+  phase: number;
+  /** Which push this is, from 1. 0 is before the first. */
+  count: number;
+  /** 0 to 1: how far down the racer crouches before the signal. */
+  wind: number;
+}
+
 /** One person on skis, moved by the player. Everything is in meters and seconds. */
 export class Ride {
   x: number;
@@ -144,8 +154,8 @@ export class Ride {
   private stood = 0;
   /** Right after a start only the poles give speed. */
   gentle = false;
-  /** Pushing with both poles: 0 is arms in front, 1 is all the way back. Null while nobody pushes. */
-  stroke: number | null = null;
+  /** Pushing with both poles, or waiting for it. Null while nobody does. */
+  poles: Poles | null = null;
   /** The hardest landing since somebody last asked, for sounds and spray. */
   thump = 0;
   /** The guest they ran into last, until somebody has asked. */

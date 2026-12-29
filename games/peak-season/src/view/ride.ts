@@ -19,6 +19,8 @@ export const CLOSE = 0.2;
 export const TREES = 0.5;
 
 const JACKET = new THREE.Color(0xf4511e);
+/** Where the pole tips go into the snow, in body lengths ahead of the feet: over the bar, and later next to the bindings. */
+const PLANT = { first: 0.9, next: 0.62 };
 /** Most people with joints at once. */
 const CROWDED = 90;
 
@@ -110,6 +112,9 @@ export class RideView {
   /** How far the arms are in the pose for pushing, and how far back they are. */
   private poling = 0;
   private stroke = 0;
+  /** Where the pole tips stick in the snow, in body lengths ahead of the feet, and in which push. */
+  private tips = 0;
+  private planted = 0;
   private yaw = 0;
   private side = 1;
   private readonly eye = new THREE.Vector3();
@@ -153,10 +158,21 @@ export class RideView {
     if (Math.abs(ride.edge) > 0.15) this.side = -Math.sign(ride.edge);
     const near = (rate: number) => 1 - Math.exp(-seconds * rate);
     this.yaw += ((ride.braking ? this.side * 1.05 : 0) - this.yaw) * near(9);
-    this.low += ((ride.tucked ? 1 : ride.stroke !== null ? 0.12 + ride.stroke * 0.5 : ride.braking ? 0.42 : 0.16 + Math.abs(ride.edge) * 0.2 + ride.ground.bumps * 0.15) - this.low) * near(7);
+    this.low += ((ride.tucked ? 1 : ride.braking ? 0.42 : 0.16 + Math.abs(ride.edge) * 0.2 + ride.ground.bumps * 0.15) - this.low) * near(7);
     this.air += ((ride.air && ride.y - terrain.height(x, z) - ride.ramp > 0.35 ? 1 : 0) - this.air) * near(8);
-    this.poling += ((ride.stroke === null || ride.air || ride.fallen > 0 ? 0 : 1) - this.poling) * near(8);
-    this.stroke += ((ride.stroke ?? 0) - this.stroke) * near(30);
+    this.poling += ((ride.poles === null || ride.air || ride.fallen > 0 ? 0 : 1) - this.poling) * near(ride.poles?.count === 0 ? 60 : 9);
+    const { poles } = ride;
+    const { phase } = poles ?? { phase: 2 };
+    // A quick pull, and an even swing back to the front.
+    this.stroke += ((phase < 1 ? 1 - (1 - phase) ** 1.7 : (1 + Math.cos(Math.min(1, phase - 1) * Math.PI)) / 2) - this.stroke) * near(40);
+    if (!poles || poles.count === 0) [this.tips, this.planted] = [PLANT.first, 0];
+    else if (poles.count !== this.planted) {
+      // The tips go into the snow and stay there while the body moves past them.
+      if (poles.count > 1) this.tips = PLANT.next;
+      this.planted = poles.count;
+      this.dig(ride, lift);
+    }
+    if (poles && poles.count > 0) this.tips -= (speed * seconds) / (LIFE / SCALE);
     this.lean += (ride.edge * Math.min(1, speed / 15) * 0.8 + (ride.braking ? this.side * 0.34 : 0) - this.lean) * near(14);
     const angle = heading + this.yaw;
     const d = 3;
@@ -165,7 +181,7 @@ export class RideView {
     const sledge = this.gear === 'sledge';
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, sledge ? this.lean * 0.4 : 0, 'YXZ'));
     const spot = new THREE.Vector3(x, y, z);
-    let stance: Stance = { gear: this.gear === 'board' ? 'board' : 'skis', low: this.low, lean: this.lean, air: this.air, time: ride.time, stroke: this.stroke, poling: this.poling < 0.02 ? 0 : this.poling };
+    let stance: Stance = { gear: this.gear === 'board' ? 'board' : 'skis', low: this.low, lean: this.lean, air: this.air, time: ride.time, stroke: this.stroke, poling: this.poling < 0.02 ? 0 : this.poling, push: { phase, count: poles?.count ?? 0, wind: poles?.wind ?? 0, tips: this.tips } };
     if (ride.fallen > 0) {
       const { crash } = ride;
       if (this.fall?.count !== ride.falls) {
@@ -241,6 +257,16 @@ export class RideView {
     const spot = at.clone().lerp(foot, f);
     spot.y += Math.sin(f * Math.PI) * 0.35;
     this.riders.ski(new THREE.Matrix4().compose(spot.multiplyScalar(SCALE), turn.clone().slerp(facing, f), new THREE.Vector3().setScalar(LIFE)), this.clothes);
+  }
+
+  /** Snow from the poles, and from under the skis. */
+  private dig({ x, y, z, vx, vz, heading }: Ride, lift: number): void {
+    const [fx, fz] = [Math.sin(heading), Math.cos(heading)];
+    const spread = () => Math.random() - 0.5;
+    for (const side of [-1, 1]) {
+      const [px, pz] = [x + fx * this.tips + fz * side * 0.42, z + fz * this.tips - fx * side * 0.42];
+      for (let i = 0; i < 16; i++) this.spray.add(px + spread() * 0.2, y + lift + 0.04, pz + spread() * 0.2, vx * 0.3 - fx * Math.random() * 1.6 + spread(), 0.8 + Math.random() * 1.4, vz * 0.3 - fz * Math.random() * 1.6 + spread(), i === 0);
+    }
   }
 
   private throwSnow(ride: Ride, seconds: number, lift: number): void {

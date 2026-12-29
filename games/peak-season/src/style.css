@@ -1835,7 +1835,7 @@ details dd {
   font: 750 1.7rem/1.3 var(--sign);
 }
 
-.push .good {
+.push :is(.good, .perfect) {
   color: var(--lamp);
 }
 

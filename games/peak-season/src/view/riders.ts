@@ -21,6 +21,8 @@ export interface Stance {
   /** Pushing with both poles: how far the arms are back, 0 to 1, and how much of this pose they are in. */
   stroke?: number;
   poling?: number;
+  /** Which part of the push it is, which push, how deep the crouch before it is, and where the pole tips are ahead of the feet. */
+  push?: { phase: number; count: number; wind: number; tips: number };
   /** A clock for small movements. */
   time?: number;
   /** 0 to 1: arms and legs thrown about in a fall, and how far that fall is. */
@@ -278,11 +280,20 @@ export class Riders {
   }
 
   /** `root` puts them into the world; it also turns meters into units. */
-  add(root: THREE.Matrix4, { gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, flail = 0, fall = 0, legs, lost }: Stance, clothes: Clothes): void {
+  add(root: THREE.Matrix4, { gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost }: Stance, clothes: Clothes): void {
     if (this.people >= this.most) return;
     this.people++;
     this.root.copy(root);
     const { jacket, trousers } = clothes;
+    const { phase, count, wind, tips } = push ?? { phase: 2, count: 0, wind: 0, tips: 0 };
+    // Up on the toes with the arms in front, then folded over the poles.
+    low += (0.12 + stroke * 0.5 + wind * 0.45 - low) * poling;
+    const fold = (0.24 + stroke * 0.2 + wind * 0.06) * poling;
+    const swing = Math.sin(Math.min(1, phase / 2) * Math.PI) * poling;
+    // The first push throws both heels up behind the racer; after that one leg after the other pushes, like skating.
+    const hop = count === 1 ? Math.sin(Math.min(1, phase / 1.5) * Math.PI) * poling : 0;
+    const skate = count > 1 ? swing : 0;
+    const kicker = count % 2 ? 1 : -1;
     // To the right is -x for someone who faces +z.
     const [sin, cos] = [Math.sin(lean), Math.cos(lean)];
     const onBoard = gear === 'board';
@@ -300,20 +311,24 @@ export class Riders {
       // The inner ski is a bit ahead, and the inner leg is bent more.
       const apart = 0.13 + low * 0.03 + Math.abs(lean) * 0.07 + wedge * 0.17;
       const foot = vec(s * apart, 0, -s * lean * 0.16);
-      foot.y = Math.max(0, -s * sin * apart * 0.2);
+      foot.y = Math.max(0, -s * sin * apart * 0.2) + hop * 0.12;
+      foot.z -= hop * 0.24;
+      if (s === kicker) foot.add(vec(s * 0.24 * skate, 0.09 * skate * Math.min(1, phase), -0.26 * skate));
       return foot;
     });
-    const hip = vec(-sin * high * 0.86, 0.1 + cos * high, 0).addScaledVector(front, -0.13 - low * 0.17);
+    const hip = vec(-sin * high * 0.86, 0.1 + cos * high, 0).addScaledVector(front, -0.13 - low * 0.17 + hop * 0.12);
+    hip.x -= kicker * skate * 0.07;
     // The upper body stays more upright than the legs, and looks downhill.
-    const bend = 0.42 + low * 0.74 - air * 0.12;
+    const bend = 0.42 + low * 0.74 - air * 0.12 + fold;
     const body = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 0.42).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin + lean * 0.22)).multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), bend));
     const on = (x: number, y: number, z: number) => vec(x, y, z).applyQuaternion(body).add(hip);
 
     [-1, 1].forEach((s, i) => {
       const foot = feet[i];
       const edge = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 1.05);
-      const yaw = new THREE.Quaternion().setFromAxisAngle(UP, onBoard ? Math.PI / 2 - s * 0.16 : -s * wedge * 0.3);
+      const yaw = new THREE.Quaternion().setFromAxisAngle(UP, onBoard ? Math.PI / 2 - s * 0.16 : -s * wedge * 0.3 + (s === kicker ? s * skate * 0.42 : 0));
       const stand = edge.clone().multiply(yaw);
+      if (hop > 0) stand.multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), hop * 0.13));
       if (legs) {
         foot.lerp(legs.at.clone().add(onBoard ? foot : vec(s * 0.15, 0, 0)), legs.set);
         stand.slerp(legs.turn.clone().multiply(yaw), legs.set);
@@ -344,7 +359,12 @@ export class Riders {
         ? on(s * (0.52 + air * 0.12), 0.24 + s * lean * 0.18 + wave + air * 0.18, 0.16 + low * 0.1)
         : on(s * (0.42 - low * 0.33 + air * 0.2), 0.2 + low * 0.18 + wave + air * 0.12 - s * lean * 0.06, 0.4 + low * 0.08 - air * 0.12);
       if (flail > 0) hand.lerp(on(s * (0.5 + wild(7) * 0.18), 0.42 + wild(8) * 0.4, 0.12 + wild(9) * 0.4), flail);
-      if (poling > 0) hand.lerp(on(s * (0.25 + stroke * 0.12), 0.34 - stroke * 0.5, 0.5 - stroke * 0.78), poling);
+      if (poling > 0) {
+        // Forward and high, down past the knees, and out behind the hips.
+        hand.lerp(vec(s * (0.27 + stroke * 0.07), 1.14 - wind * 0.16 + hop * 0.1 - 0.5 * Math.min(1, stroke * 1.5) + stroke * 0.06, 0.52 - stroke * 0.92).add(vec(hip.x, 0, 0)), poling);
+        const reach = hand.clone().sub(shoulder);
+        if (reach.length() > ARM + FOREARM - 0.01) hand.copy(shoulder).addScaledVector(reach.normalize(), ARM + FOREARM - 0.01);
+      }
       const elbow = between(shoulder, hand, ARM, FOREARM, vec(s * 0.7, -0.8, -0.35).applyQuaternion(body));
       this.limb(shoulder, elbow, 0.08, jacket);
       this.limb(elbow, hand, 0.066, jacket);
@@ -354,9 +374,14 @@ export class Riders {
       if (onBoard) return;
       // Poles trail behind, and lie under the arms in a tuck.
       const down = vec(s * (0.16 - low * 0.06), -0.78 + low * 0.66, -0.55 - low * 0.5).normalize();
-      // The tips stay in the snow while the body moves past them.
       if (flail > 0) down.lerp(vec(s * 0.8 + wild(10) * 0.5, -0.45 + wild(11) * 0.6, wild(12) * 0.8).normalize(), flail * 0.8).normalize();
-      if (poling > 0) down.lerp(vec(s * 0.1, -1 + stroke * 0.5, 0.3 - stroke * 1.15).normalize(), poling).normalize();
+      if (poling > 0) {
+        // The tips stay in the snow while the body moves past them, trail behind, and swing back to the front.
+        const planted = vec(s * 0.36, 0, Math.max(tips, hand.z - 1.02)).sub(hand).normalize();
+        const back = Math.min(1, Math.max(0, phase - 1) * 1.15);
+        if (count > 0 && back > 0) planted.lerp(vec(s * 0.12, -1, -0.5 + back * 0.68).normalize(), back).normalize();
+        down.lerp(planted, poling).normalize();
+      }
       this.put('pole', hand, this.turn.setFromUnitVectors(UP, down.negate()), clothes.pole);
     });
     if (onBoard) {
