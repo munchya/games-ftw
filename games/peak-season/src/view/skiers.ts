@@ -8,7 +8,8 @@ import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
 import type { Company } from '../sim/company';
 import type { LiftViews } from './lifts';
 import { clothesFor, type Riders, type Stance } from './riders';
-import { ABOVE, parkSpots } from './slopes';
+import { ABOVE } from './slopes';
+import { parkSpots, parkThings } from '../sim/park';
 import { SCALE } from './world';
 import { RIDE } from '../data/ride';
 import { rampAt } from '../sim/ride';
@@ -296,7 +297,8 @@ export class SkierViews {
       let air = 0;
       if (k >= 0 && !rail && guest.kind !== 'beginner') {
         const past = at - spots[k] - 7;
-        up = past < 0 ? rampAt({ x: 0, z: 0, dx: 0, dz: 1 }, { x: 0, z: past + 7 - 0.3 }) : 6 * (1 - past / JUMP.long) + Math.sin((past / JUMP.long) * Math.PI) * 4;
+        const jump = { x: 0, z: 0, dx: 0, dz: 1, tilt: parkThings(path, terrain)[k].tilt };
+        up = past < 0 ? rampAt(jump, { x: -side, z: past + 7 - 0.3 }) : rampAt(jump, { x: -side, z: 6.7 }) * (1 - past / JUMP.long) + Math.sin((past / JUMP.long) * Math.PI) * 4;
         if (past > 0) {
           [air, lean] = [Math.sin((past / JUMP.long) * Math.PI), 0];
           if (guest.kind === 'expert') angle += (past / JUMP.long) * Math.PI * 2 * Math.sign(guest.lane || 1);

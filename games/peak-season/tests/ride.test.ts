@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RIDE, SURFACES } from '../src/data/ride';
+import { parkThings } from '../src/sim/park';
 import { finished, type Input, rampAt, Ride, type RideWorld, rideWorld, startOf, type Surface } from '../src/sim/ride';
 import type { Terrain } from '../src/sim/terrain';
 import { Resort } from '../src/sim/resort';
@@ -208,5 +209,18 @@ describe('things in the way', () => {
       expect(high).toBeGreaterThan(rail ? 0.5 : 5);
       expect(over.z).toBeGreaterThan(720);
     }
+  });
+
+  it('a jump on a slope that falls away to one side is evened out at its edge', () => {
+    const terrain = made((x, z) => 1000 + (5000 - z) * 0.2 + x * 0.2);
+    const path = [0, 100, 200, 300].map(at => ({ x: 2500, z: 1000 + at, at }));
+    const [jump] = parkThings(path, terrain);
+    const high = (aside: number, z: number) => terrain.height(2500 + aside, z) + rampAt(jump, { x: 2500 + aside, z });
+    const edge = jump.z + 6.7;
+    expect(high(-7.9, edge)).toBeCloseTo(high(7.9, edge), 0);
+    // It starts level with the snow, and its sides reach down to it.
+    expect(rampAt(jump, { x: 2493, z: jump.z - 13.5 })).toBeCloseTo(0, 5);
+    expect(rampAt(jump, { x: 2491, z: edge })).toBeGreaterThan(3);
+    expect(rampAt(jump, { x: 2487, z: edge })).toBe(0);
   });
 });

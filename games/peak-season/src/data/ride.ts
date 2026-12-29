@@ -28,9 +28,12 @@ export const RIDE = {
   rise: 0.5,
   /** Seconds after a fall in which nobody else can be hit, and a soft bump is not the next fall. */
   safe: 3,
-  /** The shape of a jump in a snow park, in meters: along the way, and how high it is there. Its edge is the last point. */
-  jumpShape: [[-13.5, 0], [-6.75, 1.2], [0, 3.8], [6.75, 6.1]] as [number, number][],
+  /** The shape of a jump in a snow park, in meters: along the way, and how high it is there. It curves up softly, then goes straight. Its edge is the last point. */
+  jumpShape: [[-13.5, 0], [-12.5, 0.034], [-11.5, 0.134], [-10.5, 0.302], [-9.5, 0.537], [-8.36, 0.887], [6.75, 6.1]] as [number, number][],
   jumpWidth: 16,
+  /** Its sides fall away this steeply, and its edge evens out this much of a slope that is lower on one side, in meters for each meter. */
+  jumpBank: 2.2,
+  jumpLevel: 0.3,
   /** What stands where a snow park has rails: a wide box and a narrow rail, each with snow to get onto it. Meters to the left of the middle, and half their width. */
   rails: [
     { aside: 2.4, half: 0.75, shape: [[-9, 0], [-6, 0.55], [6, 0.55]] },

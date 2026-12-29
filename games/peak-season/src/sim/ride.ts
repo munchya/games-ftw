@@ -42,6 +42,8 @@ export interface Obstacle extends Point {
 /** A jump or a rail, and the unit vector down the slope. */
 export interface Kicker extends Point {
   rail?: boolean;
+  /** How much higher the snow is piled up toward the left at the edge of a jump, in meters for each meter. */
+  tilt?: number;
   dx: number;
   dz: number;
 }
@@ -61,10 +63,12 @@ const mix = (a: number, b: number, f: number): number => a + (b - a) * f;
 const clamp = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));
 
 /** How high a jump is at a spot. */
-export function rampAt({ x, z, dx, dz, rail }: Kicker, p: Point): number {
+export function rampAt({ x, z, dx, dz, rail, tilt = 0 }: Kicker, p: Point): number {
   const [ahead, aside] = [(p.x - x) * dx + (p.z - z) * dz, (p.x - x) * dz - (p.z - z) * dx];
   if (rail) return Math.max(0, ...RIDE.rails.map(({ aside: at, half, shape }) => (Math.abs(aside - at) > half ? 0 : profile(shape, ahead))));
-  return Math.abs(aside) > RIDE.jumpWidth / 2 ? 0 : profile(RIDE.jumpShape, ahead);
+  const half = RIDE.jumpWidth / 2;
+  const high = profile(RIDE.jumpShape, ahead) * (1 + (tilt * clamp(aside, -half, half)) / RIDE.jumpShape[RIDE.jumpShape.length - 1][1]);
+  return Math.max(0, high - Math.max(0, Math.abs(aside) - half) * RIDE.jumpBank);
 }
 /** Meters past the middle of a jump or rail, and to the left of it. */
 const beside = ({ x, z, dx, dz }: Kicker, p: Point): [number, number] => [(p.x - x) * dx + (p.z - z) * dz, (p.x - x) * dz - (p.z - z) * dx];

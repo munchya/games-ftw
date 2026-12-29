@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { seeded } from '../../../shared/random';
-import { RIDE } from '../data/ride';
 import { SLOPE_WIDTH, type SlopeColor } from '../data/slopes';
 import { closest } from '../sim/network';
 import type { Resort, SlopeState } from '../sim/resort';
+import { parkSpots, parkThings } from '../sim/park';
 import { along, type PathPoint } from '../sim/slope';
 import type { Point, Terrain } from '../sim/terrain';
 import { grained } from './grain';
-import { mark as tag } from './solids';
+import { jump, SHARED, slides } from './park';
 import { onGround, strip } from './strips';
-import { bone, box, dispose, FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } from './world';
+import { box, dispose, FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } from './world';
 
 /** A texture that repeats downhill and is mirrored across. `draw` is called for a tile and its neighbors above and below. */
 function tile(background: string | null, draw: (c: CanvasRenderingContext2D) => void, sharp = 1): THREE.CanvasTexture {
@@ -226,39 +226,6 @@ const POLE_GAP = 75;
 const CLOSE_GAP = 25;
 const keyOf = (slope: SlopeState): string => `${slope.width}|${slope.cannons}|${slope.use}`;
 
-/** Meters between two jumps or rails of a snow park, and where the first one stands. */
-export const PARK = { first: 70, gap: 95 };
-/** Where the features of a park are, in meters from its top. Every third is a rail. */
-export const parkSpots = (length: number): number[] => Array.from({ length: Math.max(0, Math.floor((length - PARK.first - 60) / PARK.gap) + 1) }, (_, i) => PARK.first + i * PARK.gap);
-
-/** A jump: a wedge that rises toward +z, with a painted edge. */
-const JUMP = (() => {
-  const shape = new THREE.Shape([new THREE.Vector2(-0.1, 0), new THREE.Vector2(0.05, 0), new THREE.Vector2(0.05, 0.045), new THREE.Vector2(0.0, 0.028), new THREE.Vector2(-0.05, 0.009)]);
-  const wedge = new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(0.06, 0, 0);
-  return merged(painted(wedge, 0xf7fbff), box(0.12, 0.005, 0.006, 0, 0.046, 0.05, 0xe0402f));
-})();
-const FLAGS = merged(...[-0.066, 0.066].map(x => box(0.005, 0.09, 0.005, x, 0.045, 0.045, 0xff8a1f)));
-const RAIL = merged(box(0.008, 0.006, 0.17, -0.03, 0.03, 0, 0xf2c200), ...[-0.07, 0, 0.07].map(z => box(0.006, 0.03, 0.006, -0.03, 0.015, z, 0x4c5568)), box(0.03, 0.02, 0.14, 0.04, 0.012, 0, 0x8d5fb0), box(0.026, 0.003, 0.14, 0.04, 0.023, 0, 0xf4f6fa));
-
-/** The same in its real size, exactly as skis slide on it. In meters, like the shape it follows. */
-const REAL_RAILS = (() => {
-  const [box1, rail] = RIDE.rails;
-  /** Snow to get onto it. */
-  const snow = ({ aside, half, shape }: typeof box1) => {
-    const [[from], [to, high]] = shape;
-    const side = new THREE.Shape([new THREE.Vector2(from, -0.4), new THREE.Vector2(to, -0.4), new THREE.Vector2(to, high), new THREE.Vector2(from, 0)]);
-    return painted(new THREE.ExtrudeGeometry(side, { depth: half * 2, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(aside + half, 0, 0), 0xf7fbff);
-  };
-  const top = rail.shape[1][1];
-  return merged(
-    snow(box1), snow(rail),
-    box(box1.half * 2, 0.9, 12, box1.aside, 0.05, 0, 0x8d5fb0), box(box1.half * 2 - 0.16, 0.04, 12, box1.aside, 0.53, 0, 0xf4f6fa),
-    ...[-1, 1].map(s => box(0.08, 0.06, 12.02, box1.aside + s * (box1.half - 0.04), 0.52, 0, 0xf2c200)),
-    ...[-0.13, 0.13].map(x => bone([rail.aside + x, top - 0.06, -6], [rail.aside + x, top - 0.06, 6], 0.06, 0.06, 0xf2c200, 10)),
-    ...[-5, -1.7, 1.7, 5].flatMap(z => [bone([rail.aside, -0.5, z], [rail.aside, top - 0.1, z], 0.06, 0.06, 0x4c5568, 8), box(0.4, 0.05, 0.1, rail.aside, top - 0.12, z, 0x4c5568)]),
-  );
-})();
-
 /** A snow cannon: a fan on a stand, blowing toward +z. */
 const CANNON = merged(
   box(0.05, 0.008, 0.05, 0, 0.004, 0, 0x4c5568),
@@ -306,6 +273,8 @@ export class SlopeViews {
   readonly group = new THREE.Group();
   private readonly models = new Map<number, Model>();
   private readonly snow = grained(new THREE.MeshStandardMaterial({ ...onGround, map: corduroy(), roughness: 0.65 }), SLOPE);
+  /** The same for snow that is piled up. */
+  private readonly built = grained(new THREE.MeshStandardMaterial({ vertexColors: true, map: this.snow.map, roughness: 0.65 }), { ...SLOPE, name: 'park' });
   private readonly tracked = grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -2.4, map: tracked(), roughness: 0.85 }), SLOPE);
   private readonly bumpy = grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -2.8, map: bumps(), roughness: 0.9 }), SLOPE);
   /** Colored borders, for seeing the slopes from far away. */
@@ -400,23 +369,9 @@ export class SlopeViews {
     sign.castShadow = true;
     group.add(sign);
     if (slope.use === 'park') {
-      parkSpots(length).forEach((at, i) => {
-        const [p, a, b] = [along(path, at), along(path, at - 10), along(path, at + 10)];
-        const rail = i % 3 === 2;
-        // Skis slide on these, so they are part of the ground.
-        const mesh = tag(new THREE.Mesh(rail ? (close ? REAL_RAILS : RAIL) : JUMP, toy), 'soft');
-        mesh.position.set(p.x * SCALE, (terrain.height(p.x, p.z) + (close ? -0.1 : 1.2)) * SCALE, p.z * SCALE);
-        mesh.rotation.set(Math.atan2(terrain.height(a.x, a.z) - terrain.height(b.x, b.z), 20), Math.atan2(b.x - a.x, b.z - a.z), 0, 'YXZ');
-        mesh.scale.setScalar(rail && close ? SCALE : 1.35);
-        mesh.castShadow = mesh.receiveShadow = true;
-        group.add(mesh);
-        if (rail) return;
-        const flags = new THREE.Mesh(FLAGS, toy);
-        flags.position.copy(mesh.position);
-        flags.rotation.copy(mesh.rotation);
-        flags.scale.copy(mesh.scale);
-        group.add(flags);
-      });
+      const spots = parkSpots(length);
+      const above = close ? ABOVE.close : ABOVE.far;
+      parkThings(path, terrain).forEach((thing, i) => group.add(...(thing.rail ? slides(terrain, thing, close, above) : jump(terrain, thing, spots[i], close, above, this.built, bold))));
     }
     if (narrow) {
       // Banks of snow keep the sledges in.
@@ -521,7 +476,7 @@ export class SlopeViews {
     const keys = new Map(slopes.map(s => [s.id, this.keyFor(s)]));
     for (const [id, { group, key }] of this.models) {
       if (keys.get(id) === key) continue;
-      dispose(group, CANNON, JUMP, FLAGS, RAIL, REAL_RAILS);
+      dispose(group, CANNON, ...SHARED);
       this.models.delete(id);
     }
     for (const slope of slopes) if (!this.models.has(slope.id)) this.build(slope);
@@ -531,7 +486,7 @@ export class SlopeViews {
   closeUp(on: boolean, slopes: readonly SlopeState[]): void {
     if (this.close === on) return;
     this.close = on;
-    this.snow.map = on ? this.maps.close : this.maps.far;
+    this.snow.map = this.built.map = on ? this.maps.close : this.maps.far;
     this.maps.close.repeat.setScalar(4);
     this.bumpy.map = on ? this.moguls.close : this.moguls.far;
     this.moguls.close.repeat.setScalar(2);

@@ -10,6 +10,7 @@ import { FILES } from './data/files';
 import { MAP_SIDE, type Mountain, type MountainId, MOUNTAINS } from './data/mountains';
 import { describeGround, Land, type MapFile, pointsOf } from './sim/land';
 import { closest } from './sim/network';
+import { parkThings } from './sim/park';
 import { Night } from './sim/night';
 import { Resort, type Saved, type SlopeState, STEP, villageOf } from './sim/resort';
 import { CROWD } from './data/guests';
@@ -49,7 +50,7 @@ import { NightlifeView } from './view/nightlife';
 import { TownlifeView } from './view/townlife';
 import { type Before, type CloseUp, glide, SkierViews } from './view/skiers';
 import { dayPart, daylight, smooth } from './view/sky';
-import { parkSpots, SlopeViews } from './view/slopes';
+import { SlopeViews } from './view/slopes';
 import { TravelView } from './view/travel';
 import { VillageView } from './view/village';
 import { WeatherView } from './view/weather';
@@ -268,11 +269,7 @@ class Session {
     this.use.update(false, 0);
     root.classList.remove('pointing');
     this.stage.refreshShadows();
-    const kickers = resort.slopes.filter(s => s.use === 'park').flatMap(s => parkSpots(s.length).map((at, i) => {
-      const [p, a, b] = [along(s.path, at), along(s.path, at - 10), along(s.path, at + 10)];
-      const run = distance(a, b) || 1;
-      return { x: p.x, z: p.z, dx: (b.x - a.x) / run, dz: (b.z - a.z) / run, rail: i % 3 === 2 };
-    }));
+    const kickers = resort.slopes.filter(s => s.use === 'park').flatMap(s => parkThings(s.path, resort.terrain));
     const close: CloseUp = { at: { x: 0, z: 0 }, riders: view.riders, clock: 0, before: this.snapshot(), part: 1, people: [], slope, company: kind ? new Company(slope.length, 0, 0) : this.company(slope), alone: kind !== undefined, spray: () => undefined };
     const towers = this.towers();
     const someone = (p: Point) => {
