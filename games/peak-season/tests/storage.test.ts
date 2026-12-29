@@ -1,7 +1,7 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { Resort } from '../src/sim/resort';
 import { euros } from '../src/ui/dom';
-import { readMountain, readSave, type Store, writeMountain, writeSave } from '../src/ui/storage';
+import { markPlaying, readGhost, readMountain, readSave, readWon, slotOf, type Store, wasPlaying, writeGhost, writeMountain, writeSave, writeWon } from '../src/ui/storage';
 import { ramp } from './helpers';
 
 function memory(first: string | null = null): () => Store {
@@ -78,4 +78,38 @@ test('every mountain has its own resort, and the last one played is remembered',
   expect(readSave(store, 'kopaonik')).toBeNull();
   writeMountain(store, 'toString' as 'niseko');
   expect(readMountain(store)).toBe('kopaonik');
+});
+
+describe('challenges and ghosts', () => {
+  const memory = () => {
+    const all = new Map<string, string>();
+    return { getItem: (k: string) => all.get(k) ?? null, setItem: (k: string, v: string) => void all.set(k, v), removeItem: (k: string) => void all.delete(k) } as unknown as Storage;
+  };
+  test('a challenge is kept apart from the resort on the same mountain', () => {
+    const store = memory();
+    const slot = slotOf('kopaonik', 'debts');
+    expect(slot).not.toBe(slotOf('kopaonik'));
+    markPlaying(() => store, slot);
+    expect(wasPlaying(() => store, 'kopaonik')).toBe(slot);
+    expect(wasPlaying(() => store, 'arosa')).toBeNull();
+    markPlaying(() => store, null);
+    expect(wasPlaying(() => store, 'kopaonik')).toBeNull();
+  });
+  test('only the most stars count', () => {
+    const store = memory();
+    writeWon(() => store, 'dry', 2);
+    writeWon(() => store, 'dry', 1);
+    expect(readWon(() => store)).toEqual({ dry: 2 });
+    store.setItem('peak-season.challenges', '{"dry":"x","cup":9,"none":3}');
+    expect(readWon(() => store)).toEqual({ cup: 3 });
+  });
+  test('a ghost belongs to exactly one time, and old ones make room', () => {
+    const store = memory();
+    const track = (time: number) => ({ time, gates: [1], spots: Array(12).fill(1) as number[] });
+    for (let i = 0; i < 20; i++) writeGhost(() => store, 'kopaonik', `${i}-slalom`, track(i + 1));
+    expect(readGhost(() => store, 'kopaonik', '19-slalom', 20)).toEqual(track(20));
+    expect(readGhost(() => store, 'kopaonik', '19-slalom', 21)).toBeNull();
+    expect(readGhost(() => store, 'kopaonik', '0-slalom', 1)).toBeNull();
+    expect(readGhost(() => store, 'arosa', '19-slalom', 20)).toBeNull();
+  });
 });

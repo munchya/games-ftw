@@ -24,7 +24,9 @@ import { SnowPanel } from './snow';
 import type { Sound } from './sound';
 import { type Gear, gearFor } from '../view/ride';
 import { BOARDS, fullName, SKIS } from '../data/brands';
-import { RACE_KINDS, type RaceKind, RACES } from '../data/race';
+import { type LevelName, RACE_KINDS, type RaceKind, RACES } from '../data/race';
+import { ChallengePanel } from './challenge';
+import { SkiPanel } from './skiing';
 import { clockText, raceable } from '../sim/race';
 import type { Liked } from './storage';
 import { ResortPanel, running } from './status';
@@ -37,7 +39,7 @@ import { crowd, doing, feel, roomOn, shape } from './words';
 
 export type Selected = { lift: number } | { slope: number } | { building: number } | { guest: number } | null;
 
-type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | 'travel' | 'usage' | 'goals' | 'snow' | 'event' | null;
+type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | 'travel' | 'usage' | 'goals' | 'snow' | 'event' | 'skiing' | 'challenge' | null;
 
 interface Actions {
   resetCamera(): void;
@@ -46,7 +48,9 @@ interface Actions {
   /** Saves and goes to the start screen. */
   leave(): void;
   /** Lets the player ski down a slope. */
-  ride(slope: number, gear: Gear, race?: RaceKind): void;
+  ride(slope: number, gear: Gear, race?: RaceKind, level?: LevelName): void;
+  /** Shows the review of the last winter. */
+  look(): void;
   liked: Liked;
   like(liked: Liked): void;
 }
@@ -85,6 +89,10 @@ export class Hud {
   private readonly ground = el('div', 'ground');
   private readonly snow: SnowPanel;
   private readonly event: EventPanel;
+  private readonly skiing: SkiPanel;
+  private readonly challenge: ChallengePanel;
+  /** Says that slopes can be raced, until somebody did. */
+  private readonly invite: HTMLButtonElement;
   private readonly uses = new Map<BuiltUse, HTMLButtonElement>();
   private readonly park: HTMLButtonElement;
   private readonly blast: HTMLButtonElement;
@@ -207,7 +215,7 @@ export class Hud {
     }
     this.panel = new MoneyPanel(resort, () => this.open(null));
 
-    this.status = new ResortPanel(resort, () => this.open(null), type => this.choose(type));
+    this.status = new ResortPanel(resort, () => this.open(null), type => this.choose(type), actions.look);
 
     let [low, high] = [Infinity, -Infinity];
     for (const h of resort.terrain.heights) [low, high] = [Math.min(low, h), Math.max(high, h)];
@@ -219,12 +227,21 @@ export class Hud {
       actions.show(along(slope.path, slope.length / 2));
     });
     this.snow = new SnowPanel(resort, () => this.open(null));
-    this.event = new EventPanel(resort, () => this.open('event'), () => this.open(null), (slope, kind) => actions.ride(slope, 'skis', kind));
+    this.event = new EventPanel(resort, () => this.open('event'), () => this.open(null), (slope, kind) => actions.ride(slope, 'skis', kind, 'world'));
+    this.skiing = new SkiPanel(resort, {
+      ride: actions.ride,
+      close: () => this.open(null),
+      draw: () => this.choose('slope'),
+      show: slope => this.select({ slope }),
+    });
+    this.challenge = new ChallengePanel(resort, () => this.open('challenge'), () => this.open(null));
+    this.invite = button('', () => this.open('skiing'), 'goal invite');
+    this.invite.append(photo('racer'), el('strong', '', 'Race on your own slope'), el('span', '', 'Slalom or downhill, for medals and prize money'));
     this.goals = new Goals(resort, () => this.open('goals'), () => this.open(null));
 
     const bar = el('nav', 'toolbar');
     const toggle = (text: string, sign: Icon | Pic, click: () => void, on: () => boolean) => {
-      const big = sign === 'chair' || sign === 'red' || sign === 'school';
+      const big = sign === 'chair' || sign === 'red' || sign === 'school' || sign === 'racer';
       const node = button('', click, big ? 'big' : '');
       node.append(big ? photo(sign) : icon(sign as Icon), el('span', '', text));
       this.toggles.push([node, on]);
@@ -257,6 +274,7 @@ export class Hud {
       toggle('Lifts', 'chair', () => this.open('lifts'), () => this.menu === 'lifts' || (tools.active !== null && tools.active in LIFTS)),
       toggle('Slope', 'red', () => this.choose('slope'), () => tools.active === 'slope'),
       toggle('Buildings', 'school', () => this.open('buildings'), () => this.menu === 'buildings' || (tools.active !== null && tools.active in BUILDINGS)),
+      toggle('Ski & race', 'racer', () => this.open('skiing'), () => this.menu === 'skiing'),
       el('hr'),
       toggle('Money', 'money', () => this.open('money'), () => this.menu === 'money'),
       this.statusButton,
@@ -356,10 +374,10 @@ export class Hud {
     this.news.hidden = true;
 
     const side = el('aside', 'side');
-    side.append(this.guide, this.goals.chip, this.event.chip, this.worries);
+    side.append(this.guide, this.invite, this.challenge.chip, this.goals.chip, this.event.chip, this.worries);
     this.node.append(
       board, corner, side, this.news, this.drawBar, bar,
-      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.travel.node, this.usage.node, this.goals.node, this.snow.node, this.event.node, this.ground, this.tip, this.peek.node, this.popup,
+      this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.travel.node, this.usage.node, this.goals.node, this.snow.node, this.event.node, this.skiing.node, this.challenge.node, this.ground, this.tip, this.peek.node, this.popup,
     );
   }
 
@@ -399,7 +417,7 @@ export class Hud {
 
   /** Single letters for the windows people look at most. */
   key(key: string): void {
-    const menu = ({ l: 'lifts', b: 'buildings', m: 'money', r: 'resort', t: 'travel' } as const)[key.toLowerCase()];
+    const menu = ({ l: 'lifts', b: 'buildings', m: 'money', r: 'resort', t: 'travel', k: 'skiing' } as const)[key.toLowerCase()];
     if (menu) this.open(menu);
     else if (key.toLowerCase() === 's') this.choose('slope');
   }
@@ -568,6 +586,12 @@ export class Hud {
     this.snow.update();
     this.event.node.hidden = this.menu !== 'event';
     this.event.update();
+    this.skiing.node.hidden = this.menu !== 'skiing';
+    this.skiing.update();
+    this.challenge.node.hidden = this.menu !== 'challenge';
+    this.challenge.update();
+    this.invite.hidden = !done[0] || !done[1] || this.menu === 'skiing' || !resort.slopes.some(s => raceable(s, 'slalom')) || resort.slopes.some(s => s.best);
+    this.goals.chip.hidden = resort.challenge !== null && resort.challenge.stars === null;
     this.kinds.hidden = tools.active !== 'slope';
     for (const [use, node] of this.uses) node.setAttribute('aria-pressed', `${tools.use === use}`);
     setIcon(this.soundIcon, this.sound.muted ? 'silent' : 'sound');

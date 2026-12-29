@@ -89,6 +89,12 @@ const button = (): Geometry =>
 const carriers = (): Record<LiftType, Geometry> => ({ button: button(), chair: chair('chair', false), fast: chair('fast', true), gondola: cabin() });
 export const CARRIERS = carriers();
 export const FAR_CARRIERS = coarse(carriers);
+/** A tow bar from close by, in its real size: the rope comes down in front of people, and the plate pulls them from behind. */
+export const TOW = merged(
+  soft(0.0022, 0.012, 0.0022, 0, -0.006, 0, COLORS.button), bone([0, -0.012, 0], [0, -0.09, 0.0036], 0.00016, 0.00016, STEEL),
+  bone([0, -0.09, 0.0036], [0, -0.1, -0.0014], 0.00022, 0.00022, STEEL),
+  painted(new THREE.CylinderGeometry(0.0017, 0.0017, 0.0006, 14).rotateX(Math.PI / 2).translate(0, -0.1, -0.002), RUBBER),
+);
 
 /** A tower. y = 0 is the ground, and the cables run at 0.14. */
 function tower(type: LiftType): Geometry {
@@ -163,4 +169,4 @@ export const WHEEL: Geometry = merged(
   ...[0, 1, 2].map(i => painted(new THREE.BoxGeometry(REACH * 2 - 0.012, 0.005, 0.008).rotateY((i * Math.PI) / 3), 0xf2c200)),
 );
 /** Everything that is shared, and must not be thrown away with a single lift. */
-export const SHARED: Geometry[] = [...Object.values(CARRIERS), ...Object.values(FAR_CARRIERS), ...Object.values(TOWERS), ...Object.values(STATIONS), WHEEL];
+export const SHARED: Geometry[] = [...Object.values(CARRIERS), ...Object.values(FAR_CARRIERS), TOW, ...Object.values(TOWERS), ...Object.values(STATIONS), WHEEL];

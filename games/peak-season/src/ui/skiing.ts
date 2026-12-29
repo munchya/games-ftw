@@ -1,0 +1,114 @@
+import { LEVEL_NAMES, type LevelName, LEVELS, MEDALS, RACE_KINDS, type RaceKind, RACES } from '../data/race';
+import { clockText, raceable } from '../sim/race';
+import { cupKey, type Resort, type SlopeState } from '../sim/resort';
+import { type Gear, gearFor } from '../view/ride';
+import { button, el, euros, setText } from './dom';
+import { photo, slopePic } from './pics';
+import { windowHead } from './window';
+
+const TABS = { race: 'Race', park: 'Snow park', free: 'Just ski' } as const;
+type Tab = keyof typeof TABS;
+const GEAR: Record<Gear, string> = { skis: 'Ski', board: 'Snowboard', sledge: 'Sledge' };
+
+export const medalMark = (rank: number): HTMLElement => {
+  const node = el('i', `medal rank${rank}`, `${rank}`);
+  node.setAttribute('role', 'img');
+  node.setAttribute('aria-label', `${MEDALS[rank - 1]} medal`);
+  return node;
+};
+
+export interface SkiActions {
+  ride(slope: number, gear: Gear, race?: RaceKind, level?: LevelName): void;
+  close(): void;
+  /** Starts drawing a slope. */
+  draw(): void;
+  /** Opens the window of a slope. */
+  show(slope: number): void;
+}
+
+/** Everything the player can do on their own skis, in one place. */
+export class SkiPanel {
+  readonly node = el('section', 'money skiing');
+  private tab: Tab = 'race';
+  private level: LevelName | null = null;
+  private readonly tabs = new Map<Tab, HTMLButtonElement>();
+  private readonly lead = el('p');
+  private readonly levels = el('div', 'choice levels-of-race');
+  private readonly list = el('div', 'runs');
+  private shown = '';
+
+  constructor(
+    private readonly resort: Resort,
+    private readonly actions: SkiActions,
+  ) {
+    this.node.hidden = true;
+    const tabs = el('div', 'tabs');
+    for (const tab of Object.keys(TABS) as Tab[]) {
+      const node = button(TABS[tab], () => (this.tab = tab));
+      this.tabs.set(tab, node);
+      tabs.append(node);
+    }
+    this.node.append(windowHead('Ski it yourself', 'racer', actions.close), tabs, this.levels, this.lead, this.list);
+  }
+
+  update(): void {
+    if (this.node.hidden) return;
+    const { resort, tab } = this;
+    for (const [name, node] of this.tabs) node.setAttribute('aria-pressed', `${name === tab}`);
+    const open = LEVEL_NAMES.filter(l => resort.unlocked(l));
+    const level = this.level && open.includes(this.level) ? this.level : open[open.length - 1];
+    const key = JSON.stringify([tab, level, open, resort.slopes.map(s => [s.id, s.closed > 0, s.use, s.length, s.best, s.cups, s.show])]);
+    if (key === this.shown) return;
+    this.shown = key;
+    this.levels.hidden = tab !== 'race' || resort.slopes.length === 0;
+    this.levels.replaceChildren(...LEVEL_NAMES.map((name, i) => {
+      const node = button(LEVELS[name].name, () => (this.level = name));
+      node.disabled = !open.includes(name);
+      if (node.disabled) node.title = `Win a medal in the ${LEVELS[LEVEL_NAMES[i - 1]].name} first`;
+      node.setAttribute('aria-pressed', `${name === level}`);
+      return node;
+    }));
+    const slopes = resort.slopes.filter(s => (tab === 'race' ? RACE_KINDS.some(k => raceable(s, k)) : tab === 'park' ? s.use === 'park' : true));
+    const { prizes, hint } = LEVELS[level];
+    setText(this.lead, resort.slopes.length === 0 ? 'You need a lift and a slope before you can ski here.'
+      : slopes.length === 0 ? (tab === 'race' ? 'A slalom needs a slope of at least 280 m, a downhill 600 m.' : 'No snow park yet. Pick one of your slopes and turn it into one.')
+      : tab === 'race' ? `${hint} Prizes: ${prizes.map(p => euros(Math.round((p * resort.mountain.wealth) / 1000) * 1000)).join(', ')}.`
+      : tab === 'park' ? 'Spin, flip and grab off the jumps, and slide on the rails. Different tricks in a row make a combo.'
+      : 'No clock. You will see what your guests see, and get tips for the slope.');
+    if (resort.slopes.length === 0) this.list.replaceChildren(button('Draw a slope', this.actions.draw, 'main'));
+    else if (slopes.length === 0 && tab === 'park') {
+      this.list.replaceChildren(...resort.slopes.filter(s => s.use === 'ski').slice(0, 6).map(s => this.row(s, [button('Look at it', () => this.actions.show(s.id))])));
+    } else this.list.replaceChildren(...slopes.map(s => this.row(s, tab === 'race' ? this.races(s, level) : this.rides(s))));
+  }
+
+  private row(slope: SlopeState, buttons: HTMLElement[]): HTMLElement {
+    const row = el('div', 'run');
+    const name = el('strong', '', slope.name);
+    name.prepend(el('i', `dot ${slope.color}`));
+    const go = el('div', 'rides');
+    go.append(...buttons);
+    row.append(photo(slopePic(slope), 'thumb'), name, el('span', '', slope.closed > 0 ? 'Closed' : slope.show && this.tab === 'park' ? `Best: ${slope.show.score.toLocaleString('en')} points` : `${Math.round(slope.length)} m`), go);
+    return row;
+  }
+
+  private races(slope: SlopeState, level: LevelName): HTMLElement[] {
+    return RACE_KINDS.filter(k => raceable(slope, k)).map(kind => {
+      const go = button('', () => this.actions.ride(slope.id, 'skis', kind, level));
+      const best = slope.best?.[kind];
+      const cup = slope.cups?.[cupKey(kind, level)];
+      go.append(el('b', '', RACES[kind].name), el('small', '', best ? clockText(best.time) : 'No time yet'));
+      if (cup) go.append(medalMark(cup.rank));
+      go.title = RACES[kind].hint;
+      go.disabled = slope.closed > 0;
+      return go;
+    });
+  }
+
+  private rides(slope: SlopeState): HTMLElement[] {
+    return gearFor(slope.use).map(gear => {
+      const go = button(GEAR[gear], () => this.actions.ride(slope.id, gear));
+      go.disabled = slope.closed > 0;
+      return go;
+    });
+  }
+}

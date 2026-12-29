@@ -1,0 +1,70 @@
+import * as THREE from 'three';
+import { type Track, trackAt } from '../sim/track';
+import { player, Riders } from './riders';
+import { LIFE } from './skiers';
+import { ABOVE } from './slopes';
+import type { Terrain } from '../sim/terrain';
+import { SCALE } from './world';
+import { mark } from './solids';
+
+/** Seconds a ghost stays after its finish. */
+const STAY = 1.5;
+
+/** Somebody's earlier run, skiing along see-through: the player's own best one, or a rival's. */
+export class Ghost {
+  readonly group = new THREE.Group();
+  private readonly riders: Riders;
+  private lean = 0;
+  private low = 0.25;
+
+  constructor(
+    private readonly terrain: Terrain,
+    readonly name: string,
+    private readonly track: Track,
+    /** Seconds it takes them, which may be more or less than the track did. */
+    private readonly total: number,
+    readonly tint: number,
+  ) {
+    this.riders = new Riders(1, tint);
+    this.group.add(...this.riders.all);
+    mark(this.group, 'soft');
+  }
+
+  /** `time` is that of the race. Returns where the name goes, or null while there is nothing to see. */
+  update(time: number, me: { x: number; z: number }, seconds: number): THREE.Vector3 | null {
+    this.riders.begin();
+    if (time <= 0 || time > this.total + STAY) {
+      this.riders.end();
+      return null;
+    }
+    const now = trackAt(this.track, time, this.total);
+    const before = trackAt(this.track, Math.max(0, time - 0.1), this.total);
+    const speed = Math.hypot(now.x - before.x, now.z - before.z) / 0.1;
+    const near = 1 - Math.exp(-seconds * 12);
+    this.lean += (now.edge * Math.min(1, speed / 15) * 0.8 - this.lean) * near;
+    this.low += (now.low - this.low) * near;
+    const away = Math.hypot(now.x - me.x, now.z - me.z);
+    // Never in the way of the player's own view.
+    const shown = Math.min(1, Math.max(0, (away - 1.2) / 3.5)) * Math.min(1, Math.max(0, (this.total + STAY - time) / STAY));
+    this.riders.shown = 0.12 + shown * 0.6;
+    if (shown > 0.02) {
+      const d = 3;
+      const [sx, sz] = [Math.sin(now.heading) * d, Math.cos(now.heading) * d];
+      const pitch = now.air ? 0 : Math.atan2(this.terrain.height(now.x - sx, now.z - sz) - this.terrain.height(now.x + sx, now.z + sz), 2 * d);
+      const matrix = new THREE.Matrix4().compose(
+        new THREE.Vector3(now.x, now.y + ABOVE.close + 0.05, now.z).multiplyScalar(SCALE),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, now.heading, 0, 'YXZ')),
+        new THREE.Vector3().setScalar(LIFE),
+      );
+      const white = new THREE.Color(0xffffff);
+      this.riders.add(matrix, { gear: 'skis', low: this.low, lean: this.lean, air: now.air ? 1 : 0, time }, { ...player({ ski: 0, board: 0 }), jacket: white, trousers: white, helmet: white, boot: white, pole: white });
+    }
+    this.riders.end();
+    return shown > 0.3 ? new THREE.Vector3(now.x, now.y + 2.7, now.z).multiplyScalar(SCALE) : null;
+  }
+
+  end(): void {
+    this.group.removeFromParent();
+    this.riders.dispose();
+  }
+}

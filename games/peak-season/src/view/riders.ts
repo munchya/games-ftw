@@ -30,6 +30,10 @@ export interface Stance {
   fall?: number;
   /** Where the feet are instead of below the body, and which way the skis point there. */
   legs?: { set: number; at: THREE.Vector3; turn: THREE.Quaternion };
+  /** 0 to 1: a hand on the ski or the edge of the board, sitting on a chairlift, and both arms up on the podium, without skis and poles. */
+  grab?: number;
+  sit?: number;
+  cheer?: number;
   /** Skis that came off, by foot: left, right. */
   lost?: readonly boolean[];
 }
@@ -226,6 +230,9 @@ const UP = vec(0, 1, 0);
 /** Skiers and snowboarders with real joints, for looking at them from close by. Every frame: `begin`, `add` for each, `end`. */
 export class Riders {
   readonly meshes: THREE.InstancedMesh[];
+  /** Ghosts are drawn twice: first only how deep they are, so nobody looks into them. */
+  private readonly under: THREE.InstancedMesh[] = [];
+  private readonly veil: THREE.MeshLambertMaterial | null = null;
   private readonly parts: Record<Part, THREE.InstancedMesh>;
   private people = 0;
   private root = new THREE.Matrix4();
@@ -233,23 +240,50 @@ export class Riders {
   private readonly turn = new THREE.Quaternion();
   private readonly size = vec();
 
-  constructor(private readonly most: number) {
-    const materials = stuffs();
+  /** With a `tint` they are see-through, in one color. */
+  constructor(
+    private readonly most: number,
+    tint?: number,
+  ) {
+    const ghost = tint !== undefined;
+    if (ghost) this.veil = new THREE.MeshLambertMaterial({ color: tint, emissive: tint, emissiveIntensity: 0.45, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+    const materials = ghost ? null : stuffs();
     this.parts = Object.fromEntries(
       Object.entries(SHAPES).map(([name, [shape, stuff]]) => {
         const geometry = shape();
         const count = PARTS[name as Part] * most;
         if (stuff !== 'cloth' && stuff !== 'shell') geometry.setAttribute('design', new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
-        const mesh = new THREE.InstancedMesh(geometry, materials[stuff], count);
+        const mesh = new THREE.InstancedMesh(geometry, materials?.[stuff] ?? this.veil!, count);
         mesh.frustumCulled = false;
-        mesh.castShadow = stuff !== 'labels' && stuff !== 'bibs';
-        mesh.receiveShadow = true;
+        mesh.castShadow = !ghost && stuff !== 'labels' && stuff !== 'bibs';
+        mesh.receiveShadow = !ghost;
+        mesh.renderOrder = ghost ? 6 : 0;
         mesh.setColorAt(0, PLAIN);
         mesh.count = 0;
         return [name, mesh];
       }),
     ) as unknown as Record<Part, THREE.InstancedMesh>;
     this.meshes = Object.values(this.parts);
+    if (!ghost) return;
+    const deep = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+    this.under = this.meshes.map(mesh => {
+      const twin = new THREE.InstancedMesh(mesh.geometry, deep, 1);
+      twin.instanceMatrix = mesh.instanceMatrix;
+      twin.frustumCulled = false;
+      twin.renderOrder = 5.5;
+      return twin;
+    });
+    // Drawn together with the see-through things, after everything solid.
+    deep.transparent = true;
+  }
+
+  /** Everything to put into the picture. */
+  get all(): THREE.InstancedMesh[] {
+    return [...this.meshes, ...this.under];
+  }
+  /** How well a ghost can be seen, 0 to 1. */
+  set shown(part: number) {
+    if (this.veil) this.veil.opacity = part;
   }
 
   begin(): void {
@@ -265,6 +299,8 @@ export class Riders {
   }
   /** Something with a brand on it. */
   private print(part: Part, at: Vec, turn: THREE.Quaternion, design: number, long = 1): void {
+    // Nothing is printed on a ghost.
+    if (this.veil && part !== 'ski' && part !== 'board') return;
     const { design: designs } = this.parts[part].geometry.attributes as Record<string, THREE.BufferAttribute>;
     designs.setX(this.parts[part].count, design);
     this.put(part, at, turn, PLAIN, 1, 1, long);
@@ -280,7 +316,7 @@ export class Riders {
   }
 
   /** `root` puts them into the world; it also turns meters into units. */
-  add(root: THREE.Matrix4, { gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost }: Stance, clothes: Clothes): void {
+  add(root: THREE.Matrix4, { gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost, grab = 0, sit = 0, cheer = 0 }: Stance, clothes: Clothes): void {
     if (this.people >= this.most) return;
     this.people++;
     this.root.copy(root);
@@ -298,7 +334,7 @@ export class Riders {
     const [sin, cos] = [Math.sin(lean), Math.cos(lean)];
     const onBoard = gear === 'board';
     const breath = Math.sin(time * 5.2) * 0.012 * (1 - low);
-    const high = 0.88 - low * 0.34 - Math.abs(lean) * 0.14 - air * 0.16 + breath;
+    const high = 0.88 - low * 0.34 - Math.abs(lean) * 0.14 - air * 0.16 - grab * 0.2 + breath + cheer * Math.abs(Math.sin(time * 5.5)) * 0.05;
     // On a board everything is turned sideways: the feet are along it, and the chest looks across.
     const spin = onBoard ? 1.12 : 0;
     const around = new THREE.Quaternion().setFromAxisAngle(UP, spin);
@@ -313,13 +349,15 @@ export class Riders {
       const foot = vec(s * apart, 0, -s * lean * 0.16);
       foot.y = Math.max(0, -s * sin * apart * 0.2) + hop * 0.12;
       foot.z -= hop * 0.24;
+      if (sit) foot.lerp(vec(s * 0.13, 0.05 + Math.sin(time * 1.3 + s) * 0.015, 0.36), sit);
       if (s === kicker) foot.add(vec(s * 0.24 * skate, 0.09 * skate * Math.min(1, phase), -0.26 * skate));
       return foot;
     });
     const hip = vec(-sin * high * 0.86, 0.1 + cos * high, 0).addScaledVector(front, -0.13 - low * 0.17 + hop * 0.12);
     hip.x -= kicker * skate * 0.07;
+    if (sit) hip.lerp(vec(0, 0.55, -0.1), sit);
     // The upper body stays more upright than the legs, and looks downhill.
-    const bend = 0.42 + low * 0.74 - air * 0.12 + fold;
+    const bend = (0.42 + low * 0.74 - air * 0.12 + fold + grab * 0.3) * (1 - cheer * 0.95) * (1 - sit * 0.9);
     const body = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 0.42).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin + lean * 0.22)).multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), bend));
     const on = (x: number, y: number, z: number) => vec(x, y, z).applyQuaternion(body).add(hip);
 
@@ -341,7 +379,7 @@ export class Riders {
       }
       this.put('boot', foot, stand, clothes.boot);
       if (onBoard) this.put('strapped', foot, stand, PLAIN);
-      else if (!lost?.[i]) {
+      else if (!lost?.[i] && !cheer) {
         this.print('ski', foot, stand, clothes.ski, (clothes.long ?? 1.72) / SKI);
         this.put('binding', foot, stand, PLAIN);
       }
@@ -359,6 +397,10 @@ export class Riders {
         ? on(s * (0.52 + air * 0.12), 0.24 + s * lean * 0.18 + wave + air * 0.18, 0.16 + low * 0.1)
         : on(s * (0.42 - low * 0.33 + air * 0.2), 0.2 + low * 0.18 + wave + air * 0.12 - s * lean * 0.06, 0.4 + low * 0.08 - air * 0.12);
       if (flail > 0) hand.lerp(on(s * (0.5 + wild(7) * 0.18), 0.42 + wild(8) * 0.4, 0.12 + wild(9) * 0.4), flail);
+      if (sit > 0) hand.lerp(vec(s * 0.17, 0.72, 0.24), sit);
+      // One hand reaches for the edge, the other goes up and back.
+      if (grab > 0) hand.lerp(s === 1 ? (onBoard ? vec(0, 0.06, 0).addScaledVector(front, 0.16) : feet[1].clone().add(vec(0.05, 0.1, 0.24))) : on(-0.55, 0.62, -0.25), grab);
+      if (cheer > 0) hand.lerp(on(s * 0.3, 0.98 + Math.sin(time * 5.5 + s * 0.6) * 0.05, 0.06), cheer);
       if (poling > 0) {
         // Forward and high, down past the knees, and out behind the hips.
         hand.lerp(vec(s * (0.27 + stroke * 0.07), 1.14 - wind * 0.16 + hop * 0.1 - 0.5 * Math.min(1, stroke * 1.5) + stroke * 0.06, 0.52 - stroke * 0.92).add(vec(hip.x, 0, 0)), poling);
@@ -371,9 +413,10 @@ export class Riders {
       this.knob(shoulder, 0.081, jacket);
       this.knob(elbow, 0.067, jacket);
       this.put('glove', hand, this.turn.setFromUnitVectors(UP, hand.clone().sub(elbow).normalize()), GLOVE);
-      if (onBoard) return;
+      if (onBoard || cheer) return;
       // Poles trail behind, and lie under the arms in a tuck.
       const down = vec(s * (0.16 - low * 0.06), -0.78 + low * 0.66, -0.55 - low * 0.5).normalize();
+      if (sit > 0) down.lerp(vec(s * 0.12, -0.6, 0.8).normalize(), sit).normalize();
       if (flail > 0) down.lerp(vec(s * 0.8 + wild(10) * 0.5, -0.45 + wild(11) * 0.6, wild(12) * 0.8).normalize(), flail * 0.8).normalize();
       if (poling > 0) {
         // The tips stay in the snow while the body moves past them, trail behind, and swing back to the front.
@@ -410,6 +453,10 @@ export class Riders {
   }
 
   end(): void {
+    this.under.forEach((twin, i) => {
+      twin.count = this.meshes[i].count;
+      twin.visible = twin.count > 0;
+    });
     for (const mesh of this.meshes) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
@@ -423,7 +470,7 @@ export class Riders {
   }
 
   dispose(): void {
-    for (const mesh of this.meshes) {
+    for (const mesh of this.all) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();

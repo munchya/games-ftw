@@ -3,6 +3,7 @@ import { type Aim, type Challenge, CHALLENGES, type ChallengeId } from '../data/
 import { LEVELS } from '../data/race';
 import type { Mountain } from '../data/mountains';
 import { profit } from './business';
+import { GOALS } from './goals';
 import type { Resort } from './resort';
 import type { Point } from './terrain';
 
@@ -98,6 +99,8 @@ export function setUp(resort: Resort, id: ChallengeId): void {
   business.loan = spec.loan ?? 0;
   business.credit = spec.credit ?? null;
   if (spec.mood !== undefined) resort.mood = spec.mood;
+  // No rewards for what others have built.
+  for (const goal of GOALS) if (goal.have(resort) >= goal.want) resort.goals.add(goal.id);
   resort.beginSeason();
 }
 

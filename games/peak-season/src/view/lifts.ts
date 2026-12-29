@@ -4,7 +4,7 @@ import { LIFTS, type LiftType } from '../data/lifts';
 import { type CablePoint, cableTowers, type LiftPlan } from '../sim/lift';
 import type { LiftState } from '../sim/resort';
 import type { Point, Terrain } from '../sim/terrain';
-import { CARRIERS, FAR_CARRIERS, REACH, SEAT, SEATS, SHARED, STATIONS, TOWERS, WHEEL } from './liftparts';
+import { CARRIERS, FAR_CARRIERS, REACH, SEAT, SEATS, SHARED, STATIONS, TOW, TOWERS, WHEEL } from './liftparts';
 import { mark } from './solids';
 import { bone, dispose, FAR, merged, SCALE, stillToy, toy } from './world';
 
@@ -14,6 +14,8 @@ const SPACING: Record<LiftType, number> = { button: 32, chair: 44, fast: 60, gon
 const SIDE = REACH / SCALE;
 /** From far away chairs and the people on them are drawn larger, but not so large that they touch the ground. */
 const LARGEST = 1.45;
+/** How far the plate of a tow lift hangs below the cable, and how high above the snow it pulls people. */
+const [HANGS, HIPS] = [0.1, 0.0105];
 
 export class LiftModel {
   readonly group = new THREE.Group();
@@ -34,7 +36,7 @@ export class LiftModel {
   private readonly angle: number;
 
   constructor(
-    terrain: Terrain,
+    private readonly terrain: Terrain,
     private readonly plan: LiftPlan,
     private readonly id = 0,
   ) {
@@ -104,6 +106,11 @@ export class LiftModel {
     return (time * LIFTS[type].speed * CROWD.timeScale) % gap;
   }
 
+  /** Meters from the bottom to the first chair that is on its way up, at a moment. */
+  first(time: number): number {
+    return this.phase(time);
+  }
+
   /** Where a guest sits: on the nearest chair, and how large to draw them. `taken` counts who sits on each. `down` riders come back on the other side. */
   seat(done: number, down: boolean, time: number, taken: Map<string, number>): { at: THREE.Vector3; turn: number; size: number; sits: boolean; sway: number } {
     const { type, length } = this.plan;
@@ -151,13 +158,19 @@ export class LiftModel {
     const phase = this.phase(time);
     const matrix = new THREE.Matrix4();
     const scale = new THREE.Vector3().setScalar(this.size);
+    // From close by, the plates of a tow lift on their way up are pulled down to the hips of people.
+    const tow = this.plan.type === 'button' && size < 0.5;
+    const slim = tow ? new THREE.Vector3(1, 0.6, 1) : scale;
+    if (tow) this.carriers.geometry = TOW;
     const lean = new THREE.Quaternion();
     const forward = new THREE.Vector3(0, 0, 1);
     for (const wheel of this.wheels) wheel.rotation.y = -(time * LIFTS[this.plan.type].speed * CROWD.timeScale * SCALE) / REACH;
     for (let i = 0; i < this.perSide; i++) {
       const done = i * gap + phase;
-      this.carriers.setMatrixAt(i, matrix.compose(this.cable(done, 1), lean.setFromAxisAngle(forward, this.sway(i, time, 0)).premultiply(this.turn), scale));
-      this.carriers.setMatrixAt(this.perSide + i, matrix.compose(this.cable(this.plan.length - done, -1), lean.setFromAxisAngle(forward, this.sway(i, time, 1)).premultiply(this.back), scale));
+      const at = this.cable(done, 1);
+      if (tow) scale.y = Math.max(0.2, (at.y - this.terrain.height(at.x / SCALE, at.z / SCALE) * SCALE - HIPS) / HANGS);
+      this.carriers.setMatrixAt(i, matrix.compose(at, lean.setFromAxisAngle(forward, tow ? 0 : this.sway(i, time, 0)).premultiply(this.turn), scale));
+      this.carriers.setMatrixAt(this.perSide + i, matrix.compose(this.cable(this.plan.length - done, -1), lean.setFromAxisAngle(forward, this.sway(i, time, 1)).premultiply(this.back), slim));
     }
     this.carriers.instanceMatrix.needsUpdate = true;
   }

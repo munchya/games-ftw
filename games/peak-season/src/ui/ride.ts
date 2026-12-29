@@ -1,8 +1,10 @@
-import { RACES, START } from '../data/race';
+import { type LevelName, LEVELS, MEDALS, RACES, START } from '../data/race';
 import { type Best, clockText, type Placed, type Race } from '../sim/race';
+import type { Tip } from '../sim/scout';
+import type { Show, Trick } from '../sim/tricks';
 import type { Input, Ride } from '../sim/ride';
 import type { Push, Start } from '../sim/start';
-import { button, el, setText } from './dom';
+import { button, el, euros, setText } from './dom';
 
 type Action = 'left' | 'right' | 'tuck' | 'brake' | 'jump';
 const KEYS: Record<string, Action> = {
@@ -12,8 +14,9 @@ const KEYS: Record<string, Action> = {
 /** Seconds the help stays, and how long fingers have to rest before the skier tucks. */
 const HELP = 9;
 const REST = 1.2;
-/** Seconds that the difference to the best run stays. */
+/** Seconds that the difference to the best run stays, and the name of a trick. */
 const SPLIT = 2.6;
+const TOAST = 2.4;
 
 const PRAISE: Record<Push, string> = { perfect: 'Perfect start!', good: 'Good push!', early: 'Too early', late: 'A bit late', steady: 'Tap in rhythm for more' };
 /** The meter shows this many seconds. */
@@ -26,6 +29,23 @@ export interface Result {
   /** Whether this run is the new best. */
   record: boolean;
   table: Placed[];
+  level: LevelName;
+  /** Euros for a medal, and what else there is to say. */
+  prize: number;
+  news: string;
+}
+
+/** A button on the card at the end of a run. */
+export interface Choice {
+  text: string;
+  go(): void;
+  main?: boolean;
+}
+
+/** What the clock of a race compares with: seconds at each gate, and whose they are. */
+export interface Compare {
+  gates: number[];
+  whose: string;
 }
 
 /** 1st, 2nd, 3rd, 4th. */
@@ -34,6 +54,8 @@ const gap = (seconds: number): string => `${seconds < 0 ? '−' : '+'}${Math.abs
 
 export interface RideActions {
   again(): void;
+  /** Off the lift and to its top. */
+  skip(): void;
   end(): void;
 }
 
@@ -51,8 +73,20 @@ export class RidePanel {
   private readonly card = el('section', 'ride-card');
   private readonly result = el('p');
   private readonly pads = el('div', 'pads');
-  private readonly title = el('h2');
+  private readonly head = el('h2');
   private readonly table = el('ol', 'race-table');
+  private readonly tips = el('ul', 'ride-tips');
+  private readonly choices = el('div', 'actions');
+  private readonly trick = el('p', 'trick');
+  private toast = 0;
+  /** Names above the ghosts. */
+  private readonly tags = new Map<string, HTMLElement>();
+  /** In the air off a jump: keys that were pressed since then turn the skier. */
+  private flying = false;
+  private readonly fresh = new Set<Action>();
+  /** Sitting on a lift, and what the line at the top says instead of the keys. */
+  private aboard = false;
+  private readonly skip: HTMLButtonElement;
   private readonly clock = el('div', 'race-clock');
   private readonly watch = el('strong');
   private readonly gates = el('span');
@@ -64,14 +98,23 @@ export class RidePanel {
   private readonly fill = el('i');
   private readonly praise = el('strong');
   private readonly jumpPad: HTMLButtonElement;
+  private readonly brakePad: HTMLButtonElement;
   private starting = false;
   private pushed = false;
   private touch = matchMedia('(pointer: coarse)').matches;
   private steered = 0;
   private jumped = false;
 
+  get title(): string {
+    return this.name;
+  }
+  /** Whether keys are used, not fingers. */
+  get hasKeys(): boolean {
+    return this.held.has('tuck');
+  }
+
   constructor(
-    private readonly name: string,
+    private name: string,
     private readonly actions: RideActions,
   ) {
     const meter = el('div', 'ride-speed');
@@ -81,9 +124,11 @@ export class RidePanel {
     this.clock.hidden = this.big.hidden = this.wrong.hidden = true;
     this.big.setAttribute('aria-live', 'assertive');
     this.wrong.setAttribute('role', 'alert');
-    const row = el('div', 'actions');
-    row.append(button('Again from the top', actions.again, 'main'), button('Back to the resort', actions.end));
-    this.card.append(this.title, this.result, this.table, row);
+    this.card.append(this.head, this.result, this.table, this.tips, this.choices);
+    this.trick.hidden = true;
+    this.trick.setAttribute('role', 'status');
+    this.skip = button('Skip to the top', () => this.actions.skip(), 'ride-skip');
+    this.skip.hidden = true;
     this.card.hidden = true;
     for (const [action, text] of [['brake', 'Brake'], ['jump', 'Jump']] as const) {
       const pad = button(text, () => undefined);
@@ -96,7 +141,7 @@ export class RidePanel {
       for (const end of ['pointerup', 'pointercancel', 'pointerleave']) pad.addEventListener(end, hold(false));
       this.pads.append(pad);
     }
-    this.jumpPad = this.pads.lastElementChild as HTMLButtonElement;
+    [this.brakePad, this.jumpPad] = [...this.pads.children] as [HTMLButtonElement, HTMLButtonElement];
     const zone = el('b');
     zone.style.left = `${((START.beat - START.soon) / METER) * 100}%`;
     zone.style.width = `${((START.soon + START.window) / METER) * 100}%`;
@@ -104,13 +149,14 @@ export class RidePanel {
     bar.append(zone, this.fill);
     this.meter.append(this.praise, bar);
     this.meter.hidden = true;
-    this.node.append(meter, stop, this.meter, this.clock, this.help, this.big, this.wrong, this.pads, this.card);
+    this.node.append(meter, stop, this.meter, this.clock, this.help, this.big, this.wrong, this.trick, this.skip, this.pads, this.card);
   }
 
   private press(action: Action): void {
     if (this.starting) {
       if ((action === 'jump' || action === 'tuck') && !this.held.has(action)) this.pushed = true;
     } else if (action === 'jump' && !this.held.has('jump')) this.jumped = true;
+    if (this.flying && !this.held.has(action)) this.fresh.add(action);
     this.held.add(action);
   }
 
@@ -155,6 +201,8 @@ export class RidePanel {
     this.steered = steer || this.held.has('brake') ? 0 : this.steered + seconds;
     const jump = this.jumped;
     this.jumped = false;
+    for (const action of this.fresh) if (!this.held.has(action)) this.fresh.delete(action);
+    if (this.flying) return { steer, tuck: false, brake: false, jump: false, flip: this.fresh.has('tuck') ? 1 : this.fresh.has('brake') ? -1 : 0, grab: this.held.has('jump') };
     return { steer, tuck: this.held.has('tuck') || (this.touch && this.steered > REST), brake: this.held.has('brake'), jump };
   }
 
@@ -174,7 +222,7 @@ export class RidePanel {
   start(start: Start | null, wait: number, how: Push | null): void {
     this.starting = start !== null && !start.over;
     this.meter.hidden = !this.starting || !this.card.hidden;
-    setText(this.jumpPad, this.starting ? 'Push' : 'Jump');
+    if (this.starting) setText(this.jumpPad, 'Push');
     if (!start || !this.starting) return;
     const key = this.touch ? 'Tap' : 'Press ↑';
     if (!start.left) {
@@ -195,22 +243,116 @@ export class RidePanel {
     }
   }
 
-  restart(): void {
-    this.pushed = false;
-    this.card.hidden = true;
+  restart(name: string): void {
+    this.name = name;
+    this.pushed = this.flying = this.aboard = false;
+    this.fresh.clear();
+    this.card.hidden = this.trick.hidden = this.skip.hidden = true;
+    this.clock.hidden = this.big.hidden = this.wrong.hidden = true;
+    this.card.classList.remove('aside');
+    for (const tag of this.tags.values()) tag.remove();
+    this.tags.clear();
+  }
+
+  /** Moves the card out of the way of the podium. */
+  stepAside(): void {
+    this.card.classList.add('aside');
+  }
+
+  /** The name of a ghost, at a spot on the screen, or null while it can't be seen. */
+  tag(name: string, tint: number, at: { x: number; y: number } | null): void {
+    let node = this.tags.get(name);
+    if (!node) {
+      node = el('span', 'ghost-tag', name);
+      node.style.setProperty('--tint', `#${tint.toString(16).padStart(6, '0')}`);
+      this.tags.set(name, node);
+      this.node.prepend(node);
+    }
+    node.hidden = !at || !this.card.hidden;
+    if (at) node.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -100%)`;
+  }
+
+  /** On the way up. `left` is in meters. */
+  riding(name: string, left: number, stopped: boolean, kmh: number): void {
+    this.aboard = true;
+    this.card.hidden = this.trick.hidden = true;
+    this.clock.hidden = this.big.hidden = this.wrong.hidden = this.meter.hidden = true;
+    this.skip.hidden = false;
+    this.node.classList.toggle('touch', this.touch);
+    this.pads.hidden = true;
+    setText(this.speed, `${Math.round(kmh)}`);
+    setText(this.more, `${name}, ${Math.round(left / 10) * 10} m to the top`);
+    setText(this.help, stopped ? 'The lift has stopped. You can skip to the top.' : this.touch ? 'Hold a side to look around.' : '← → look around   ↑ faster   Esc stop');
+    this.help.hidden = false;
+  }
+
+  /** At the top of a lift: which way down? */
+  ask(title: string, text: string, choices: Choice[]): void {
+    setText(this.head, title);
+    setText(this.result, text);
+    this.table.hidden = this.tips.hidden = this.help.hidden = this.skip.hidden = true;
+    this.offer(choices);
+    this.card.hidden = false;
+  }
+
+  /** The buttons of the card. */
+  offer(choices: Choice[]): void {
+    this.choices.replaceChildren(...choices.map(c => button(c.text, () => c.go(), c.main ? 'main' : '')));
+  }
+
+  /** What the player noticed on the way down, with a way to fix it. `fix` returns the problem, or null once it is done. */
+  notes(tips: readonly Tip[], fix: (tip: Tip) => string | null): void {
+    this.tips.replaceChildren(...tips.map(tip => {
+      const row = el('li', '', tip.text);
+      if (tip.fix) {
+        const words = { groom: 'Groom it now', cannons: 'Add snow cannons', wider: 'Make it wider' }[tip.fix];
+        const go = button(`${words}, ${euros(tip.cost ?? 0)}`, () => {
+          const problem = fix(tip);
+          setText(go, problem ?? 'Done');
+          go.disabled = problem === null;
+        });
+        row.append(go);
+      }
+      return row;
+    }));
+    this.tips.hidden = tips.length === 0;
+  }
+
+  /** A trick that was landed. */
+  landed({ name, points, times, again, clean }: Trick & { times: number; again: boolean }): void {
+    this.trick.replaceChildren(el('strong', '', name), el('span', '', `+${points}${times > 1 ? `, combo ×${times}` : ''}${clean ? ', perfect landing' : ''}${again ? ', seen before' : ''}`));
+    this.trick.hidden = false;
+    this.toast = TOAST;
+  }
+
+  /** Points and combo in a snow park. */
+  showing(show: Show, seconds: number): void {
+    this.toast -= seconds;
+    if (this.toast <= 0) this.trick.hidden = true;
+    this.clock.hidden = false;
+    this.watch.classList.remove('void');
+    this.split.classList.remove('behind');
+    setText(this.watch, show.score.toLocaleString('en'));
+    setText(this.split, show.combo > 1 ? `×${show.combo}` : '');
+    setText(this.gates, 'Points');
   }
 
   /** The clock of a race: `wait` is how many seconds are left until it starts. */
-  racing(race: Race, best: Best | null, wait: number): void {
+  racing(race: Race, compare: Compare | null, best: Best | null, wait: number, level: LevelName): void {
     const { course, next, missed, splits, time, done } = race;
     this.clock.hidden = false;
     setText(this.watch, clockText(time));
     this.watch.classList.toggle('void', missed !== null);
-    setText(this.gates, done ? RACES[course.kind].name : course.gates[next].finish ? 'Finish' : `Gate ${next + 1} of ${course.gates.length - 1}`);
+    const where = course.gates[next]?.finish ? 'Finish' : `Gate ${next + 1} of ${course.gates.length - 1}`;
     const k = splits.length - 1;
-    const compare = !done && missed === null && best && k >= 0 && time - splits[k] < SPLIT ? splits[k] - best.splits[k] : null;
-    setText(this.split, compare === null ? '' : gap(compare));
-    this.split.classList.toggle('behind', (compare ?? 0) > 0);
+    // At every gate against a ghost; old records only know two places on the way.
+    const last = race.passed.length - 1;
+    const off = missed !== null || last < 0 ? null
+      : compare?.gates[last] !== undefined ? race.passed[last] - compare.gates[last]
+      : !done && best && k >= 0 && time - splits[k] < SPLIT ? splits[k] - best.splits[k] : null;
+    setText(this.split, off === null ? '' : gap(off));
+    this.split.classList.toggle('behind', (off ?? 0) > 0);
+    setText(this.gates, done ? RACES[course.kind].name : `${LEVELS[level].name}, ${where.toLowerCase()}${off !== null && compare ? `, against ${compare.whose}` : ''}`);
     const text = wait > 0 ? `${Math.ceil(wait)}` : time < 0.6 && !done ? 'Go!' : '';
     this.big.hidden = !text;
     setText(this.big, text);
@@ -219,18 +361,19 @@ export class RidePanel {
   }
 
   /** The end of a race. */
-  raced({ race, best, record, table }: Result, { top, falls }: Ride): void {
+  raced({ race, best, record, table, level, prize, news }: Result, { top, falls }: Ride): void {
     const { missed, time, course } = race;
     const fell = falls ? `, ${falls} ${falls === 1 ? 'fall' : 'falls'}` : '';
     const rank = table.findIndex(p => p.you) + 1;
     if (missed !== null) {
-      setText(this.title, 'Disqualified');
+      setText(this.head, 'Disqualified');
       const what = course.gates[missed - 1].finish ? 'You went around the finish' : `You missed gate ${missed}`;
       setText(this.result, `${what}, so ${clockText(time)} doesn’t count.${best ? ` Your best is still ${clockText(best.time)}.` : ''}`);
     } else {
-      setText(this.title, `${RACES[course.kind].name}: ${clockText(time)}`);
-      setText(this.result, `${rank ? `${place(rank)} of ${table.length}. ` : ''}Up to ${Math.round(top * 3.6)} km/h${fell}.${record ? ' Your best run here!' : best ? ` ${gap(time - best.time)} to your best.` : ''}`);
+      setText(this.head, rank > 0 && rank < 4 ? `${MEDALS[rank - 1]}! ${clockText(time)}` : `${LEVELS[level].name}: ${clockText(time)}`);
+      setText(this.result, `${rank ? `${place(rank)} of ${table.length}. ` : ''}Up to ${Math.round(top * 3.6)} km/h${fell}.${record ? ' Your best run here!' : best ? ` ${gap(time - best.time)} to your best.` : ''}${prize ? ` Prize money for the resort: ${euros(prize)}.` : ''}${news ? ` ${news}` : ''}`);
     }
+    this.tips.hidden = this.trick.hidden = true;
     // The podium, and the player with the one just ahead of them.
     const shown = table.map((p, i) => ({ ...p, n: i + 1 })).filter(({ n }) => n <= 3 || n === rank || n === rank - 1);
     this.table.replaceChildren(...shown.map(({ n, name, from, time: t, you }) => {
@@ -243,19 +386,28 @@ export class RidePanel {
   }
 
   /** The bottom of the slope. The ride can simply go on. */
-  finish({ time, top, falls }: Ride): void {
-    setText(this.title, `${this.name} done`);
+  finish({ time, top, falls }: Ride, show: Show | null, old: number, news: string): void {
+    setText(this.head, show ? `${show.score.toLocaleString('en')} points` : `${this.name} done`);
+    this.trick.hidden = true;
     this.table.hidden = true;
     const [minutes, seconds] = [Math.floor(time / 60), Math.floor(time % 60)];
-    setText(this.result, `${minutes}:${`${seconds}`.padStart(2, '0')} min, up to ${Math.round(top * 3.6)} km/h${falls ? `, ${falls} ${falls === 1 ? 'fall' : 'falls'}` : ', no falls'}`);
+    if (show) setText(this.result, `${show.tricks} ${show.tricks === 1 ? 'trick' : 'tricks'}${show.best ? `, the best one a ${show.best.name} for ${show.best.points}` : ''}.${show.score > old && show.score > 0 ? ' Your best run here!' : old ? ` Your best is ${old.toLocaleString('en')}.` : ''}${news ? ` ${news}` : ''}`);
+    else setText(this.result, `${minutes}:${`${seconds}`.padStart(2, '0')} min, up to ${Math.round(top * 3.6)} km/h${falls ? `, ${falls} ${falls === 1 ? 'fall' : 'falls'}` : ', no falls'}`);
     this.card.hidden = false;
   }
 
-  update(ride: Ride, left: number | null): void {
+  update(ride: Ride, left: number | null, park = false): void {
+    if (this.aboard) return;
+    this.pads.hidden = false;
+    const flying = ride.air && ride.stunt !== null;
+    if (flying !== this.flying) this.fresh.clear();
+    this.flying = flying;
+    if (!this.starting) setText(this.jumpPad, flying ? 'Grab' : 'Jump');
+    setText(this.brakePad, flying ? 'Backflip' : 'Brake');
     this.node.classList.toggle('touch', this.touch);
     setText(this.speed, `${Math.round(ride.speed * 3.6)}`);
     setText(this.more, `${this.name}${left !== null && this.card.hidden ? `, ${Math.max(0, Math.round(left / 10) * 10)} m to go` : ''}`);
-    setText(this.help, this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Hold the left or right side to turn. Let go to speed up.' : '← → turn   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
-    this.help.hidden = (!this.starting && ride.time > HELP) || !this.card.hidden;
+    setText(this.help, park && !this.starting ? (this.touch ? 'Off a jump: hold a side to spin, Backflip to flip, Grab for more points. Let go before you land.' : 'Off a jump: ← → spin   ↓ backflip   ↑ front flip   hold Space to grab. Let go before you land. On a rail, ← → slides sideways.') : this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Hold the left or right side to turn. Let go to speed up.' : '← → turn   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
+    this.help.hidden = (!this.starting && ride.time > (park ? HELP * 2 : HELP)) || !this.card.hidden;
   }
 }

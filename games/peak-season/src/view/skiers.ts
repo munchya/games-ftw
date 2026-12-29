@@ -37,6 +37,8 @@ export interface CloseUp {
   /** The slope the player is on, and who else is there. */
   slope: SlopeState | null;
   company: Company;
+  /** Seats on lifts that the player has taken. */
+  taken?: Map<string, number>;
   /** Whether the slope is closed for everyone else, for a race. */
   alone: boolean;
   /** Fills up with everyone close by. */
@@ -127,7 +129,7 @@ export class SkierViews {
     for (const lift of resort.lifts) lift.queue.forEach((g, i) => inLine.set(g, i));
     this.drawn.clear();
     /** How many already sit on each chair. */
-    const taken = new Map<string, number>();
+    const taken = new Map<string, number>(close?.taken);
     // Whoever is close enough for details has joints.
     for (const crowd of this.crowds) crowd.begin(size, close !== null);
     if (close?.slope) for (const one of close.company.people) this.together(one, close.slope, one.done, close, size, color, matrix, FRIENDS.slice(0, 1));

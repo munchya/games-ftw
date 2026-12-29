@@ -1,11 +1,12 @@
 import { groomingRoom } from '../sim/grooming';
 import { SLOPE_WIDTH } from '../data/slopes';
 import { SNOW } from '../data/weather';
-import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS } from '../data/buildings';
+import { BUILDINGS, type BuildingType, HOTELS } from '../data/buildings';
 import { CROWD } from '../data/guests';
 import { LIFT_COSTS, RUNNING, SERVICE } from '../data/money';
 import { fullness } from '../sim/crowding';
 import type { Resort } from '../sim/resort';
+import { type Role, ROLE_NAMES, ROLES } from '../data/crew';
 import { button, el, euros, setText } from './dom';
 import { type Pic, photo } from './pics';
 import { windowHead } from './window';
@@ -105,7 +106,7 @@ const SPECS: Spec[] = [
     fullIsGood: true,
     read: resort => {
       const room = resort.slopes.length;
-      const used = Math.min(room, BASICS.slopesPatrolled + resort.buildings.filter(b => b.type === 'patrol').length * ADDS.slopesPatrolled);
+      const used = Math.min(room, resort.watchedSlopes);
       return { used, room, text: room ? `${used} of ${room}` : 'No slopes yet' };
     },
   },
@@ -123,15 +124,22 @@ export const running = (resort: Resort): boolean => SPECS.some(spec => short(spe
 /** The resort window: how much of everything is used. */
 export class ResortPanel {
   readonly node = el('section', 'money status');
+  private readonly crew = el('div', 'bosses');
+  private crewShown = '';
+  /** The role somebody is being chosen for. */
+  private choosing: Role | null = null;
+  private readonly winters: HTMLButtonElement;
   private readonly rows: { spec: Spec; text: HTMLElement; bar: HTMLElement; note: HTMLElement; row: HTMLElement }[] = [];
 
   constructor(
     private readonly resort: Resort,
     close: () => void,
     build: (type: BuildingType) => void,
+    look: () => void,
   ) {
     this.node.hidden = true;
-    this.node.append(windowHead('Resort', 'luxuryHotel', close));
+    this.winters = button('Look back at last winter', look);
+    this.node.append(windowHead('Resort', 'luxuryHotel', close), this.winters, el('h3', '', 'Who is in charge'), this.crew, el('h3', '', 'What there is'));
     for (const spec of SPECS) {
       const row = el('div', 'gauge pictured');
       const text = el('span');
@@ -153,6 +161,8 @@ export class ResortPanel {
 
   update(): void {
     if (this.node.hidden) return;
+    this.winters.hidden = this.resort.winters.length === 0;
+    this.showCrew();
     for (const { spec, text, bar, note, row } of this.rows) {
       const gauge = spec.read(this.resort);
       setText(text, gauge.text);
@@ -161,5 +171,36 @@ export class ResortPanel {
       bar.style.width = `${Math.min(100, (gauge.used / Math.max(1e-6, gauge.room)) * 100)}%`;
       row.classList.toggle('short', short(spec, gauge));
     }
+  }
+
+  /** One line for each role, which opens to the people who want the job. */
+  private showCrew(): void {
+    const { resort, choosing } = this;
+    const key = JSON.stringify([resort.crew, choosing, ROLE_NAMES.map(r => ROLES[r].needs && resort.buildings.some(b => b.type === ROLES[r].needs))]);
+    if (key === this.crewShown) return;
+    this.crewShown = key;
+    this.crew.replaceChildren(...ROLE_NAMES.map(role => {
+      const { name, bosses, needs } = ROLES[role];
+      const now = bosses.find(b => b.id === resort.crew[role]);
+      const missing = needs && !resort.buildings.some(b => b.type === needs);
+      const row = el('div', 'boss');
+      const change = button(choosing === role ? 'Close' : now ? 'Change' : 'Hire', () => (this.choosing = choosing === role ? null : role));
+      change.disabled = Boolean(missing);
+      row.append(el('strong', '', now ? now.name : name), el('span', '', now ? `${name}. ${now.does}.` : missing ? `Needs a ${BUILDINGS[needs].name.toLowerCase()}` : 'Nobody yet'), change);
+      if (choosing !== role) return row;
+      const list = el('div', 'people');
+      for (const b of bosses) {
+        const pick = button('', () => {
+          resort.hire(role, b === now ? null : b.id);
+          this.choosing = null;
+        });
+        pick.setAttribute('aria-pressed', `${b === now}`);
+        pick.append(el('strong', '', `${b.name}, ${b.gift.toLowerCase()}`), el('span', '', `${b.does}. ${euros(b.wage)} a week.`));
+        if (b === now) pick.append(el('small', '', 'Click to let them go'));
+        list.append(pick);
+      }
+      row.append(list);
+      return row;
+    }));
   }
 }

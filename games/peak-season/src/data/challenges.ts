@@ -37,7 +37,7 @@ export interface Challenge {
 export const CHALLENGES: Record<ChallengeId, Challenge> = {
   debts: {
     id: 'debts', name: 'The bankrupt resort', hint: 'Old lifts, angry guests and €5M of debt. The bank wants to see that you can turn it around.',
-    mountain: 'kopaonik', mode: 'boss', weeks: 28, fast: [17, 22], aims: [{ what: 'loan', most: 4_000_000 }, { what: 'stars', least: 3 }, { what: 'people', least: 500 }],
+    mountain: 'kopaonik', mode: 'boss', weeks: 32, fast: [19, 25], aims: [{ what: 'loan', most: 4_000_000 }, { what: 'stars', least: 3 }, { what: 'people', least: 500 }],
     money: 900_000, loan: 5_000_000, mood: 0.28,
     built: {
       lifts: [['chair', [2290, 3900], [3280, 3240]], ['button', [2290, 3954], [2680, 4600]]],

@@ -10,7 +10,7 @@ export interface Surroundings {
   rush?: number;
 }
 
-export type Cue = 'built' | 'removed' | 'goal' | 'storm' | 'night' | 'week' | 'news' | 'jump' | 'land' | 'fall' | 'beep' | 'go' | 'gate' | 'miss' | 'pole' | 'kick';
+export type Cue = 'built' | 'removed' | 'goal' | 'storm' | 'night' | 'week' | 'news' | 'jump' | 'land' | 'fall' | 'beep' | 'go' | 'gate' | 'miss' | 'pole' | 'kick' | 'trick';
 
 const VOLUME = 0.5;
 const KEY = 'peak-season.muted';
@@ -184,6 +184,9 @@ export class Sound {
       case 'fall':
         this.tone(150, 45, 0.4, 0.4);
         return this.hiss(0.9, 0.35, 1000);
+      case 'trick':
+        this.bell(784, 0, 0.1);
+        return this.bell(1175, 0.08, 0.12);
       case 'news':
         return this.tone(660, 700, 0.12, 0.08);
     }

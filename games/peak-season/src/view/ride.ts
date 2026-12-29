@@ -116,6 +116,11 @@ export class RideView {
   private tips = 0;
   private planted = 0;
   private yaw = 0;
+  private grab = 0;
+  /** 0 to 1: the camera stands back while there is something to see in the air. */
+  private wideShot = 0;
+  /** While somebody else has the stage. */
+  hidden = false;
   private side = 1;
   private readonly eye = new THREE.Vector3();
   private readonly aim = new THREE.Vector3();
@@ -201,6 +206,17 @@ export class RideView {
       spot.addScaledVector(pose.offset, lying);
       stance = { ...stance, ...pose.stance, air: 0, poling: 0, lost: [-1, 1].map(s => loose.some(l => l.side === s)) };
     } else this.fall = null;
+    const { stunt, twist } = ride;
+    this.grab += ((stunt?.grabbing ? 1 : 0) - this.grab) * near(16);
+    if (ride.fallen <= 0 && (stunt || Math.abs(twist) > 0.01)) {
+      // Around the middle of the body, not around the feet.
+      const middle = new THREE.Vector3(0, 0.95, 0);
+      const flip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), stunt?.flip ?? 0);
+      spot.add(middle.clone().sub(middle.clone().applyQuaternion(flip)).applyQuaternion(turn));
+      turn.multiply(flip).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), twist));
+      const busy = stunt ? Math.min(1, (Math.abs(stunt.spinning) + Math.abs(stunt.flipping)) / 6) : 0;
+      stance = { ...stance, grab: this.grab, low: Math.max(stance.low, busy * 0.5, ride.onRail ? 0.4 : 0), lean: ride.onRail ? 0 : stance.lean, poling: 0 };
+    }
     const matrix = new THREE.Matrix4().compose(
       spot.clone().multiplyScalar(SCALE),
       turn,
@@ -208,13 +224,26 @@ export class RideView {
     );
     this.sledge.begin(CLOSE);
     this.riders.begin();
-    if (this.gear === 'sledge') this.sledge.add(matrix, JACKET, 1);
+    if (this.hidden) this.fall = null;
+    else if (this.gear === 'sledge') this.sledge.add(matrix, JACKET, 1);
     else this.riders.add(matrix, stance, this.clothes);
     if (this.fall) for (const ski of this.fall.loose) this.slide(ski, ride, spot, turn, seconds);
     others();
     this.sledge.end();
     this.riders.end();
     this.throwSnow(ride, seconds, lift);
+    this.spray.update(seconds, dark);
+  }
+
+  /** Nobody skis: only `others` are there, and the player, if a place for them on a lift is given. */
+  aboard(at: { matrix: THREE.Matrix4; stance: Stance } | null, seconds: number, dark: number, others: () => void): void {
+    this.sledge.begin(CLOSE);
+    this.riders.begin();
+    if (at) this.riders.add(at.matrix, at.stance, this.clothes);
+    others();
+    this.sledge.end();
+    this.riders.end();
+    this.streaks.visible = false;
     this.spray.update(seconds, dark);
   }
 
@@ -318,7 +347,8 @@ export class RideView {
     this.way += turn * (1 - Math.exp(-seconds * 4.5));
     const [fx, fz] = [Math.sin(this.way), Math.cos(this.way)];
     const fast = Math.min(1, speed / 38);
-    const back = 5.6 - fast * 0.7;
+    this.wideShot += ((ride.stunt && ride.air ? 1 : 0) - this.wideShot) * (1 - Math.exp(-seconds * 4));
+    const back = 5.6 - fast * 0.7 + this.wideShot * 1.6;
     const from = { x: ride.x - fx * back, z: ride.z - fz * back };
     const lift = this.lift(ride);
     // Never inside the hill, not even with a ridge between the camera and the skier.

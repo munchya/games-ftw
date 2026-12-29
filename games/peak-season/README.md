@@ -57,6 +57,18 @@ snow, transport and saved resort. Summer comes later
   each time the bar turns yellow. A steady rhythm is fastest; holding ↑ also pushes, but slower, and hammering the key hardly helps. After that, hold ↑ to tuck.
 - Everything solid stops you: snow guns, nets, poles, lifts, houses, cars and people. A light touch only turns the skis along it. In a snow
   park you can go over the jumps and slide along the boxes and rails, but not through their sides. There are eight ways to fall, from sitting down to a somersault with lost skis, depending on the speed and what was hit. The best times are saved with the resort. When a ski race comes to the resort, it can be joined.
+- **Ski & race** in the toolbar (or K) lists everything you can ski: races, the snow park, or just a run. There are three levels, the
+  village cup, the national race and the World Cup. A medal opens the next level, pays prize money and puts you on the podium.
+- Your best run comes along as a see-through skier, or a rival does if you have no time yet. At each gate, green or red shows how far
+  ahead or behind you are.
+- In a snow park, jumps are for tricks: ← → spin, ↓ and ↑ flip, Space grabs. Let go before you land. Tricks in a row count for
+  more, repeating one counts for less, and a fall ends the row. On a phone the buttons change to Backflip and Grab in the air.
+- After a run, take a lift back up and look around, or skip to the top. If several slopes start there, choose one.
+- What you notice on the way down, such as worn snow, can be fixed right on the card at the end. Records and medals bring more guests
+  for two weeks.
+- **Resort** has jobs for people in charge. They cost a wage every week and are good at different things.
+- Each winter ends with a look back, next to the winter before.
+- **Challenges** on the start screen are short games with their own goals and stars, saved apart from your resorts.
 - Click a guest to read about their day, and **Follow** to go along with them.
 - **Travel** shows how guests get here: parking, buses, a railway and flights. Each has room for only so many.
 - The yellow box shows the next goal and its reward. Click it for all of them.
@@ -68,7 +80,7 @@ There are two modes. **Bluebird Day** is relaxed: lots of money, cheaper buildin
 real business: interest on loans, demanding guests, and one rescue before the resort closes. The resort is saved in the
 browser every few seconds, with its guests, and goes on from there after a reload.
 
-Drag to move, right-drag to turn, scroll to zoom. L, S, B, M, R and T open lifts, slope, buildings, money, resort and travel. Space pauses, Escape cancels, Backspace undoes a point, Enter
+Drag to move, right-drag to turn, scroll to zoom. L, S, B, K, M, R and T open lifts, slope, buildings, ski & race, money, resort and travel. Space pauses, Escape cancels, Backspace undoes a point, Enter
 finishes a slope.
 
 ## Code

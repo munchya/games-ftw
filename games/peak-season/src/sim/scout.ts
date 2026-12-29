@@ -44,7 +44,8 @@ export class Scout {
     const full = fullness(slope);
     if (full > 0.7 || this.met > 0) {
       const wider = full > 0.4 && slope.use !== 'sledge' && slope.width < WIDTHS.max;
-      tips.push({ text: full > 0.7 ? `Crowded: ${slope.skiers * CROWD.each} people on this slope.` : 'Somebody was in my way. Guests will feel that, too.', ...(wider ? { fix: 'wider' as const, cost: resort.widthCost(slope, slope.width + WIDTHS.step) } : {}) });
+      const lost = wider && (slope.best || slope.show) ? ' On a wider slope your records start again.' : '';
+      tips.push({ text: (full > 0.7 ? `Crowded: ${slope.skiers * CROWD.each} people on this slope.` : 'Somebody was in my way. Guests will feel that, too.') + lost, ...(wider ? { fix: 'wider' as const, cost: resort.widthCost(slope, slope.width + WIDTHS.step) } : {}) });
     }
     const end = slope.path[slope.path.length - 1];
     const lift = resort.lifts.filter(l => Math.hypot(l.bottom.x - end.x, l.bottom.z - end.z) < 400).sort((a, b) => resort.waitSeconds(b) - resort.waitSeconds(a))[0];

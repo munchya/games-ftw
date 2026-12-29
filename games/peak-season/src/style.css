@@ -1458,6 +1458,7 @@ details dd {
   display: flex;
   flex-direction: column;
   width: min(29rem, 100%);
+  height: max-content;
   min-height: 100%;
   padding: clamp(1.2rem, 4vh, 2.4rem) 2rem 1.2rem;
   box-shadow: 0 0 60px #0a2b2a80;
@@ -1921,6 +1922,325 @@ details dd {
   user-select: none;
 }
 
+/* Skiing yourself: races, snow parks, medals */
+.runs {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.8rem;
+}
+
+.run {
+  display: grid;
+  grid-template-columns: 3.6rem 1fr auto;
+  gap: 0.3rem 0.6rem;
+  align-items: center;
+}
+
+.run .thumb {
+  grid-row: 1 / 3;
+  height: 3.4rem;
+}
+
+.run > strong .dot {
+  display: inline-block;
+  margin-right: 0.4rem;
+}
+
+.run > span {
+  color: var(--soft);
+  font-size: 0.85rem;
+}
+
+.run .rides {
+  grid-column: 2 / -1;
+}
+
+.run .rides button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+}
+
+.run small {
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.dot.green { background: var(--green); }
+.dot.blue { background: var(--blue); }
+.dot.red { background: var(--red); }
+.dot.black { background: var(--black); }
+
+.levels-of-race button {
+  flex: 1;
+  padding-inline: 0.3rem;
+  font-size: 0.9rem;
+}
+
+.medal {
+  display: inline-grid;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: #e8b93a;
+  color: var(--ink);
+  font: 800 0.85rem/1 var(--sign);
+  place-items: center;
+}
+
+.medal.rank2 { background: #b9c3cf; }
+.medal.rank3 { background: #c98350; }
+
+.run .medal {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+}
+
+.side .invite {
+  grid-template-columns: 4.6rem 1fr;
+  padding: 0.35rem 0.8rem 0.35rem 0.35rem;
+}
+
+.invite .photo {
+  grid-row: 1 / 3;
+  width: 100%;
+  height: 2.9rem;
+  border-radius: 5px;
+  object-fit: cover;
+}
+
+/* The people in charge */
+.money h3 {
+  margin: 1rem 0 0.2rem;
+  font-size: 1.15rem;
+}
+
+.boss {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 0.6rem;
+  align-items: center;
+  padding-block: 0.4rem;
+  font-size: 0.93rem;
+}
+
+.boss > span {
+  grid-column: 1;
+  color: var(--soft);
+  font-size: 0.87rem;
+}
+
+.boss > button {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
+
+.boss .people {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.people button {
+  display: grid;
+  font-weight: 400;
+  text-align: left;
+}
+
+.people strong {
+  font-weight: 700;
+}
+
+/* Tricks, tips and ghosts */
+.trick {
+  position: absolute;
+  top: 17%;
+  left: 50%;
+  display: grid;
+  margin: 0;
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 1px 5px #0a2b2acc, 0 0 2px #0a2b2a;
+  transform: translateX(-50%);
+}
+
+.trick strong {
+  font: 800 2.6rem/1 var(--sign);
+}
+
+.trick span {
+  color: var(--lamp);
+  font: 700 1.4rem/1.2 var(--sign);
+}
+
+.ride-tips {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.7rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ride-tips li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.8rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ride-card {
+  max-width: min(34rem, calc(100% - 2rem));
+}
+
+/* Next to the podium, not in front of it. */
+.ride-card.aside {
+  right: 22px;
+  left: auto;
+  max-width: 24rem;
+  transform: none;
+}
+
+.ride-skip {
+  position: absolute;
+  right: 14px;
+  bottom: 22px;
+}
+
+.ghost-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0.05rem 0.45rem;
+  border-bottom: 3px solid var(--tint);
+  border-radius: 4px;
+  background: #113f3cd9;
+  color: #fff;
+  font: 700 0.95rem/1.35 var(--sign);
+  white-space: nowrap;
+}
+
+/* Reviews and challenges */
+.screen.closed.review > .photo {
+  filter: none;
+}
+
+.rating {
+  font-size: 2.1rem;
+  line-height: 1;
+}
+
+.rating i {
+  color: var(--spruce-line);
+  font-style: normal;
+}
+
+.rating .full,
+.stars {
+  color: var(--lamp);
+  font-style: normal;
+}
+
+.rating .half {
+  background: linear-gradient(90deg, var(--lamp) 50%, var(--spruce-line) 50%);
+  background-clip: text;
+  color: transparent;
+}
+
+.closed dl {
+  display: grid;
+  gap: 0.35rem;
+  margin: 1rem 0 0;
+}
+
+.closed dl > div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.closed dt {
+  color: #b5d0cd;
+}
+
+.closed dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.closed dd small {
+  font-weight: 600;
+}
+
+.closed .up { color: #8fdc9f; }
+.closed .down { color: #ffb3a1; }
+
+.closed .actions {
+  margin-top: 1.3rem;
+}
+
+.challenges {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.challenge {
+  display: grid;
+  align-content: start;
+}
+
+.challenge .mode {
+  height: 100%;
+  background: var(--spruce-lit);
+}
+
+.challenge .mode:hover:not(:disabled) {
+  background: var(--spruce-line);
+}
+
+.challenge .quiet {
+  margin: 0;
+  font-size: 0.87rem;
+}
+
+.challenge .stars {
+  font-size: 1.1rem;
+}
+
+.mode.race {
+  grid-template-columns: 6.4rem 1fr;
+  column-gap: 0.8rem;
+  align-items: center;
+  width: 100%;
+  margin-top: 0.6rem;
+  padding: 0.4rem;
+  background: var(--spruce-lit);
+}
+
+.mode.race:hover:not(:disabled) {
+  background: var(--spruce-line);
+}
+
+.mode.race .photo {
+  grid-row: 1 / 3;
+  width: 100%;
+  height: 4rem;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.mode.race strong {
+  align-self: end;
+}
+
+.mode.race span {
+  align-self: start;
+}
+
 /* Smaller screens. The left side moves below the bar once the two would touch. */
 
 @media (max-width: 1420px) {
@@ -2054,7 +2374,26 @@ details dd {
   }
 }
 
+@media (max-width: 700px) {
+  .ride-card.aside {
+    right: 1rem;
+    left: 1rem;
+    width: auto;
+    max-width: none;
+  }
+
+  .trick {
+    top: 150px;
+    width: calc(100% - 2rem);
+  }
+
+  .trick strong {
+    font-size: 2rem;
+  }
+}
+
 @media (max-width: 400px) {
+  .challenges,
   .modes {
     grid-template-columns: 1fr;
   }
