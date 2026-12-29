@@ -10,24 +10,24 @@ import { box, dispose, FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } fr
 
 
 /** A texture that repeats downhill and is mirrored across. `draw` is called for a tile and its neighbors above and below. */
-function tile(background: string | null, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+function tile(background: string | null, draw: (c: CanvasRenderingContext2D) => void, sharp = 1): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 1024;
+  canvas.width = 512 * sharp;
+  canvas.height = 1024 * sharp;
   const c = canvas.getContext('2d')!;
   if (background) {
     c.fillStyle = background;
-    c.fillRect(0, 0, 512, 1024);
+    c.fillRect(0, 0, canvas.width, canvas.height);
   }
   for (const y of [-1024, 0, 1024]) {
-    c.setTransform(1, 0, 0, 1, 0, y);
+    c.setTransform(sharp, 0, 0, sharp, 0, y * sharp);
     draw(c);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.MirroredRepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = sharp > 1 ? 16 : 8;
   return texture;
 }
 
@@ -42,6 +42,72 @@ const corduroy = () =>
     c.fillStyle = '#93b2dc';
     for (const x of [128, 256, 384]) c.fillRect(x - 2, 0, 5, 1024);
   });
+
+/** The same for someone standing on it: soft ribs, a few tracks across them and crumbs of snow. One tile is 11 m wide and 24 m long. */
+const ribs = () => {
+  const random = seeded(31);
+  const lines = Array.from({ length: 7 }, () => ({ x: random() * 512, wide: 30 + random() * 110, turns: 1 + Math.floor(random() * 1.4), from: random() * 6 }));
+  const crumbs = Array.from({ length: 420 }, () => ({ x: random() * 512, y: random() * 1024, r: 0.5 + random() ** 3 * 2 }));
+  return tile('#f7faff', c => {
+    for (let x = 0; x < 512; x += 4) {
+      c.fillStyle = '#c3d4ee';
+      c.fillRect(x, 0, 1.5, 1024);
+    }
+    c.fillStyle = '#a3bbe0';
+    c.fillRect(254, 0, 3, 1024);
+    for (const { x, wide, turns, from } of lines) {
+      for (const [side, color, thick] of [[-7, '#93aedb', 3.4], [7, '#93aedb', 3.4], [-9.4, '#ffffff', 1.6], [9.4, '#ffffff', 1.6]] as const) {
+        c.strokeStyle = color;
+        c.lineWidth = thick;
+        c.beginPath();
+        for (let y = 0; y <= 1024; y += 16) {
+          const px = x + side + Math.sin((y / 1024) * Math.PI * 2 * turns + from) * wide;
+          if (y === 0) c.moveTo(px, y);
+          else c.lineTo(px, y);
+        }
+        c.stroke();
+      }
+    }
+    for (const { x, y, r } of crumbs) {
+      c.fillStyle = '#8fa9d6';
+      c.beginPath();
+      c.arc(x + r * 0.5, y + r * 0.7, r, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.fill();
+    }
+  }, 2);
+};
+
+/** A safety net: orange mesh between two bands. */
+const net = () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext('2d')!;
+  c.strokeStyle = '#f0531c';
+  c.lineWidth = 7;
+  for (let i = -128; i <= 256; i += 32) for (const way of [1, -1]) {
+    c.beginPath();
+    c.moveTo(i, way > 0 ? 0 : 128);
+    c.lineTo(i + 128, way > 0 ? 128 : 0);
+    c.stroke();
+  }
+  c.fillStyle = '#ff6a2a';
+  c.fillRect(0, 0, 128, 12);
+  c.fillRect(0, 116, 128, 12);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+};
+
+/** Meters that groomed snow lies above the ground, from far away and close up. */
+export const ABOVE = { far: 1.6, close: 0.24 };
+/** Where nets stand: how sharply a slope turns within 60 m, as an angle. */
+const SHARP = 0.42;
 
 /** The curved tracks of many skiers. */
 const tracked = () =>
@@ -64,22 +130,23 @@ const tracked = () =>
     }
   });
 
-/** Rows of bumps with scraped, icy hollows between them. */
-const bumps = () => {
+/** Rows of bumps with scraped, icy hollows between them. Close up the light on them does most of the work, so the colors are softer. */
+const bumps = (close = false) => {
+  const [hollow, clear, side, dark] = close ? ['#dce5f2', '#dce5f200', '#eef3fa', '#aebfdc55'] : ['#a9b4c4', '#a9b4c400', '#e6ebf2', '#6f7f9966'];
   const random = seeded(8);
   const spots = Array.from({ length: 17 * 9 }, (_, i) => {
     const [row, col] = [Math.floor(i / 9), i % 9];
     return { x: (col + (row % 2) / 2) * 60 + (random() - 0.5) * 22, y: row * 60 + (random() - 0.5) * 18, r: 24 + random() * 13 };
   });
-  return tile('#a9b4c4', c => {
+  return tile(hollow, c => {
     for (const { x, y, r } of spots) {
       const shade = c.createRadialGradient(x, y - r * 0.35, r * 0.1, x, y, r);
       shade.addColorStop(0, '#ffffff');
-      shade.addColorStop(0.55, '#e6ebf2');
-      shade.addColorStop(1, '#a9b4c400');
+      shade.addColorStop(0.55, side);
+      shade.addColorStop(1, clear);
       c.fillStyle = shade;
       c.fillRect(x - r, y - r, r * 2, r * 2);
-      c.fillStyle = '#6f7f9966';
+      c.fillStyle = dark;
       c.beginPath();
       c.ellipse(x, y + r * 0.85, r * 0.7, r * 0.22, 0, 0, Math.PI * 2);
       c.fill();
@@ -153,6 +220,8 @@ export function borderOnGround(terrain: Terrain, pieces: [Point, Point][], hex: 
 }
 
 const POLE_GAP = 75;
+/** The same for someone skiing past them. */
+const CLOSE_GAP = 25;
 const keyOf = (slope: SlopeState): string => `${slope.width}|${slope.cannons}|${slope.use}`;
 
 /** Meters between two jumps or rails of a snow park, and where the first one stands. */
@@ -190,6 +259,8 @@ interface Model {
   sign: THREE.Mesh;
   tracks: Layer;
   bumps: Layer;
+  /** Points across the layers. */
+  across: number;
   /** What the layers show now, to skip needless work. */
   shown: string;
   cannons: Cannon[];
@@ -201,7 +272,6 @@ export interface Cannon {
   turn: number;
 }
 
-const CORNERS = 6;
 const smoothstep = (v: number, from: number, to: number): number => {
   const f = Math.min(1, Math.max(0, (v - from) / (to - from)));
   return f * f * (3 - 2 * f);
@@ -218,6 +288,10 @@ export class SlopeViews {
   private readonly bumpy = grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -2.8, map: bumps(), roughness: 0.9 }), SLOPE);
   /** Colored borders, for seeing the slopes from far away. */
   private readonly borders = new THREE.MeshBasicMaterial({ ...onGround, polygonOffsetFactor: -3.4, polygonOffsetUnits: -3 });
+  private readonly nets = new THREE.MeshStandardMaterial({ map: net(), alphaTest: 0.05, transparent: true, side: THREE.DoubleSide, roughness: 0.8, emissive: 0xff5a1e, emissiveIntensity: 0.22 });
+  private readonly maps = { far: this.snow.map!, close: ribs() };
+  private readonly moguls = { far: this.bumpy.map!, close: bumps(true) };
+  private close = false;
   private looked = -1;
 
   constructor(private readonly terrain: Terrain) {}
@@ -228,7 +302,7 @@ export class SlopeViews {
   }
 
   private build(slope: SlopeState): void {
-    const { terrain } = this;
+    const { terrain, close } = this;
     const { path, id, color, length } = slope;
     const soft = Math.min(15, slope.width * 0.35);
     const narrow = slope.use === 'sledge';
@@ -242,8 +316,14 @@ export class SlopeViews {
       { side: -1, inner: 0, opacity: 0 }, { side: -1, inner: edge, opacity: 1 }, { side: -1, inner: soft, opacity: 1 },
       { side: 1, inner: soft, opacity: 1 }, { side: 1, inner: edge, opacity: 1 }, { side: 1, inner: 0, opacity: 0 },
     ].map(({ side, inner, opacity }) => ({ offset: (at: number) => wander(at, side) - side * inner, color: white, opacity }));
+    if (close) {
+      // More lines in the middle, so the snow follows the ground.
+      const fine = Math.max(1, Math.round((slope.width - soft * 2) / 5));
+      const [left, right] = [rails[2].offset, rails[3].offset];
+      rails.splice(3, 0, ...Array.from({ length: fine - 1 }, (_, i) => ({ offset: (at: number) => left(at) + (right(at) - left(at)) * ((i + 1) / fine), color: white, opacity: 1 })));
+    }
     const layer = (material: THREE.Material, above: number, order: number): Layer => {
-      const mesh = new THREE.Mesh(strip(terrain, path, { rails, above, fade: 25, texture: [44, 95] }), material);
+      const mesh = new THREE.Mesh(strip(terrain, path, { rails, above: close ? ABOVE.close - (1.6 - above) * 0.2 : above, fade: close ? 6 : 25, texture: [44, 95], ...(close ? { step: 3 } : {}) }), material);
       mesh.receiveShadow = true;
       mesh.renderOrder = order;
       group.add(mesh);
@@ -262,7 +342,7 @@ export class SlopeViews {
     }
 
     const spots: THREE.Vector3[] = [];
-    for (let at = 20; at < length - 20; at += POLE_GAP) {
+    for (let at = 20; at < length - 20; at += close ? CLOSE_GAP : POLE_GAP) {
       const [p, a, b] = [along(path, at), along(path, at - 10), along(path, at + 10)];
       const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
       for (const side of [-1, 1]) {
@@ -271,7 +351,10 @@ export class SlopeViews {
         spots.push(new THREE.Vector3(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE));
       }
     }
-    const pole = merged(box(0.012, 0.1, 0.012, 0, 0.05, 0, SLOPE_COLORS[color]), box(0.014, 0.022, 0.014, 0, 0.108, 0, 0xff8a1f));
+    if (close) this.fence(group, slope, wander);
+    const pole = close
+      ? merged(...[[0, 0.074, SLOPE_COLORS[color]], [0.074, 0.1, 0xff7a14]].map(([from, to, hex]) => painted(new THREE.CylinderGeometry(0.0032, 0.0032, to - from, 8).translate(0, (from + to) / 2, 0), hex)), painted(new THREE.SphereGeometry(0.0034, 8, 5).translate(0, 0.1, 0), 0xff7a14))
+      : merged(box(0.012, 0.1, 0.012, 0, 0.05, 0, SLOPE_COLORS[color]), box(0.014, 0.022, 0.014, 0, 0.108, 0, 0xff8a1f));
     const poles = new THREE.InstancedMesh(pole, toy, Math.max(1, spots.length));
     poles.count = spots.length;
     poles.frustumCulled = false;
@@ -296,7 +379,7 @@ export class SlopeViews {
       parkSpots(length).forEach((at, i) => {
         const [p, a, b] = [along(path, at), along(path, at - 10), along(path, at + 10)];
         const mesh = new THREE.Mesh(i % 3 === 2 ? RAIL : JUMP, toy);
-        mesh.position.set(p.x * SCALE, (terrain.height(p.x, p.z) + 1.2) * SCALE, p.z * SCALE);
+        mesh.position.set(p.x * SCALE, (terrain.height(p.x, p.z) + (close ? -0.1 : 1.2)) * SCALE, p.z * SCALE);
         mesh.rotation.set(Math.atan2(terrain.height(a.x, a.z) - terrain.height(b.x, b.z), 20), Math.atan2(b.x - a.x, b.z - a.z), 0, 'YXZ');
         mesh.scale.setScalar(1.35);
         mesh.castShadow = mesh.receiveShadow = true;
@@ -308,11 +391,11 @@ export class SlopeViews {
       const bank = new THREE.Color(0xffffff);
       const shade = new THREE.Color(0xc9d9ee);
       for (const side of [-1, 1]) {
-        const rails = [1, 3, 5.5].map((out, k) => ({ offset: (at: number) => side * (slope.width / 2 + 2 + out) + Math.sin(at / 9) * 0.3, color: k === 1 ? bank : shade, opacity: 1 }));
+        const rails = (close ? [0.4, 1.3, 2.4] : [1, 3, 5.5]).map((out, k) => ({ offset: (at: number) => side * (slope.width / 2 + 2 + out) + Math.sin(at / 9) * 0.3, color: k === 1 ? bank : shade, opacity: 1 }));
         if (side < 0) rails.reverse();
-        const mesh = new THREE.Mesh(strip(terrain, path, { rails, above: 1.6 }), bold);
+        const mesh = new THREE.Mesh(strip(terrain, path, { rails, above: close ? ABOVE.close : 1.6, ...(close ? { step: 3 } : {}) }), bold);
         const position = mesh.geometry.attributes.position;
-        for (let i = 1; i < position.count; i += 3) position.setY(i, position.getY(i) + 0.028);
+        for (let i = 1; i < position.count; i += 3) position.setY(i, position.getY(i) + (close ? 0.008 : 0.028));
         mesh.geometry.computeVertexNormals();
         mesh.renderOrder = 2;
         group.add(mesh);
@@ -336,22 +419,76 @@ export class SlopeViews {
         cannons.push({ at: mesh.position.clone().add(new THREE.Vector3(Math.sin(turn) * 0.05, 0.1, Math.cos(turn) * 0.05)), turn });
       }
     }
-    this.models.set(id, { key: keyOf(slope), group, poles, spots, sign, tracks, bumps, shown: '', cannons });
+    this.models.set(id, { key: this.keyFor(slope), across: rails.length, group, poles, spots, sign, tracks, bumps, shown: '', cannons });
     this.group.add(group);
+  }
+
+  /** Nets on the outer side of sharp bends. */
+  private fence(group: THREE.Group, slope: SlopeState, wander: (at: number, side: number) => number): void {
+    if (slope.use === 'sledge') return;
+    const { terrain } = this;
+    const { path, length } = slope;
+    const way = (at: number) => {
+      const [a, b] = [along(path, Math.max(0, at - 8)), along(path, Math.min(length, at + 8))];
+      return Math.atan2(b.x - a.x, b.z - a.z);
+    };
+    const position: number[] = [];
+    const uv: number[] = [];
+    const posts: THREE.BufferGeometry[] = [];
+    const step = 6;
+    for (let at = 40; at < length - 60; at += step) {
+      const turn = way(at + 30) - way(at - 30);
+      const bend = Math.atan2(Math.sin(turn), Math.cos(turn));
+      if (Math.abs(bend) < SHARP) continue;
+      const side = bend > 0 ? 1 : -1;
+      const spot = (s: number) => {
+        const p = along(path, s);
+        const w = way(s);
+        const off = wander(s, side) + side * 2.5;
+        const [x, z] = [p.x - Math.cos(w) * off, p.z + Math.sin(w) * off];
+        return new THREE.Vector3(x, terrain.height(x, z), z).multiplyScalar(SCALE);
+      };
+      const [a, b] = [spot(at), spot(at + step)];
+      const high = 0.021;
+      position.push(a.x, a.y, a.z, b.x, b.y, b.z, a.x, a.y + high, a.z, a.x, a.y + high, a.z, b.x, b.y, b.z, b.x, b.y + high, b.z);
+      const [u, v] = [at / 1.9, (at + step) / 1.9];
+      uv.push(u, 0, v, 0, u, 1, u, 1, v, 0, v, 1);
+      posts.push(painted(new THREE.CylinderGeometry(0.0005, 0.0005, high * 1.15, 6).translate(a.x, a.y + high * 0.55, a.z), 0xf2c200));
+    }
+    if (position.length === 0) return;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, this.nets);
+    mesh.castShadow = true;
+    group.add(mesh, new THREE.Mesh(merged(...posts), toy));
+  }
+
+  private keyFor(slope: SlopeState): string {
+    return `${keyOf(slope)}|${this.close}`;
   }
 
   sync(slopes: readonly SlopeState[]): void {
     for (const [id, { group, key }] of this.models) {
-      if (slopes.some(s => s.id === id && keyOf(s) === key)) continue;
+      if (slopes.some(s => s.id === id && this.keyFor(s) === key)) continue;
       dispose(group, CANNON, JUMP, RAIL);
       this.models.delete(id);
     }
     for (const slope of slopes) if (!this.models.has(slope.id)) this.build(slope);
   }
 
-  /** For someone standing on it, the ribs of the groomer are much finer. */
-  closeUp(on: boolean): void {
-    this.snow.map!.repeat.set(on ? 4 : 1, on ? 4 : 1);
+  /** For someone standing on them, slopes need finer snow, more poles, and nets. */
+  closeUp(on: boolean, slopes: readonly SlopeState[]): void {
+    if (this.close === on) return;
+    this.close = on;
+    this.snow.map = on ? this.maps.close : this.maps.far;
+    this.maps.close.repeat.setScalar(4);
+    this.bumpy.map = on ? this.moguls.close : this.moguls.far;
+    this.moguls.close.repeat.setScalar(2);
+    this.tracked.map!.repeat.setScalar(on ? 2 : 1);
+    this.looked = -1e9;
+    this.sync(slopes);
   }
 
   /** Every snow cannon there is. */
@@ -370,7 +507,8 @@ export class SlopeViews {
       const key = slope.wear.map(w => Math.round(w * 50)).join() + Math.round(thin * 20);
       if (key === model.shown) continue;
       model.shown = key;
-      const rows = model.tracks.full.length / CORNERS;
+      const { across } = model;
+      const rows = model.tracks.full.length / across;
       const { wear } = slope;
       for (const [layer, from, to] of [[model.tracks, 0.03, 0.3], [model.bumps, 0.28, 0.75]] as const) {
         const color = layer.mesh.geometry.attributes.color as THREE.BufferAttribute;
@@ -382,8 +520,8 @@ export class SlopeViews {
           const w = a + (b - a) * (f - i);
           const shown = Math.max(smoothstep(w, from, to), layer === model.bumps ? thin * 0.9 : 0);
           any ||= shown > 0.01;
-          for (let k = 0; k < CORNERS; k++) {
-            const n = row * CORNERS + k;
+          for (let k = 0; k < across; k++) {
+            const n = row * across + k;
             // Where snow is thin the ground makes it brownish.
             color.setXYZW(n, 1 - thin * 0.28, 1 - thin * 0.42, 1 - thin * 0.62, layer.full[n] * shown);
           }

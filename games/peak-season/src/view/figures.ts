@@ -218,8 +218,8 @@ export class Crowd {
   }
 
   /** `size` is how much larger people are drawn, which grows with the distance. */
-  begin(size: number): void {
-    const { jacket, trousers, gear, rest } = size > FAR ? this.model.far : this.model.near;
+  begin(size: number, simple = size > FAR): void {
+    const { jacket, trousers, gear, rest } = simple ? this.model.far : this.model.near;
     [jacket, trousers, gear, rest].forEach((geometry, i) => (this.meshes[i].geometry = geometry));
     this.count = 0;
   }

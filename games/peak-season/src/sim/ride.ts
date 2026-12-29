@@ -25,9 +25,11 @@ export interface Surface {
   onSlope: number;
 }
 
-/** Something to run into: a tree, a rock or a house. */
+/** Something to run into: a tree, a rock, a house or someone else on skis. */
 export interface Obstacle extends Point {
   r: number;
+  /** Which guest it is. */
+  person?: number;
 }
 
 /** A jump, and the unit vector toward its edge. */
@@ -132,6 +134,8 @@ export class Ride {
   private clear: (Point & { heading: number | null }) | null = null;
   /** The hardest landing since somebody last asked, for sounds and spray. */
   thump = 0;
+  /** The guest they ran into last, until somebody has asked. */
+  met: number | null = null;
 
   constructor(
     private readonly world: RideWorld,
@@ -228,6 +232,7 @@ export class Ride {
     this.z = clamp(z + this.vz * seconds, edge, terrain.size - edge);
     const hit = this.fallen > 0 || this.safe > 0 || this.y > terrain.height(x, z) + 9 ? null : world.obstacle(this);
     if (hit) {
+      if (hit.person !== undefined && this.speed > RIDE.crash) this.met = hit.person;
       // Back to where it was free.
       const away = Math.hypot(x - hit.x, z - hit.z) || 1;
       if (away < hit.r) [this.x, this.z] = [hit.x + ((x - hit.x) / away) * hit.r, hit.z + ((z - hit.z) / away) * hit.r];

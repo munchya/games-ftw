@@ -62,6 +62,51 @@ const CAPS = {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.97, 1.0), smoothstep(0.35, 0.6, vTop) * smoothstep(0.0, 0.3, cap.x * 1.3 - 0.3 + ragged * 0.6));`,
 };
 
+/** Where someone skiing looks from, and how much of the fine snow around them shows. */
+export const near = { value: new THREE.Vector4(0, 0, 0, 0) };
+/** Lumps, ripples and glitter that only matter close up. Without them nothing would show how fast the ground goes by. */
+const CLOSE_UP = `
+  vec3 away = vGrain - near.xyz;
+  float around = near.w * (1.0 - smoothstep(0.25, 1.5, length(away)));
+  #ifndef USE_MAP
+    // From above the ground under a forest is tinted. Between the trees it is simply white, unless it is bare or rock.
+    float pale = smoothstep(0.42, 0.62, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.955, 0.985), pale * 0.75 * near.w * (1.0 - smoothstep(4.0, 16.0, length(away))));
+  #endif
+  if (around > 0.003) {
+    vec2 m = vGrain.xz * 100.0;
+    float drifts = texture2D(grainMap, m / 61.0).g - 0.5;
+    float lumps = texture2D(grainMap, m / 17.0 + 0.3).r - 0.5;
+    float crumbs = texture2D(grainMap, mat2(0.6, 0.8, -0.8, 0.6) * m / 4.7).g - 0.5;
+    float deepSnow = 1.0;
+    #ifdef USE_MAP
+      // Groomed snow is flatter, but the machine leaves its ribs.
+      deepSnow = 0.42;
+      vec2 ux = dFdx(vMapUv);
+      vec2 uy = dFdy(vMapUv);
+      float here = sampledDiffuseColor.r;
+      ribSlant = vec2(texture2D(map, vMapUv + ux).r - here, texture2D(map, vMapUv + uy).r - here) * 0.00055 * around;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55 + vec3(0.42, 0.435, 0.45), around * 0.5);
+    #endif
+    snowHeight += (drifts * 0.006 + lumps * 0.0034 + crumbs * 0.00055) * deepSnow * around;
+    float shade = drifts * 0.10 + lumps * 0.17 + crumbs * 0.12;
+    diffuseColor.rgb *= 1.0 + shade * around * (0.45 + deepSnow * 0.55) * vec3(1.0, 0.8, 0.55);
+    float glint = texture2D(grainMap, m * 0.83 + normalize(away).xz * 0.35).b * texture2D(grainMap, m * 0.61 - normalize(away).zx * 0.3).b;
+    glitter = smoothstep(0.66, 0.8, glint) * around * (1.0 - smoothstep(0.03, 0.3, length(away)));
+  }`;
+/** Lets the light fall on those lumps. */
+const RELIEF = `
+  if (near.w > 0.0) {
+    vec3 px = dFdx(-vViewPosition);
+    vec3 py = dFdy(-vViewPosition);
+    vec3 r1 = cross(py, normal);
+    vec3 r2 = cross(normal, px);
+    float det = dot(px, r1);
+    vec3 slant = sign(det) * ((dFdx(snowHeight) + ribSlant.x) * r1 + (dFdy(snowHeight) + ribSlant.y) * r2);
+    normal = normalize(abs(det) * normal - slant);
+    totalEmissiveRadiance += vec3(glitter * 0.7);
+  }`;
+
 const SHARED = `
 uniform sampler2D grainMap;
 varying vec3 vGrain;
@@ -126,6 +171,7 @@ export function grained<M extends THREE.MeshStandardMaterial>(material: M, { nam
     shader.uniforms.grainMap = map;
     shader.uniforms.clouds = clouds;
     shader.uniforms.cap = cap;
+    if (look === 'snow') shader.uniforms.near = near;
     const place = still
       ? `vec4 grainAt = vec4(transformed, 1.0);
          #ifdef USE_INSTANCING
@@ -143,10 +189,11 @@ export function grained<M extends THREE.MeshStandardMaterial>(material: M, { nam
     const varying = `varying vec3 vGrain;\n${caps ? 'varying float vTop;\n' : ''}`;
     shader.vertexShader = `${varying}${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${place}\n${top}`);
     const code = (look === 'snow' ? SNOWY : THING).replaceAll('GRAIN_PATCH', patch.toFixed(2)).replaceAll('GRAIN_AMOUNT', amount.toFixed(2));
-    shader.fragmentShader = `uniform vec4 clouds;\n${caps ? 'uniform vec2 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `uniform vec4 clouds;\n${look === 'snow' ? 'uniform vec4 near;\nfloat snowHeight = 0.0;\nvec2 ribSlant = vec2(0.0);\nfloat glitter = 0.0;\n' : ''}${caps ? 'uniform vec2 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
       '#include <alphamap_fragment>',
-      `{\n vec3 untouched = diffuseColor.rgb;\n${code}\n diffuseColor.rgb = mix(untouched, diffuseColor.rgb, ${where});\n}\n${caps ? `{${CAPS[caps]}\n}` : ''}\n${still || look === 'snow' ? SHADE : ''}\n#include <alphamap_fragment>`,
+      `{\n vec3 untouched = diffuseColor.rgb;\n${code}\n diffuseColor.rgb = mix(untouched, diffuseColor.rgb, ${where});\n}\n${look === 'snow' ? `{${CLOSE_UP}\n}` : ''}${caps ? `{${CAPS[caps]}\n}` : ''}\n${still || look === 'snow' ? SHADE : ''}\n#include <alphamap_fragment>`,
     );
+    if (look === 'snow') shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF}`);
   };
   // three.js would otherwise think that all of these are the same.
   material.customProgramCacheKey = () => `grain-${name}`;

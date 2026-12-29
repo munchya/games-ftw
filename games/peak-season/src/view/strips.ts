@@ -19,14 +19,16 @@ export interface StripOptions {
   fade?: number;
   /** The same for the far end only, if it differs. */
   fadeEnd?: number;
+  /** Meters between two rows of points. */
+  step?: number;
   /** Meters of the strip one texture covers, across and along. */
   texture?: [number, number];
 }
 
 /** A band that follows the ground along a path. */
-export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade = 0, fadeEnd = fade, texture = [1, 1] }: StripOptions): THREE.BufferGeometry {
+export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade = 0, fadeEnd = fade, texture = [1, 1], step = 9 }: StripOptions): THREE.BufferGeometry {
   const length = path[path.length - 1].at;
-  const rows = Math.max(2, Math.ceil(length / 9) + 1);
+  const rows = Math.max(2, Math.ceil(length / step) + 1);
   const n = rails.length;
   const position: number[] = [];
   const color: number[] = [];

@@ -1668,6 +1668,15 @@ export class Resort {
     }
   }
 
+  /** The player ran into someone on a slope. */
+  knock(id: number): void {
+    const guest = this.guests.find(g => g.id === id);
+    if (!guest || guest.doing !== 'skiing' || guest.fallen) return;
+    guest.fallen = FALL.seconds;
+    guest.speed = 0;
+    guest.thought = 'Hey! Look where you are going!';
+  }
+
   private dine(guest: Guest, table: BuildingState): void {
     if (guest.doing === 'walking') {
       if (!this.walk(guest, table.at)) return;

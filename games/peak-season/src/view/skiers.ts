@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { boards, CROWD, FALL, type GuestKind, GUESTS } from '../data/guests';
-import type { Guest, LiftState, Resort } from '../sim/resort';
+import type { Guest, LiftState, Resort, SlopeState } from '../sim/resort';
 import { along } from '../sim/slope';
+import type { Slope } from '../sim/network';
 import type { Terrain } from '../sim/terrain';
 import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
+import type { Company } from '../sim/company';
 import type { LiftViews } from './lifts';
-import { parkSpots } from './slopes';
+import { clothesFor, type Riders } from './riders';
+import { ABOVE, parkSpots } from './slopes';
 import { SCALE } from './world';
 
 /** How high a jump in the snow park is, and how long, in meters. */
@@ -18,6 +21,34 @@ const TURNS: Record<GuestKind, { wide: number; long: number; lean: number }> = {
   expert: { wide: 8.5, long: 165, lean: 0.6 },
 };
 
+/** Everything about someone skiing among the guests. */
+export interface CloseUp {
+  at: { x: number; z: number };
+  riders: Riders;
+  /** Seconds that really pass, for small movements. */
+  clock: number;
+  /** Where everyone was one step ago, and how much of the next step is over, so slow motion stays smooth. */
+  before: Before;
+  part: number;
+  /** The slope the player is on, and who else is there. */
+  slope: SlopeState | null;
+  company: Company;
+  /** Fills up with everyone close by. */
+  people: { id: number; x: number; z: number }[];
+  spray(x: number, z: number, outX: number, outZ: number, speed: number): void;
+}
+export interface Before {
+  guests: Map<number, { done: number; edge: unknown; x: number; z: number }>;
+  lifts: Map<number, number>;
+  time: number;
+}
+/** Meters within which people have joints, and from which they are in the way. */
+const JOINTED = 170;
+/** Real skiers turn faster than the large ones on the map: how much shorter and narrower their turns are. */
+const REAL = { long: 0.36, wide: 0.55 };
+/** Each guest stands for several people, so some of them come along: meters behind, and to the side. */
+const FRIENDS = [[0, 0], [14, -9], [31, 8]];
+
 interface Puff {
   at: THREE.Vector3;
   drift: THREE.Vector3;
@@ -25,6 +56,20 @@ interface Puff {
 }
 const PUFFS = 620;
 const PUFF_LIFE = 0.55;
+
+/** Units to a meter for people close by, who are a little larger than in real life. */
+export const LIFE = SCALE * 1.18;
+const smoothstep = (v: number): number => {
+  const f = Math.min(1, Math.max(0, v));
+  return f * f * (3 - 2 * f);
+};
+type Someone = Pick<Guest, 'id' | 'kind' | 'lane' | 'speed'> & { fallen?: number };
+const edgeOf = (guest: Guest) => (guest.edge?.kind === 'ski' ? guest.edge : null);
+/** How far a lift has turned, between two steps. */
+export const glide = ({ before, part }: Pick<CloseUp, 'before' | 'part'>, { id, clock }: LiftState): number => {
+  const old = before.lifts.get(id) ?? clock;
+  return old + (clock - old) * part;
+};
 
 export class SkierViews {
   readonly group = new THREE.Group();
@@ -57,7 +102,7 @@ export class SkierViews {
     return Math.atan2(this.terrain.height(x - dx, z - dz) - this.terrain.height(x + dx, z + dz), 14);
   }
 
-  update(resort: Resort, lifts: LiftViews, time: number, size: number): void {
+  update(resort: Resort, lifts: LiftViews, time: number, size: number, close: CloseUp | null = null): void {
     const { terrain } = this;
     const { guests } = resort;
     const elapsed = Math.max(0, Math.min(0.1, time - this.time));
@@ -73,10 +118,23 @@ export class SkierViews {
     this.drawn.clear();
     /** How many already sit on each chair. */
     const taken = new Map<string, number>();
-    for (const crowd of this.crowds) crowd.begin(size);
+    // Whoever is close enough for details has joints.
+    for (const crowd of this.crowds) crowd.begin(size, close !== null);
+    if (close?.slope) for (const one of close.company.people) this.together(one, close.slope, one.done, close, size, color, matrix, FRIENDS.slice(0, 1));
 
     for (const guest of guests) {
       let { x, z } = guest.at;
+      let { done } = guest;
+      const old = close?.before.guests.get(guest.id);
+      if (close && old) {
+        [x, z] = [old.x + (x - old.x) * close.part, old.z + (z - old.z) * close.part];
+        if (old.edge === guest.edge) done = old.done + (done - old.done) * close.part;
+      }
+      if (close && guest.doing === 'skiing' && edgeOf(guest) && !guest.bus) {
+        const { slope, start } = edgeOf(guest)!;
+        this.together(guest, slope, start + done, close, size, color, matrix, FRIENDS);
+        continue;
+      }
       const before = this.last.get(guest.id);
       let angle = before?.turn ?? 0;
       let roll = 0;
@@ -87,7 +145,7 @@ export class SkierViews {
       const board = boards(guest);
       if (guest.doing === 'skiing' && edge?.kind === 'ski') {
         const { path, length } = edge.slope;
-        const at = edge.start + guest.done;
+        const at = edge.start + done;
         const [a, b] = [along(path, at - 16), along(path, at + 16)];
         const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
         const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
@@ -154,7 +212,7 @@ export class SkierViews {
         angle = Math.atan2(x - before.x, z - before.z);
       }
       const riding = guest.doing === 'riding' && edge && edge.kind !== 'ski' ? edge : null;
-      const seat = riding && lifts.models.get(riding.lift.id)?.seat(guest.done, riding.kind === 'down', (riding.lift as LiftState).clock, taken);
+      const seat = riding && lifts.models.get(riding.lift.id)?.seat(done, riding.kind === 'down', close ? glide(close, riding.lift as LiftState) : (riding.lift as LiftState).clock, taken);
       if (seat) {
         position.copy(seat.at);
         [angle, pitch, roll] = [seat.turn, 0, seat.sway];
@@ -177,6 +235,71 @@ export class SkierViews {
     }
     for (const crowd of this.crowds) crowd.end();
     this.updateSpray(elapsed, size);
+  }
+
+  /** A guest and the people they came with, making real turns. */
+  private together(guest: Someone, slope: Slope, start: number, close: CloseUp, size: number, color: THREE.Color, matrix: THREE.Matrix4, friends: number[][]): void {
+    const { terrain } = this;
+    const { path, length, use } = slope;
+    const width = 'width' in slope ? (slope as SlopeState).width : 24;
+    const sledge = use === 'sledge';
+    const alone = sledge || use === 'park' || use === 'powder' || guest.fallen;
+    for (const [i, [behind, aside]] of (alone ? friends.slice(0, 1) : friends).entries()) {
+      const at = start - behind * (0.8 + Math.abs(guest.lane) * 0.5);
+      if (at < 4 || at > length) continue;
+      const id = guest.id * 5 + i;
+      const own = ((id * 0.61803) % 1) * 2 - 1;
+      const board = !sledge && (i === 0 ? boards(guest) : id % 4 === 0);
+      const turns = TURNS[guest.kind];
+      const long = (sledge ? 70 : turns.long * (board ? 1.2 : 1)) * REAL.long * (1 + own * 0.12);
+      const wide = sledge ? 0.8 : use === 'powder' ? 3 : use === 'park' ? 2 : turns.wide * REAL.wide * Math.min(1.3, width / 40);
+      const fade = Math.max(0, Math.min(1, at / 40, (length - at) / 40));
+      const phase = (at / long) * Math.PI * 2 + id * 2.4;
+      const room = Math.max(0, width / 2 - wide - 3);
+      const lane = sledge || use === 'park' ? guest.lane : Math.max(-room, Math.min(room, own * room * 0.9 + aside * 0.4));
+      const side = (Math.sin(phase) * wide + lane) * fade;
+      const [a, b] = [along(path, at - 9), along(path, at + 9)];
+      const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
+      const middle = along(path, at);
+      const [x, z] = [middle.x - fz * side, middle.z + fx * side];
+      const away = Math.hypot(x - close.at.x, z - close.at.z);
+      const across = Math.cos(phase) * ((wide * Math.PI * 2) / long) * fade;
+      let angle = Math.atan2(fx - fz * across, fz + fx * across);
+      let lean = -Math.sin(phase) * turns.lean * (board ? 1.1 : 1) * fade;
+      let [up, air, roll] = [0, 0, 0];
+      if (use === 'park' && guest.kind !== 'beginner') {
+        const spots = parkSpots(length);
+        const k = spots.findIndex(s => at > s - 13.5 && at < s + 7 + JUMP.long);
+        if (k >= 0 && k % 3 !== 2) {
+          const past = at - spots[k] - 7;
+          up = past < 0 ? 6 * smoothstep(past / 20 + 1) : 6 * (1 - past / JUMP.long) + Math.sin((past / JUMP.long) * Math.PI) * 4;
+          if (past > 0) {
+            [air, lean] = [Math.sin((past / JUMP.long) * Math.PI), 0];
+            if (guest.kind === 'expert') angle += (past / JUMP.long) * Math.PI * 2 * Math.sign(guest.lane || 1);
+          }
+        }
+      }
+      if (guest.fallen) {
+        const since = FALL.seconds - guest.fallen;
+        const lying = Math.min(1, since / 0.12) * Math.min(1, guest.fallen / 0.3);
+        roll = (own < 0 ? -1 : 1) * lying * 1.4;
+        angle += roll;
+        up += lying * 0.25;
+      }
+      const position = new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close + 0.04 + up, z).multiplyScalar(SCALE);
+      const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(up > 0.3 ? 0 : this.pitch(x, z, angle), angle, roll, 'YXZ'));
+      if (away < JOINTED) close.people.push({ id: guest.id, x, z });
+      if (sledge || away > JOINTED) {
+        matrix.compose(position, turn, new THREE.Vector3(size, size, size));
+        (sledge ? this.sledging : board ? this.boarding.ride : this.skiing).add(matrix, color.set(GUESTS[guest.kind].color).offsetHSL(guest.lane * 0.045, 0, guest.lane * 0.09), id);
+        continue;
+      }
+      matrix.compose(position, turn, new THREE.Vector3(LIFE, LIFE, LIFE));
+      close.riders.add(matrix, { gear: board ? 'board' : 'skis', low: guest.kind === 'expert' ? 0.35 : guest.kind === 'regular' ? 0.18 : 0.06, lean, wedge: guest.kind === 'beginner' && !board ? 0.8 : 0, air, time: close.clock + own * 9 }, clothesFor(id));
+      const hard = Math.abs(Math.sin(phase)) * turns.lean;
+      if (hard > 0.12 && guest.speed > 4 && !air && !guest.fallen) close.spray(x, z, -Math.sign(lean) * fz, Math.sign(lean) * fx, guest.speed * hard * 2);
+    }
   }
 
   private puff(x: number, z: number, outX: number, outZ: number, size: number): void {

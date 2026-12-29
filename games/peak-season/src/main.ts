@@ -11,7 +11,10 @@ import { MAP_SIDE, type Mountain, type MountainId, MOUNTAINS } from './data/moun
 import { describeGround, Land, type MapFile, pointsOf } from './sim/land';
 import { closest } from './sim/network';
 import { Night } from './sim/night';
-import { Resort, type Saved, STEP, villageOf } from './sim/resort';
+import { Resort, type Saved, type SlopeState, STEP, villageOf } from './sim/resort';
+import { CROWD } from './data/guests';
+import { RIDE } from './data/ride';
+import { Company } from './sim/company';
 import { decodeHeights, distance, type Point, Terrain } from './sim/terrain';
 import { Hud, type Selected } from './ui/hud';
 import { closedScreen, startScreen } from './ui/screens';
@@ -31,7 +34,7 @@ import { PowderView } from './view/powder';
 import { createStage, type Stage } from './view/scene';
 import { NightlifeView } from './view/nightlife';
 import { TownlifeView } from './view/townlife';
-import { SkierViews } from './view/skiers';
+import { type Before, type CloseUp, glide, SkierViews } from './view/skiers';
 import { dayPart, daylight, smooth } from './view/sky';
 import { parkSpots, SlopeViews } from './view/slopes';
 import { TravelView } from './view/travel';
@@ -90,7 +93,7 @@ class Session {
   private readonly nightlife: NightlifeView;
   private readonly townlife: TownlifeView;
   /** The player's own way down a slope. */
-  private riding: { ride: Ride; view: RideView; panel: RidePanel; slope: number; gear: Gear; before: { speed: number; paused: boolean }; done: boolean; airborne: boolean; falls: number } | null = null;
+  private riding: { ride: Ride; view: RideView; panel: RidePanel; slope: number; gear: Gear; before: { speed: number; paused: boolean }; done: boolean; airborne: boolean; falls: number; close: CloseUp } | null = null;
   private readonly trail: TrailView;
   /** False for the resort shown behind the start screen, which must not be saved. */
   playing = false;
@@ -126,6 +129,7 @@ class Session {
     this.heard = { news: resort.news, weeks: resort.business.weeks, night: false };
     this.night = new Night(resort);
     this.loop = new Loop(() => {
+      if (this.riding) this.remember();
       if (!this.night.step(STEP)) resort.step();
     });
     this.tools = new Tools(resort, id => {
@@ -163,8 +167,9 @@ class Session {
     root.append(panel.node);
     this.group.add(view.group);
     mountain.resize(TREES);
-    this.slopes.closeUp(true);
+    this.slopes.closeUp(true, resort.slopes);
     this.trail.closeUp(true);
+    this.trail.board = gear === 'board';
     this.marks.show(null, null);
     this.use.update(false, 0);
     root.classList.remove('pointing');
@@ -174,10 +179,35 @@ class Session {
       const run = distance(a, b) || 1;
       return { ...p, dx: (b.x - a.x) / run, dz: (b.z - a.z) / run };
     }));
-    const ride = new Ride(rideWorld(resort, p => mountain.obstacle(p), kickers), ...startOf(slope));
-    this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0 };
-    loop.speed = 1;
+    const close: CloseUp = { at: { x: 0, z: 0 }, riders: view.riders, clock: 0, before: this.snapshot(), part: 1, people: [], slope, company: this.company(slope), spray: () => undefined };
+    const towers = [...this.lifts.models.values()].flatMap(m => m.towers.slice(1, -1));
+    const someone = (p: Point) => {
+      const tower = towers.find(t => distance(t, p) < RIDE.tower);
+      if (tower) return { x: tower.x, z: tower.z, r: RIDE.tower + 0.3 };
+      const other = close.people.find(o => distance(o, p) < RIDE.person);
+      return other ? { x: other.x, z: other.z, r: RIDE.person + 0.3, person: other.id } : null;
+    };
+    const ride = new Ride(rideWorld(resort, p => someone(p) ?? mountain.obstacle(p), kickers), ...startOf(slope));
+    this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close };
+    // Everything on the map moves faster than in real life. Next to a skier that would look wrong.
+    loop.speed = 1 / CROWD.timeScale;
     loop.paused = false;
+  }
+
+  /** Who else is on a slope when the player starts. */
+  private company(slope: SlopeState): Company {
+    const skiing = this.night.active || this.night.closing ? [] : this.resort.guests.filter(g => g.doing === 'skiing' && g.edge?.kind === 'ski');
+    return new Company(slope.length, skiing.filter(g => g.edge?.kind === 'ski' && g.edge.slope === slope).length, skiing.length);
+  }
+
+  private snapshot(): Before {
+    const { guests, lifts, time } = this.resort;
+    return { guests: new Map(guests.map(g => [g.id, { done: g.done, edge: g.edge, x: g.at.x, z: g.at.z }])), lifts: new Map(lifts.map(l => [l.id, l.clock])), time };
+  }
+  private remember(): void {
+    const { close } = this.riding!;
+    close.before = this.snapshot();
+    close.part = Math.max(0, close.part - 1);
   }
 
   endRide(): void {
@@ -189,7 +219,7 @@ class Session {
     this.trail.pause();
     this.hud.node.hidden = false;
     this.mountain.resize(1);
-    this.slopes.closeUp(false);
+    this.slopes.closeUp(false, this.resort.slopes);
     this.trail.closeUp(false);
     this.stage.refreshShadows();
     this.stage.ride(null);
@@ -216,8 +246,20 @@ class Session {
     else if (ride.air && !riding.airborne && ride.vy > 2) sound.cue('jump');
     else if (!ride.air && riding.airborne && ride.thump > 3) sound.cue('land');
     [riding.airborne, riding.falls] = [ride.air, ride.falls];
+    if (ride.met !== null) {
+      resort.knock(ride.met);
+      riding.close.company.knock(ride.met);
+    }
+    riding.close.company.step(seconds, !this.night.active && !this.night.closing);
+    ride.met = null;
     this.trail.draw(ride);
-    view.update(ride, seconds, dark);
+    this.mountain.surround(ride);
+    const { close } = riding;
+    close.at = { x: ride.x, z: ride.z };
+    close.clock += seconds;
+    close.people.length = 0;
+    close.spray = (x, z, outX, outZ, strong) => view.other(x, z, outX, outZ, strong, seconds);
+    view.update(ride, seconds, dark, () => this.skiers.update(resort, this.lifts, close.clock, CLOSE, close));
     this.stage.ride(view.camera(ride, seconds));
     const slope = resort.slopes.find(s => s.id === riding.slope);
     if (slope && !riding.done && finished(slope, ride)) {
@@ -362,9 +404,10 @@ class Session {
   /** `mouse` is false for fingers, which can't hover. */
   frame(now: number, cursor: Pixel | null, mouse: boolean): void {
     const { resort, stage, tools, hud, mountain } = this;
-    this.loop.frame(now);
     const seconds = Math.min(0.1, (now - this.last) / 1000);
+    if (this.riding) this.riding.close.part += (Math.min(0.25, (now - this.last) / 1000) * this.loop.speed) / STEP;
     this.last = now;
+    this.loop.frame(now);
     const changed = this.version !== resort.version;
     if (changed) {
       this.version = resort.version;
@@ -403,8 +446,10 @@ class Session {
     const { dark } = night;
     const { weather } = this;
     const { sky, cold } = resort.weather;
-    const clock = resort.time + night.total;
-    this.lifts.update(resort.lifts, size, clock, weather.wind);
+    const close = riding?.close;
+    if (close) close.part = Math.min(1, close.part);
+    const clock = (close ? close.before.time + (resort.time - close.before.time) * close.part : resort.time) + night.total;
+    this.lifts.update(resort.lifts, size, clock, weather.wind, close && (lift => glide(close, lift)));
     mountain.live(clock, stage.controls.target, far, weather.wind);
     weather.update(sky, this.slopes.cannons, cold, stage.camera, stage.controls.target, clock, this.loop.paused ? 0 : seconds, dark, riding !== null);
     // New snow lies on trees and roofs until it has settled; in a thaw even the old snow goes.
@@ -427,7 +472,7 @@ class Session {
     this.village.update(clock, size, dark);
     this.nightlife.update(night, clock, size, dark);
     this.townlife.update(clock, size, dark, !night.active && !night.closing);
-    this.skiers.update(resort, this.lifts, resort.time, size);
+    if (!riding) this.skiers.update(resort, this.lifts, resort.time, size);
     this.hazards.update(resort.time, size);
     this.powder.update(resort.knownPowder, new Set(resort.guests.flatMap(g => (g.doing === 'touring' && g.edge?.kind === 'ski' ? [g.edge.slope.id] : []))));
     this.events.update(clock, size, dark, night.active);

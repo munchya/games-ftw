@@ -1,14 +1,14 @@
-/** How it feels when the player skis. People and trees are drawn larger than life, so speeds are a bit larger too. */
+/** How it feels when the player skis. A bit stronger than in real life, so there is always something to do. */
 export const RIDE = {
   /** Meters per second squared. */
-  gravity: 16,
+  gravity: 20,
   /** Air resistance standing and in a tuck; with gravity this decides the top speed. */
-  drag: { up: 0.0046, tuck: 0.0026 },
-  brake: 11,
+  drag: { up: 0.0044, tuck: 0.0024 },
+  brake: 14,
   /** Everyone starts with a good push. */
-  start: 7,
+  start: 10,
   /** Skating over flat ground: how hard, and up to which speed, on their own and when the player wants to go faster. */
-  push: { force: 3.2, until: 7.5, faster: 10 },
+  push: { force: 5, until: 10, faster: 15 },
   /** Radians per second at walking pace, and how much less at 30 m/s. */
   turn: { slow: 2.1, fast: 1.15 },
   /** Seconds until the skis are fully on their edges. */
@@ -19,7 +19,7 @@ export const RIDE = {
   /** Bumps throw a skier off the ground only when it falls away faster than this. */
   stick: 1.6,
   /** Landing harder than this, or hitting something faster than this, ends in the snow. */
-  land: 17,
+  land: 19,
   crash: 4,
   fall: 2.1,
   /** Seconds after a fall in which nothing can be hit, to get away from the tree. */
@@ -27,6 +27,10 @@ export const RIDE = {
   /** The shape of a jump in a snow park, in meters: along the way, and how high it is there. Its edge is the last point. */
   jumpShape: [[-13.5, 0], [-6.75, 1.2], [0, 3.8], [6.75, 6.1]] as [number, number][],
   jumpWidth: 16,
+  /** How close to the middle of someone else counts as running into them. */
+  person: 0.75,
+  /** Meters around a tower of a lift in which nobody gets through. */
+  tower: 2.6,
   /** Meters to the sides that a slope's snow reaches over its edge. */
   edge: 4,
 };

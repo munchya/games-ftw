@@ -21,6 +21,8 @@ export class LiftModel {
   private readonly wheels: THREE.Mesh[] = [];
   private readonly perSide: number;
   private size = 1;
+  /** The cables, thick enough to be seen from above, and as thin as they are for someone below them. */
+  private readonly ropes: { thick: THREE.Mesh; thin: THREE.Mesh }[] = [];
   /** Seconds for the swaying, which goes on when the lift stands still, and how strong the wind is. */
   private clock = 0;
   private wind = 0;
@@ -61,8 +63,9 @@ export class LiftModel {
       const points: THREE.Vector3[] = [];
       for (let i = 1; i < this.towers.length; i++) for (let k = i === 1 ? 0 : 1; k <= 8; k++) points.push(this.hang(i - 1, k / 8, side));
       // The line keeps it visible from far away, the rope gives it body close up.
-      const rope = merged(...points.slice(1).map((p, i) => bone(points[i].toArray(), p.toArray(), 0.0022, 0.0022, 0x2b3140, 4)));
-      this.group.add(new THREE.Mesh(rope, toy), new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0x2b3140 })));
+      const [thick, thin] = [0.0022, 0.0005].map(r => new THREE.Mesh(merged(...points.slice(1).map((p, i) => bone(points[i].toArray(), p.toArray(), r, r, 0x2b3140, 4))), toy));
+      this.ropes.push({ thick, thin });
+      this.group.add(thick, thin, new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0x2b3140 })));
     }
     this.perSide = Math.max(1, Math.floor(length / SPACING[type]));
     this.carriers = new THREE.InstancedMesh(CARRIERS[type], toy, this.perSide * 2);
@@ -141,6 +144,7 @@ export class LiftModel {
   update(time: number, size: number, clock = 0, wind = 0): void {
     [this.clock, this.wind] = [clock, wind];
     this.carriers.geometry = (size > FAR ? FAR_CARRIERS : CARRIERS)[this.plan.type];
+    for (const { thick, thin } of this.ropes) [thick.visible, thin.visible] = [size >= 0.5, size < 0.5];
     this.size = this.plan.type === 'button' ? 1 : Math.min(LARGEST, size);
     const gap = this.plan.length / this.perSide;
     const phase = this.phase(time);
@@ -181,7 +185,8 @@ export class LiftViews {
     }
   }
 
-  update(lifts: readonly LiftState[], size: number, time: number, wind: number): void {
-    for (const { id, clock } of lifts) this.models.get(id)?.update(clock, size, time, wind);
+  /** `clockOf` tells how far each lift has turned. */
+  update(lifts: readonly LiftState[], size: number, time: number, wind: number, clockOf = (lift: LiftState) => lift.clock): void {
+    for (const lift of lifts) this.models.get(lift.id)?.update(clockOf(lift), size, time, wind);
   }
 }

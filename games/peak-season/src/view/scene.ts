@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import type { Point, Terrain } from '../sim/terrain';
 import { hitGround } from './picking';
+import { near } from './grain';
+import { Heaven } from './heaven';
 import { type Daylight, mist } from './sky';
 import { SCALE } from './world';
 
 const HOME_DISTANCE = 30;
 const FIT_ASPECT = 1.6;
+/** Units to each side that have shadows while skiing. */
+const CLOSE_SHADOWS = 2.6;
 
 export interface Stage {
   scene: THREE.Scene;
@@ -70,7 +74,51 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   controls.maxPolarAngle = 1.38;
   controls.zoomToCursor = true;
 
+  /** Lamps cost time on every pixel even while they are off, so by day nobody has to wait for them while skiing. */
+  const lamps = (on: boolean) => scene.traverse(o => {
+    if (o instanceof THREE.PointLight) o.visible = on;
+  });
+  let lit = true;
+  /** Fewer pixels when pictures take too long, down to one for each point of the screen. */
+  const sharpest = Math.min(window.devicePixelRatio, 2);
+  let sharp = sharpest;
+  let slow = 0;
+  let drawn = 0;
+  const pace = () => {
+    const now = performance.now();
+    // The first pictures always take longer.
+    if (now < drawn) return;
+    const took = now - drawn;
+    drawn = now;
+    if (took > 200) return;
+    slow = Math.max(0, slow + (took > 21 ? 1 : -0.5));
+    if (slow < 25 || sharp <= 1) return;
+    slow = 0;
+    sharp = Math.max(1, sharp - 0.25);
+    renderer.setPixelRatio(sharp);
+  };
+  const heaven = new Heaven();
+  scene.add(heaven.mesh);
   let riding: { away: THREE.Vector3 } | null = null;
+  /** Close up, one sharp shadow map around the skier is worth more than a coarse one of the whole mountain. */
+  const shade = (part: number, bias: number, normal: number, far: number) => {
+    Object.assign(sun.shadow.camera, { left: -part, right: part, top: part, bottom: -part, far });
+    [sun.shadow.bias, sun.shadow.normalBias] = [bias, normal];
+    sun.shadow.camera.updateProjectionMatrix();
+    renderer.shadowMap.needsUpdate = true;
+  };
+  const across = new THREE.Vector3();
+  const upward = new THREE.Vector3();
+  const shadowsAround = (at: THREE.Vector3) => {
+    // In whole steps of the shadow map, or its edges would crawl.
+    across.set(0, 1, 0).cross(from).normalize();
+    upward.copy(from).cross(across);
+    const step = (CLOSE_SHADOWS * 2) / sun.shadow.mapSize.x;
+    const snap = (axis: THREE.Vector3) => Math.round(at.dot(axis) / step) * step;
+    sun.target.position.copy(from).multiplyScalar(at.dot(from)).addScaledVector(across, snap(across)).addScaledVector(upward, snap(upward));
+    sun.position.copy(from).multiplyScalar(20).add(sun.target.position);
+    renderer.shadowMap.needsUpdate = true;
+  };
   const size = { width: 1, height: 1 };
   const raycaster = new THREE.Raycaster();
   const keepOnMap = () => {
@@ -154,6 +202,14 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       fog.color.copy(haze).lerp(pinkHaze, rosy).lerp(goldHaze, golden).lerp(cloud, gray).lerp(nightHaze, dark);
       // The view closes in, but what is being looked at stays visible.
       const away = camera.position.distanceTo(controls.target);
+      heaven.light({ sun: from, dawn: rosy, dusk: golden }, { dark, gray, time }, fog.color);
+      near.value.w = riding ? 1 - dark * 0.35 : 0;
+      if (riding) {
+        if (lit !== dark > 0.02) lamps((lit = dark > 0.02));
+        fog.near = 25 + (0.6 - 25) * thick;
+        fog.far = 250 + (7 - 250) * thick;
+        return;
+      }
       fog.near = 80 + (away * 0.6 - 80) * thick;
       fog.far = 270 + (away * 2.6 + 25 - 270) * thick;
     },
@@ -173,6 +229,12 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
         // Back above the place where the ride ended, at the angle from before.
         const { away } = riding;
         riding = null;
+        heaven.mesh.visible = false;
+        near.value.w = 0;
+        lamps((lit = true));
+        if (sharp !== sharpest) renderer.setPixelRatio((sharp = sharpest));
+        shade(54, -0.0006, 0.05, 170);
+        light();
         controls.enabled = true;
         camera.near = 0.2;
         camera.fov = 38;
@@ -184,20 +246,28 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
         const away = camera.position.clone().sub(controls.target);
         riding = { away: away.setLength(Math.min(16, Math.max(7, away.length()))) };
         controls.enabled = false;
-        camera.near = 0.02;
+        camera.near = 0.006;
+        heaven.mesh.visible = true;
+        drawn = performance.now() + 1500;
+        slow = 0;
+        if (sharpest > 1.5) renderer.setPixelRatio((sharp = 1.5));
+        shade(CLOSE_SHADOWS, -0.00025, 0.0016, 40);
       }
       controls.target.copy(view.aim);
       camera.position.copy(view.eye);
       camera.lookAt(view.aim);
       camera.rotateZ(-view.roll);
-      camera.fov = view.wide * (camera.aspect < 1 ? 1.25 : 1);
+      camera.fov = Math.min(105, view.wide * (camera.aspect < 1 ? 1.25 : 1));
+      heaven.mesh.position.copy(camera.position);
+      near.value.set(camera.position.x, camera.position.y, camera.position.z, near.value.w);
+      shadowsAround(across.copy(view.aim).sub(view.eye).setY(0).setLength(1.5).add(view.eye).clone());
       camera.updateProjectionMatrix();
     },
     render() {
       if (!riding) {
         controls.update();
         keepOnMap();
-      }
+      } else pace();
       camera.updateMatrixWorld();
       renderer.render(scene, camera);
     },

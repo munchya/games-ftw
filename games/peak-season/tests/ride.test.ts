@@ -87,6 +87,32 @@ describe('skiing yourself', () => {
     expect(ride.z).toBeGreaterThan(720);
   });
 
+  it('falls when it runs into another skier, and says who it was', () => {
+    const other = { x: 2500, z: 700, r: 1, person: 42 };
+    const ride = top(world(ramp(0.25), { obstacle: p => (Math.hypot(p.x - other.x, p.z - other.z) < other.r ? other : null) }));
+    for (let i = 0; i < 1200 && !ride.falls; i++) ride.step(STILL, 1 / 120);
+    expect(ride.falls).toBe(1);
+    expect(ride.met).toBe(42);
+  });
+
+  it('knocks only guests over who are skiing', () => {
+    const resort = new Resort(ramp(0.2), { x: 2000, z: 3000 }, 3);
+    resort.addLift('chair', { x: 2000, z: 2900 }, { x: 2000, z: 1500 });
+    resort.addSlope([{ x: 2000, z: 1500 }, { x: 2000, z: 2900 }]);
+    resort.weather.restore({ sky: 'sunny', left: 1e6, snow: 120, luck: 1 });
+    for (let i = 0; i < 60 * 120 && !resort.guests.some(g => g.doing === 'skiing'); i++) resort.step();
+    const skier = resort.guests.find(g => g.doing === 'skiing' && !g.fallen)!;
+    resort.knock(skier.id);
+    expect(skier.fallen).toBeGreaterThan(0);
+    expect(skier.speed).toBe(0);
+    const other = resort.guests.find(g => g.doing !== 'skiing');
+    if (other) {
+      resort.knock(other.id);
+      expect(other.fallen).toBeFalsy();
+    }
+    resort.knock(-1);
+  });
+
   it('meets the resort as it is: groomed, worn or powder, and reaches the bottom', () => {
     const resort = new Resort(ramp(0.2), { x: 2000, z: 3000 }, 3);
     resort.addLift('chair', { x: 2000, z: 2900 }, { x: 2000, z: 1500 });
