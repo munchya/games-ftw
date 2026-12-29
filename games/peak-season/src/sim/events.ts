@@ -1,5 +1,6 @@
 import type { BuildingType } from '../data/buildings';
 import { type EventKind, EVENT_KINDS, EVENTS, FAME, GROWS, RACE } from '../data/events';
+import type { RaceKind } from '../data/race';
 import type { Resort, SlopeState } from './resort';
 
 export interface Planned {
@@ -27,6 +28,9 @@ export interface Wish {
 export function raceSlope({ slopes }: Pick<Resort, 'slopes'>): SlopeState | undefined {
   return slopes.filter(s => (s.color === 'red' || s.color === 'black') && s.use === 'ski' && s.length >= RACE.length).sort((a, b) => b.length - a.length)[0];
 }
+
+/** One winter it is a downhill, the next a slalom. */
+export const raceKind = ({ business }: Pick<Resort, 'business'>): RaceKind => (business.winter % 2 ? 'downhill' : 'slalom');
 
 /** Invitations to a concert, a race and a TV visit each winter, and what comes of them. */
 export class Events {

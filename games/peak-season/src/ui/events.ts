@@ -1,5 +1,6 @@
 import { EVENTS } from '../data/events';
-import { inWeeks } from '../sim/events';
+import { RACES, type RaceKind } from '../data/race';
+import { inWeeks, raceKind, raceSlope } from '../sim/events';
 import type { Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
 
@@ -16,12 +17,14 @@ export class EventPanel {
   private readonly problem = el('p', 'warn');
   private readonly yes: HTMLButtonElement;
   private readonly no: HTMLButtonElement;
+  private readonly go: HTMLButtonElement;
   private shown = '';
 
   constructor(
     private readonly resort: Resort,
     open: () => void,
     private readonly close: () => void,
+    race: (slope: number, kind: RaceKind) => void,
   ) {
     this.chip = button('', open, 'goal event');
     this.chip.append(this.name, this.state);
@@ -33,8 +36,12 @@ export class EventPanel {
       resort.events.decline();
       close();
     });
+    this.go = button('Race it yourself', () => {
+      const slope = raceSlope(resort);
+      if (slope) race(slope.id, raceKind(resort));
+    }, 'main');
     const answers = el('div', 'actions');
-    answers.append(this.yes, this.no);
+    answers.append(this.yes, this.no, this.go);
     this.node.append(shut, this.title, this.hint, this.list, this.pay, this.problem, answers);
   }
 
@@ -46,7 +53,8 @@ export class EventPanel {
       if (!this.node.hidden) this.close();
       return;
     }
-    const { name, hint, fame } = EVENTS[next.kind];
+    const { name: plain, hint, fame } = EVENTS[next.kind];
+    const name = next.kind === 'race' ? `${RACES[raceKind(this.resort)].name} race` : plain;
     const wishes = events.wishes(next.kind).map((w, i) => ({ ...w, ok: next.ready?.[i] ?? w.ok }));
     const ready = wishes.filter(w => w.ok).length;
     const when = inWeeks(next, business.weeks);
@@ -62,6 +70,8 @@ export class EventPanel {
     }
     setText(this.pay, `${next.ready ? 'This was ready when it began.' : 'All of this has to be ready when that week begins.'} With everything ready you get ${euros(events.reward(next.kind))}, and more guests for ${fame} weeks.`);
     this.yes.hidden = this.no.hidden = next.accepted;
+    const slope = next.kind === 'race' && next.ready ? raceSlope(this.resort) : undefined;
+    this.go.hidden = !slope || slope.closed > 0;
     this.problem.hidden = !this.problem.textContent || next.accepted;
     setText(this.yes, `Yes, for ${euros(events.cost(next.kind))}`);
   }

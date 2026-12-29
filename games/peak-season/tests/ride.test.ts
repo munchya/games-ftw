@@ -20,7 +20,7 @@ describe('skiing yourself', () => {
     const [green, red] = [0.12, 0.35].map(grade => go(top(world(ramp(grade))), 25).speed);
     expect(green).toBeGreaterThan(8);
     expect(red).toBeGreaterThan(green * 1.4);
-    expect(red).toBeLessThan(40);
+    expect(red).toBeLessThan(46);
     expect(go(top(world(ramp(0.35))), 25, { tuck: true }).speed).toBeGreaterThan(red * 1.15);
   });
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Ride } from '../sim/ride';
 import type { Terrain } from '../sim/terrain';
 import { Crowd, SLEDGER } from './figures';
-import { PLAYER, Riders } from './riders';
+import { type Clothes, Riders } from './riders';
 import { LIFE } from './skiers';
 import { ABOVE } from './slopes';
 import { onGround } from './strips';
@@ -105,6 +105,7 @@ export class RideView {
   constructor(
     private readonly terrain: Terrain,
     private readonly gear: Gear,
+    private readonly clothes: Clothes,
   ) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(STREAKS * 6), 3));
@@ -159,7 +160,7 @@ export class RideView {
     this.sledge.begin(CLOSE);
     this.riders.begin();
     if (this.gear === 'sledge') this.sledge.add(matrix, JACKET, 1);
-    else this.riders.add(matrix, { gear: this.gear, low: this.low, lean: ride.fallen > 0 ? 0 : this.lean, air: Math.max(this.air, ride.fallen > 0 ? 0.8 : 0), time: ride.time }, PLAYER);
+    else this.riders.add(matrix, { gear: this.gear, low: this.low, lean: ride.fallen > 0 ? 0 : this.lean, air: Math.max(this.air, ride.fallen > 0 ? 0.8 : 0), time: ride.time }, this.clothes);
     others();
     this.sledge.end();
     this.riders.end();
@@ -190,7 +191,7 @@ export class RideView {
       const push = 1 + Math.random() * (1.5 + speed * 0.2);
       this.spray.add(
         ride.x - fx * back + spread() * 0.7, ride.y + lift + 0.05 + Math.random() * 0.15, ride.z - fz * back + spread() * 0.7,
-        ride.vx * 0.45 + fz * out * push + spread() * 1.8, 0.6 + Math.random() * (1.2 + speed * 0.1), ride.vz * 0.45 - fx * out * push + spread() * 1.8, i % 5 === 0,
+        ride.vx * 0.45 + fz * out * push + spread() * 1.8, 0.6 + Math.random() * (1.2 + speed * 0.1), ride.vz * 0.45 - fx * out * push + spread() * 1.8, Math.random() < 0.16,
       );
     }
   }

@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import type { EventKind } from '../data/events';
-import { raceSlope } from '../sim/events';
+import { raceKind, raceSlope } from '../sim/events';
+import { type Course, courseOn, frame } from '../sim/race';
 import { climb, unbuilt } from '../sim/nightlife';
-import type { Resort, SlopeState } from '../sim/resort';
-import { along } from '../sim/slope';
+import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
+import { CourseView } from './course';
 import { Helicopter } from './machines';
 import { People } from './people';
 import { Crowd, FIGURES } from './figures';
 import { box, dispose, GLASS, merged, SCALE, toy } from './world';
 
 const CROWD = 90;
-const GATE = 55;
 const RACERS = 4;
 const BURSTS = 7;
 const SPARKS = 70;
@@ -24,9 +24,6 @@ const stage = (): THREE.BufferGeometry =>
     ...[-0.125, 0.125].map(x => box(0.04, 0.08, 0.035, x, 0.07, 0.05, 0x1a1f2e)),
     box(0.05, 0.025, 0.03, 0.02, 0.043, -0.04, 0xe0402f), box(0.02, 0.05, 0.02, 0.02, 0.055, -0.04, 0xf4f6fa),
   );
-const arch = (text: number): THREE.BufferGeometry =>
-  merged(...[-0.2, 0.2].map(x => box(0.02, 0.2, 0.02, x, 0.1, 0, 0x2b3247)), box(0.44, 0.07, 0.02, 0, 0.21, 0, text), ...Array.from({ length: 8 }, (_, i) => box(0.05, 0.02, 0.022, (i - 3.5) * 0.055, 0.21 + (i % 2 ? 0.012 : -0.012), 0, i % 2 ? 0x1a1f2e : 0xffffff)));
-const gate = (hex: number): THREE.BufferGeometry => merged(...[-0.022, 0.022].map(x => box(0.004, 0.09, 0.004, x, 0.045, 0, hex)), box(0.044, 0.035, 0.003, 0, 0.065, 0, hex));
 const van = (): THREE.BufferGeometry =>
   merged(box(0.07, 0.07, 0.16, 0, 0.05, 0, 0xf4f6fa), box(0.071, 0.02, 0.161, 0, 0.045, 0, 0x2f7de1), box(0.06, 0.03, 0.03, 0, 0.065, 0.07, 0x26324f), ...[-0.05, 0.05].map(z => box(0.075, 0.025, 0.028, 0, 0.0125, z, 0x1a1f2e)), box(0.008, 0.08, 0.008, 0, 0.12, -0.04, 0x8b93a5), box(0.05, 0.05, 0.006, 0, 0.17, -0.04, 0xdfe5ee));
 
@@ -39,7 +36,9 @@ export class EventView {
   private shown = '';
   private readonly people = new People(CROWD);
   private fans: (Point & { face: number })[] = [];
-  private race: SlopeState | null = null;
+  private race: { slope: number; course: Course; view: CourseView } | null = null;
+  /** The slope the player skis on, and whether it is theirs alone for a race of their own. */
+  skier: { slope: number; racing: boolean } | null = null;
   private readonly racers = new Crowd(FIGURES.ski, RACERS);
   private readonly copter = new Helicopter(0x2f7de1, toy);
   private readonly sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
@@ -48,6 +47,7 @@ export class EventView {
   constructor(
     private readonly resort: Resort,
     private readonly taken: () => { at: Point; room: number }[],
+    private readonly towers: () => Point[],
   ) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BURSTS * SPARKS * 3), 3));
@@ -94,7 +94,8 @@ export class EventView {
     const { events, business } = resort;
     const party = events.fireworks === business.weeks;
     const kind: EventKind | null = events.now ?? (party ? 'concert' : null);
-    const key = kind ? `${kind}${resort.version}` : '';
+    const { skier } = this;
+    const key = kind ? `${kind}${resort.version}${skier !== null}${skier?.racing ? skier.slope : ''}` : '';
     if (key === this.shown) return false;
     this.shown = key;
     dispose(this.things);
@@ -102,6 +103,7 @@ export class EventView {
     this.group.add(this.things);
     this.fans = [];
     this.spots = [];
+    this.race?.view.end();
     this.race = null;
     this.light.intensity = 0;
     if (kind === 'concert') {
@@ -124,25 +126,19 @@ export class EventView {
       }
     }
     const slope = kind === 'race' ? raceSlope(resort) : undefined;
+    if (slope && !(skier?.racing && skier.slope === slope.id)) {
+      const course = courseOn(slope, raceKind(resort), this.towers());
+      const view = new CourseView(resort.terrain, course, skier !== null);
+      this.things.add(view.group);
+      this.race = { slope: slope.id, course, view };
+    }
     if (slope) {
-      this.race = slope;
       const { path, length } = slope;
-      const heading = (at: number) => {
-        const [a, b] = [along(path, at - 12), along(path, at + 12)];
-        return Math.atan2(b.x - a.x, b.z - a.z);
-      };
-      this.stand(arch(0xe0402f), along(path, 25), heading(25), 1.1);
-      this.stand(arch(0x2f7de1), along(path, length - 40), heading(length - 40), 1.4);
-      for (let at = 90, i = 0; at < length - 70; at += GATE, i++) {
-        const [p, turn] = [along(path, at), heading(at)];
-        const side = i % 2 ? 9 : -9;
-        this.stand(gate(i % 2 ? 0x2f7de1 : 0xe0402f), { x: p.x + Math.cos(turn) * side, z: p.z - Math.sin(turn) * side }, turn, 1.3);
-      }
       for (let i = 0; i < 80; i++) {
         const at = length - 95 + Math.floor(i / 4) * 4.5;
-        const [p, turn] = [along(path, at), heading(at)];
+        const p = frame(path, at);
         const side = (i % 2 ? 1 : -1) * (slope.width / 2 + 5 + (i % 4 > 1 ? 4 : 0));
-        this.fans.push({ x: p.x + Math.cos(turn) * side, z: p.z - Math.sin(turn) * side, face: turn + (side > 0 ? -Math.PI / 2 : Math.PI / 2) });
+        this.fans.push({ x: p.x + p.rx * side, z: p.z + p.rz * side, face: Math.atan2(-p.rx * side, -p.rz * side) });
       }
     }
     if (kind === 'tv') {
@@ -174,23 +170,23 @@ export class EventView {
     }
 
     const { race } = this;
-    const count = race && resort.slopes.includes(race) && !resort.closing ? RACERS : 0;
     this.racers.begin(size);
-    if (race && count) {
-      const { path, length } = race;
+    if (race && !resort.closing && resort.slopes.some(s => s.id === race.slope)) {
+      const { path, start, finish, line } = race.course;
       const matrix = new THREE.Matrix4();
       const euler = new THREE.Euler(0, 0, 0, 'YXZ');
-      for (let i = 0; i < count; i++) {
+      const round = finish - start + 500;
+      for (let i = 0; i < RACERS; i++) {
         // One after the other, with a pause after each round.
-        const at = Math.min(length - 5, ((time * 95 + (i * (length + 500)) / RACERS) % (length + 500)));
-        const [p, a, b] = [along(path, at), along(path, at - 12), along(path, at + 12)];
-        const run = distance(a, b) || 1;
-        const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
-        const phase = ((at - 90) / GATE) * Math.PI + Math.PI / 2;
-        const [side, across] = [Math.sin(phase) * 7, Math.cos(phase) * 0.45];
-        const [x, z] = [p.x - fz * side, p.z + fx * side];
-        euler.set(Math.atan2(terrain.height(a.x, a.z) - terrain.height(b.x, b.z), 24) + 0.12, Math.atan2(fx - fz * across, fz + fx * across), -Math.sin(phase) * 0.7);
-        matrix.compose(new THREE.Vector3(x * SCALE, (terrain.height(x, z) + 1.8) * SCALE, z * SCALE), new THREE.Quaternion().setFromEuler(euler), new THREE.Vector3(1, 1, 1).multiplyScalar(at >= length - 6 ? 0 : size * 1.1));
+        const at = start + ((time * 95 + (i * round) / RACERS) % round);
+        if (at > finish + 20) continue;
+        const f = frame(path, at);
+        const slant = (line(at + 2) - line(at - 2)) / 4;
+        const [x, z] = [f.x + f.rx * line(at), f.z + f.rz * line(at)];
+        const [dx, dz] = [f.fx + f.rx * slant, f.fz + f.rz * slant];
+        const bend = line(at + 6) - 2 * line(at) + line(at - 6);
+        euler.set(Math.atan2(terrain.height(x - dx * 12, z - dz * 12) - terrain.height(x + dx * 12, z + dz * 12), 24) + 0.12, Math.atan2(dx, dz), Math.max(-0.7, Math.min(0.7, bend * 0.3)));
+        matrix.compose(new THREE.Vector3(x * SCALE, (terrain.height(x, z) + (this.skier ? 0.3 : 1.8)) * SCALE, z * SCALE), new THREE.Quaternion().setFromEuler(euler), new THREE.Vector3(1, 1, 1).multiplyScalar(size * 1.1));
         this.racers.add(matrix, BIBS[i % BIBS.length], i);
       }
     }
@@ -241,6 +237,7 @@ export class EventView {
   }
 
   end(): void {
+    this.race?.view.end();
     dispose(this.things);
     this.people.dispose();
   }

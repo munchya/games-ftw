@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { BOARDS, GOGGLES, HELMETS, JACKETS as MAKERS, SKIS } from '../data/brands';
 import { grained } from './grain';
+import { BIBS, chooses, LABELS, prints } from './prints';
 import { ball, bone, box, merged, painted, soft } from './world';
 
 type Vec = THREE.Vector3;
@@ -24,7 +26,18 @@ export interface Clothes {
   jacket: THREE.Color;
   trousers: THREE.Color;
   helmet: THREE.Color;
-  gear: THREE.Color;
+  boot: THREE.Color;
+  pole: THREE.Color;
+  /** Which design each thing has, counted in its list of brands. */
+  ski: number;
+  board: number;
+  goggles: number;
+  shell: number;
+  maker: number;
+  /** Which of the race numbers they wear over the jacket. */
+  bib?: number;
+  /** Meters of ski, if it isn't an everyday one. */
+  long?: number;
 }
 
 const DARK = 0x1a1f2e;
@@ -48,9 +61,7 @@ function torso(): THREE.BufferGeometry {
     color.setXYZ(i, shade, shade, shade);
   }
   return merged(
-    body, box(0.012, 0.54, 0.01, 0, 0.23, 0.131, 0x555b66), soft(0.3, 0.035, 0.03, 0, 0.27, 0.115, 0xdfe4ec),
-    // A stripe across the back.
-    soft(0.3, 0.05, 0.02, 0, 0.3, -0.128, 0xe9edf3),
+    body, box(0.012, 0.54, 0.01, 0, 0.23, 0.131, 0x555b66), ...[-1, 1].map(x => box(0.008, 0.11, 0.008, x * 0.1, 0.06, 0.112, 0x555b66)),
   );
 }
 
@@ -69,54 +80,134 @@ const face = (): THREE.BufferGeometry =>
     painted(new THREE.TorusGeometry(0.135, 0.011, 6, 26).scale(0.94, 1.1, 1).rotateX(Math.PI / 2 - 0.08).translate(0, 0.03, -0.006), DARK),
     painted(new THREE.CylinderGeometry(0.07, 0.085, 0.08, 14).translate(0, -0.1, -0.005), 0x2f3a55),
   );
-const boot = (): THREE.BufferGeometry =>
-  merged(
-    soft(0.105, 0.1, 0.3, 0, 0.075, 0.03, DARK), painted(new THREE.CylinderGeometry(0.068, 0.062, 0.24, 12).rotateX(0.22).translate(0, 0.21, 0.0), DARK),
-    ...[0.12, 0.19, 0.27].map((y, i) => box(0.125, 0.014, 0.05, 0, y, 0.06 + (i === 0 ? 0.05 : 0.012), STEEL)), box(0.09, 0.03, 0.05, 0, 0.032, 0.2, 0xd8392b), box(0.09, 0.05, 0.05, 0, 0.04, -0.13, 0xd8392b),
+/** A boot with its buckles, standing on a binding. The plastic is white here and gets its color later. */
+const boot = (): THREE.BufferGeometry => {
+  const lower = soft(0.102, 0.088, 0.292, 0, 0.096, 0.03, WHITE, 0.42);
+  const cuff = painted(new THREE.CylinderGeometry(0.07, 0.059, 0.2, 16).scale(1, 1, 1.12).rotateX(0.24).translate(0, 0.232, 0.006), 0xd9d9d9);
+  return merged(
+    lower, cuff,
+    // Soles, with the edges that the binding holds.
+    soft(0.07, 0.022, 0.32, 0, 0.055, 0.03, 0x24262c), box(0.066, 0.018, 0.02, 0, 0.066, 0.198, 0x24262c), box(0.066, 0.018, 0.02, 0, 0.066, -0.134, 0x24262c),
+    // The tongue and the liner that looks out at the top.
+    soft(0.062, 0.19, 0.05, 0, 0.21, 0.07, 0x8d8d8d, 0.45).rotateX(0.1), painted(new THREE.CylinderGeometry(0.066, 0.066, 0.045, 14).scale(1, 1, 1.1).translate(0, 0.335, 0.03), DARK),
+    painted(new THREE.CylinderGeometry(0.0735, 0.0725, 0.028, 16, 1, true).scale(1, 1, 1.12).rotateX(0.24).translate(0, 0.3, 0.022), 0x24262c),
+    ...[[0.105, 0.125], [0.13, 0.085], [0.2, 0.068], [0.262, 0.084]].flatMap(([y, z]) => [
+      box(0.112, 0.013, 0.026, 0, y, z, 0xb4bcc9), ...[-1, 1].map(x => soft(0.014, 0.02, 0.05, x * 0.056, y, z - 0.022, 0xe6eaf0)),
+    ]),
   );
+};
 
-/** A ski with a waist and a tip that bends up, made of cross sections. */
-function plank(sections: [z: number, half: number, up: number][], thick: number): THREE.BufferGeometry {
+type Section = [z: number, half: number, up: number, thick: number];
+/** The body of a ski or board from cross sections, with beveled edges. Its top carries the picture. */
+function plank(sections: Section[], widest: number): THREE.BufferGeometry {
   const position: number[] = [];
   const color: number[] = [];
-  const quad = (a: number[], b: number[], c: number[], d: number[], shade: number) => {
-    position.push(...a, ...b, ...c, ...c, ...b, ...d);
-    for (let i = 0; i < 6; i++) color.push(shade, shade, shade);
-  };
+  const uv: number[] = [];
+  const [first, last] = [sections[0][0], sections[sections.length - 1][0]];
+  const around = ([z, half, up, thick]: Section) => [[half, 0], [half, thick * 0.55], [half * 0.88, thick], [-half * 0.88, thick], [-half, thick * 0.55], [-half, 0]].map(([x, y]) => [x, up + y, z]);
   for (let i = 1; i < sections.length; i++) {
-    const [[z0, w0, u0], [z1, w1, u1]] = [sections[i - 1], sections[i]];
-    const top = 1;
-    quad([-w0, u0 + thick, z0], [-w1, u1 + thick, z1], [w0, u0 + thick, z0], [w1, u1 + thick, z1], i % 5 === 0 ? 0.45 : top);
-    quad([w0, u0, z0], [w1, u1, z1], [-w0, u0, z0], [-w1, u1, z1], 0.3);
-    quad([w0, u0 + thick, z0], [w1, u1 + thick, z1], [w0, u0, z0], [w1, u1, z1], 0.25);
-    quad([-w0, u0, z0], [-w1, u1, z1], [-w0, u0 + thick, z0], [-w1, u1 + thick, z1], 0.25);
+    const [a, b] = [around(sections[i - 1]), around(sections[i])];
+    for (let k = 0; k < 6; k++) {
+      const n = (k + 1) % 6;
+      const shade = k === 2 ? 1 : k === 1 || k === 3 ? 0.92 : k === 5 ? 0.14 : 0.3;
+      for (const [x, y, z] of [a[k], a[n], b[k], b[k], a[n], b[n]]) {
+        position.push(x, y, z);
+        color.push(shade, shade, shade);
+        // Seen from behind, the left side is +x.
+        uv.push(0.5 - (x / widest) * 0.48, (z - first) / (last - first));
+      }
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.computeVertexNormals();
   return geometry;
 }
-const ski = () => plank([[-0.8, 0.03, 0.03], [-0.76, 0.052, 0.008], [-0.5, 0.05, 0], [-0.2, 0.041, 0], [0.1, 0.038, 0], [0.4, 0.044, 0], [0.68, 0.057, 0.004], [0.8, 0.057, 0.032], [0.88, 0.044, 0.078], [0.93, 0.016, 0.12]], 0.014);
-const board = () => plank([[-0.8, 0.05, 0.075], [-0.76, 0.1, 0.05], [-0.66, 0.142, 0.012], [-0.5, 0.147, 0], [-0.2, 0.13, 0], [0, 0.126, 0], [0.2, 0.13, 0], [0.5, 0.147, 0], [0.66, 0.142, 0.012], [0.76, 0.1, 0.05], [0.8, 0.05, 0.075]], 0.014);
-/** A pole from the hand (0) down to -1.12. */
+/** Meters that the model of a ski is long. */
+const SKI = 1.75;
+/** Round at the front, a narrow waist, thick under the boot, and a flat tail that only just lifts. */
+const ski = () =>
+  plank([
+    [-0.81, 0.03, 0.022, 0.006], [-0.8, 0.043, 0.018, 0.007], [-0.77, 0.049, 0.006, 0.008], [-0.6, 0.0465, 0, 0.011], [-0.42, 0.0415, 0, 0.015], [-0.2, 0.0365, 0, 0.02], [0.05, 0.034, 0, 0.022], [0.28, 0.0365, 0, 0.019], [0.48, 0.0425, 0, 0.014],
+    [0.66, 0.0515, 0, 0.01], [0.74, 0.0555, 0.004, 0.009], [0.79, 0.0565, 0.014, 0.008], [0.84, 0.054, 0.032, 0.008], [0.88, 0.047, 0.055, 0.007], [0.91, 0.036, 0.077, 0.007], [0.93, 0.021, 0.093, 0.006], [0.938, 0.006, 0.1, 0.005],
+  ], 0.0565);
+const board = () =>
+  plank([
+    [-0.79, 0.02, 0.085, 0.009], [-0.785, 0.06, 0.08, 0.009], [-0.765, 0.098, 0.062, 0.01], [-0.73, 0.127, 0.036, 0.01], [-0.68, 0.144, 0.013, 0.011], [-0.6, 0.149, 0, 0.012], [-0.4, 0.139, 0, 0.013], [-0.2, 0.129, 0, 0.014], [0, 0.126, 0, 0.014],
+    [0.2, 0.129, 0, 0.014], [0.4, 0.139, 0, 0.013], [0.6, 0.149, 0, 0.012], [0.68, 0.144, 0.013, 0.011], [0.73, 0.127, 0.036, 0.01], [0.765, 0.098, 0.062, 0.01], [0.785, 0.06, 0.08, 0.009], [0.79, 0.02, 0.085, 0.009],
+  ], 0.149);
+/** What holds a boot on a ski: a plate, the toe with its two wings, the heel with its lever, and brakes. */
+const binding = (): THREE.BufferGeometry =>
+  merged(
+    box(0.062, 0.016, 0.52, 0, 0.028, 0.03, 0x2a2c33), box(0.066, 0.005, 0.12, 0, 0.038, 0.24, 0x9aa1ad), box(0.066, 0.005, 0.17, 0, 0.038, -0.19, 0x9aa1ad),
+    soft(0.058, 0.044, 0.075, 0, 0.062, 0.252, 0xd22630, 0.35), soft(0.04, 0.02, 0.03, 0, 0.088, 0.256, 0x24262c), ...[-1, 1].map(x => soft(0.018, 0.026, 0.05, x * 0.036, 0.068, 0.206, 0x24262c)),
+    soft(0.06, 0.07, 0.085, 0, 0.074, -0.19, 0xd22630, 0.35), soft(0.042, 0.02, 0.1, 0, 0.112, -0.215, 0x24262c).rotateX(-0.08), box(0.05, 0.02, 0.03, 0, 0.098, -0.15, 0x24262c),
+    ...[-1, 1].map(x => bone([x * 0.047, 0.045, -0.1], [x * 0.056, 0.062, -0.245], 0.0045, 0.0045, STEEL, 6)),
+  );
+/** A snowboard binding: base, high back and two straps. It sits across the board. */
+const strapped = (): THREE.BufferGeometry =>
+  merged(
+    soft(0.13, 0.024, 0.25, 0, 0.026, 0.01, 0x24262c), soft(0.11, 0.21, 0.022, 0, 0.16, -0.128, 0x3a3d46, 0.45).rotateX(0.06),
+    painted(new THREE.TorusGeometry(0.082, 0.012, 6, 16, Math.PI).scale(0.86, 1.05, 2.1).rotateX(0.5).translate(0, 0.075, 0.075), 0x24262c), painted(new THREE.TorusGeometry(0.066, 0.01, 6, 16, Math.PI).scale(0.95, 0.9, 2).translate(0, 0.06, 0.15), 0x24262c),
+    soft(0.022, 0.026, 0.05, 0.078, 0.1, 0.09, STEEL), soft(0.02, 0.022, 0.04, 0.068, 0.08, 0.15, STEEL),
+  );
+/** A pole from the hand (0) down to -1.12: a shaped grip with its strap, a shaft and a basket. */
 const pole = (): THREE.BufferGeometry =>
-  merged(bone([0, 0.05, 0], [0, -0.09, 0], 0.017, 0.015, DARK, 8), bone([0, -0.09, 0], [0, -1.12, 0], 0.0095, 0.006, STEEL, 7), painted(new THREE.CylinderGeometry(0.012, 0.042, 0.02, 10).translate(0, -1.05, 0), DARK));
+  merged(
+    bone([0, 0.055, 0], [0, -0.1, 0], 0.0165, 0.0135, DARK, 10), ball(0.0205, 0, 0.056, 0, DARK, 10), ...[-0.03, 0.0, 0.03].map(y => painted(new THREE.TorusGeometry(0.0165, 0.0035, 5, 10).rotateX(Math.PI / 2).translate(0, y - 0.03, 0), 0x3a3f4e)),
+    bone([0, -0.1, 0], [0, -0.42, 0], 0.0095, 0.009, WHITE, 9), bone([0, -0.42, 0], [0, -0.5, 0], 0.0092, 0.009, 0x24262c, 9), bone([0, -0.5, 0], [0, -1.04, 0], 0.009, 0.0065, WHITE, 9), bone([0, -1.04, 0], [0, -1.13, 0], 0.0055, 0.003, STEEL, 6),
+    painted(new THREE.CylinderGeometry(0.012, 0.04, 0.016, 12).translate(0, -1.055, 0), DARK), painted(new THREE.TorusGeometry(0.036, 0.0045, 5, 12, Math.PI * 1.4).scale(0.6, 1.3, 1).rotateY(Math.PI / 2).translate(0, 0.01, -0.03), DARK),
+  );
+/** A closed hand in a padded glove. It points along +y, away from the elbow. */
+const glove = (): THREE.BufferGeometry =>
+  merged(
+    painted(new THREE.CylinderGeometry(0.047, 0.058, 0.085, 14).translate(0, -0.075, 0), WHITE), painted(new THREE.TorusGeometry(0.05, 0.007, 6, 16).rotateX(Math.PI / 2).translate(0, -0.04, 0), 0x777777),
+    soft(0.088, 0.09, 0.092, 0, 0.012, 0, WHITE, 0.42), ...[-0.03, -0.01, 0.01, 0.03].map(x => soft(0.0185, 0.05, 0.03, x, 0.026, 0.045, 0xc4c4c4, 0.45)), soft(0.026, 0.055, 0.03, 0.046, 0.0, 0.03, 0xc4c4c4, 0.45),
+  );
+/** Where a name is printed: the back of the strap of the goggles, the back of the helmet, and the shoulders of the jacket. */
+const strap = () => new THREE.CylinderGeometry(0.1425, 0.1425, 0.036, 14, 1, true, Math.PI - 0.88, 1.76).scale(0.94, 1, 1.1).rotateX(-0.08).translate(0, 0.03, -0.006);
+const crest = () => new THREE.SphereGeometry(0.1335, 14, 4, Math.PI * 1.5 - 0.72, 1.44, 0.93, 0.27).scale(0.94, 1, 1.1).rotateX(-0.16).translate(0, 0.02, -0.008);
+const logo = () => new THREE.CylinderGeometry(0.1875, 0.1885, 0.042, 12, 1, true, Math.PI - 0.72, 1.44).scale(1.06, 1, 0.74).translate(0, 0.395, 0);
+/** What racers wear over everything else. */
+const bib = () => new THREE.LatheGeometry([[0.178, 0.03], [0.176, 0.12], [0.183, 0.21], [0.197, 0.3], [0.2, 0.375], [0.186, 0.44]].map(([r, y]) => new THREE.Vector2(r, y)), 26).scale(1.06, 1, 0.76);
 
-const stick = (): THREE.BufferGeometry => painted(new THREE.CylinderGeometry(0.82, 1, 1, 12, 1, true).translate(0, 0.5, 0), WHITE);
+/** Sleeves and trouser legs, with a darker seam at the sides and folds near the joints. */
+const stick = (): THREE.BufferGeometry => {
+  const tube = painted(new THREE.CylinderGeometry(0.82, 1, 1, 16, 5, true).translate(0, 0.5, 0), WHITE);
+  const { position, color } = tube.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+    const fold = 1 + Math.sin(y * 13 + Math.atan2(x, z)) * 0.035;
+    position.setXYZ(i, x * fold, y, z * fold);
+    const shade = Math.abs(x) > 0.75 * Math.hypot(x, z) ? 0.72 : 1;
+    color.setXYZ(i, shade, shade, shade);
+  }
+  return tube;
+};
 const joint = (): THREE.BufferGeometry => painted(new THREE.SphereGeometry(1, 12, 9), WHITE);
 
 const fabric = () => grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }), { name: 'suit', look: 'thing', amount: 0.35 });
 const hard = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.05, side: THREE.DoubleSide });
 
 /** How many of each part one person has. */
-const PARTS = { stick: 8, joint: 9, torso: 1, helmet: 1, face: 1, boot: 2, ski: 2, board: 1, pole: 2 };
+const PARTS = { stick: 8, joint: 9, torso: 1, helmet: 1, face: 1, boot: 2, glove: 2, ski: 2, binding: 2, board: 1, strapped: 2, pole: 2, strap: 1, crest: 1, logo: 1, bib: 1 };
 type Part = keyof typeof PARTS;
-const SHAPES: Record<Part, { shape: () => THREE.BufferGeometry; soft: boolean }> = {
-  stick: { shape: stick, soft: true }, joint: { shape: joint, soft: true }, torso: { shape: torso, soft: true }, helmet: { shape: helmet, soft: false }, face: { shape: face, soft: false },
-  boot: { shape: boot, soft: false }, ski: { shape: ski, soft: false }, board: { shape: board, soft: false }, pole: { shape: pole, soft: false },
+type Stuff = 'cloth' | 'shell' | 'skis' | 'boards' | 'labels' | 'bibs';
+const SHAPES: Record<Part, [() => THREE.BufferGeometry, Stuff]> = {
+  stick: [stick, 'cloth'], joint: [joint, 'cloth'], torso: [torso, 'cloth'], glove: [glove, 'cloth'], helmet: [helmet, 'shell'], face: [face, 'shell'], boot: [boot, 'shell'], binding: [binding, 'shell'], strapped: [strapped, 'shell'], pole: [pole, 'shell'],
+  ski: [ski, 'skis'], board: [board, 'boards'], strap: [strap, 'labels'], crest: [crest, 'labels'], logo: [logo, 'labels'], bib: [bib, 'bibs'],
 };
-const GLOVE = new THREE.Color(DARK);
+const stuffs = (): Record<Stuff, THREE.Material> => {
+  const { skis, boards, labels, bibs } = prints();
+  const glossy = { vertexColors: true, roughness: 0.24, metalness: 0.05, side: THREE.DoubleSide };
+  return {
+    cloth: fabric(), shell: hard(), skis: chooses(skis, SKIS.length, 'x', glossy), boards: chooses(boards, BOARDS.length, 'x', glossy),
+    labels: chooses(labels, LABELS.rows, 'y', { roughness: 0.7, alphaTest: 0.35 }), bibs: chooses(bibs, BIBS, 'y', { roughness: 0.75, side: THREE.DoubleSide }),
+  };
+};
+const GLOVE = new THREE.Color(0x2a2f3f);
 const PLAIN = new THREE.Color(WHITE);
 const UP = vec(0, 1, 0);
 
@@ -131,12 +222,16 @@ export class Riders {
   private readonly size = vec();
 
   constructor(private readonly most: number) {
-    const [cloth, shell] = [fabric(), hard()];
+    const materials = stuffs();
     this.parts = Object.fromEntries(
-      Object.entries(SHAPES).map(([name, { shape, soft: woven }]) => {
-        const mesh = new THREE.InstancedMesh(shape(), woven ? cloth : shell, PARTS[name as Part] * most);
+      Object.entries(SHAPES).map(([name, [shape, stuff]]) => {
+        const geometry = shape();
+        const count = PARTS[name as Part] * most;
+        if (stuff !== 'cloth' && stuff !== 'shell') geometry.setAttribute('design', new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
+        const mesh = new THREE.InstancedMesh(geometry, materials[stuff], count);
         mesh.frustumCulled = false;
-        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.castShadow = stuff !== 'labels' && stuff !== 'bibs';
+        mesh.receiveShadow = true;
         mesh.setColorAt(0, PLAIN);
         mesh.count = 0;
         return [name, mesh];
@@ -155,6 +250,12 @@ export class Riders {
     const i = mesh.count++;
     mesh.setMatrixAt(i, this.local.compose(at, turn, this.size.set(x, y, z)).premultiply(this.root));
     mesh.setColorAt(i, color);
+  }
+  /** Something with a brand on it. */
+  private print(part: Part, at: Vec, turn: THREE.Quaternion, design: number, long = 1): void {
+    const { design: designs } = this.parts[part].geometry.attributes as Record<string, THREE.BufferAttribute>;
+    designs.setX(this.parts[part].count, design);
+    this.put(part, at, turn, PLAIN, 1, 1, long);
   }
   /** A limb between two joints. */
   private limb(a: Vec, b: Vec, r: number, color: THREE.Color): void {
@@ -203,11 +304,15 @@ export class Riders {
       const edge = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 1.05);
       const yaw = new THREE.Quaternion().setFromAxisAngle(UP, onBoard ? Math.PI / 2 - s * 0.16 : -s * wedge * 0.3);
       const stand = edge.clone().multiply(yaw);
-      this.put('boot', foot, stand, PLAIN);
-      if (!onBoard) this.put('ski', foot, stand, clothes.gear);
-      const ankle = vec(0, 0.3, onBoard ? 0.01 : 0.03).applyQuaternion(stand).add(foot);
+      this.put('boot', foot, stand, clothes.boot);
+      if (onBoard) this.put('strapped', foot, stand, PLAIN);
+      else {
+        this.print('ski', foot, stand, clothes.ski, (clothes.long ?? 1.72) / SKI);
+        this.put('binding', foot, stand, PLAIN);
+      }
+      const ankle = vec(0, 0.32, onBoard ? 0.01 : 0.03).applyQuaternion(stand).add(foot);
       const socket = hip.clone().addScaledVector(onBoard ? vec(0, 0, 1) : side, s * 0.095);
-      const knee = between(socket, ankle, THIGH, SHIN - 0.12, front.clone().addScaledVector(onBoard ? vec(0, 0, 1) : side, s * (onBoard ? 0.3 : 0.12 - wedge * 0.5)));
+      const knee = between(socket, ankle, THIGH, SHIN - 0.13, front.clone().addScaledVector(onBoard ? vec(0, 0, 1) : side, s * (onBoard ? 0.3 : 0.12 - wedge * 0.5)));
       this.limb(socket, knee, 0.092, trousers);
       this.limb(knee, ankle, 0.078, trousers);
       this.knob(knee, 0.077, trousers);
@@ -219,31 +324,36 @@ export class Riders {
         ? on(s * (0.52 + air * 0.12), 0.24 + s * lean * 0.18 + wave + air * 0.18, 0.16 + low * 0.1)
         : on(s * (0.42 - low * 0.33 + air * 0.2), 0.2 + low * 0.18 + wave + air * 0.12 - s * lean * 0.06, 0.4 + low * 0.08 - air * 0.12);
       const elbow = between(shoulder, hand, ARM, FOREARM, vec(s * 0.7, -0.8, -0.35).applyQuaternion(body));
-      this.limb(shoulder, elbow, 0.064, jacket);
-      this.limb(elbow, hand, 0.054, jacket);
-      this.knob(shoulder, 0.077, jacket);
-      this.knob(elbow, 0.054, jacket);
-      this.knob(hand, 0.058, GLOVE);
+      this.limb(shoulder, elbow, 0.08, jacket);
+      this.limb(elbow, hand, 0.066, jacket);
+      this.knob(shoulder, 0.081, jacket);
+      this.knob(elbow, 0.067, jacket);
+      this.put('glove', hand, this.turn.setFromUnitVectors(UP, hand.clone().sub(elbow).normalize()), GLOVE);
       if (onBoard) return;
       // Poles trail behind, and lie under the arms in a tuck.
       const down = vec(s * (0.16 - low * 0.06), -0.78 + low * 0.66, -0.55 - low * 0.5).normalize();
-      this.put('pole', hand, this.turn.setFromUnitVectors(UP, down.negate()), PLAIN);
+      this.put('pole', hand, this.turn.setFromUnitVectors(UP, down.negate()), clothes.pole);
     });
-    if (onBoard) this.put('board', vec(0, 0, 0), tilt, clothes.gear);
+    if (onBoard) this.print('board', vec(0, 0, 0), tilt, clothes.board);
     this.knob(on(0, -0.075, 0.015), 0.128, trousers);
     this.put('torso', hip, body, jacket);
+    if (clothes.bib === undefined) this.print('logo', hip, body, LABELS.jackets + clothes.maker);
+    else this.print('bib', hip, body, clothes.bib);
     // The eyes stay on the way down.
     const head = on(0, 0.665, 0.035 - low * 0.03);
     const look = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 0.22).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin * 0.2 - lean * 0.4)).multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), 0.1 + low * 0.16));
     this.put('face', head, look, PLAIN);
     this.put('helmet', head, look, clothes.helmet);
+    this.print('strap', head, look, LABELS.goggles + clothes.goggles);
+    this.print('crest', head, look, LABELS.helmets + clothes.shell);
   }
 
   end(): void {
     for (const mesh of this.meshes) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
-      for (const values of [mesh.instanceMatrix, mesh.instanceColor!]) {
+      const { design } = mesh.geometry.attributes as Record<string, THREE.BufferAttribute | undefined>;
+      for (const values of [mesh.instanceMatrix, mesh.instanceColor!, ...(design ? [design] : [])]) {
         values.clearUpdateRanges();
         values.addUpdateRange(0, mesh.count * values.itemSize);
         values.needsUpdate = true;
@@ -280,6 +390,15 @@ export const clothesFor = (id: number): Clothes => ({
   jacket: JACKETS[(id * 7 + Math.floor(id / 12)) % JACKETS.length],
   trousers: TROUSERS[(id * 5) % TROUSERS.length],
   helmet: HARD[(id * 3 + Math.floor(id / 8)) % HARD.length],
-  gear: HARD[(id * 5 + 2 + Math.floor(id / 8)) % HARD.length],
+  boot: HARD[(id * 5 + 2 + Math.floor(id / 8)) % HARD.length],
+  pole: HARD[(id * 7 + 1) % HARD.length],
+  ski: (id * 3 + Math.floor(id / 8)) % SKIS.length,
+  board: (id + Math.floor(id / 4)) % BOARDS.length,
+  goggles: (id * 3 + 1) % GOGGLES.length,
+  shell: (id + 2) % HELMETS.length,
+  maker: (id * 5 + 3) % MAKERS.length,
 });
-export const PLAYER: Clothes = { jacket: new THREE.Color(0xf4511e), trousers: new THREE.Color(0x1f2a44), helmet: new THREE.Color(0xf7f9fc), gear: new THREE.Color(0xffc21a) };
+/** What the player wears, with the equipment they chose. */
+export const player = (more: Pick<Clothes, 'ski' | 'board' | 'bib' | 'long'>): Clothes => ({
+  jacket: new THREE.Color(0xf4511e), trousers: new THREE.Color(0x1f2a44), helmet: new THREE.Color(0xf7f9fc), boot: new THREE.Color(0xe9ecf2), pole: new THREE.Color(0xf4511e), goggles: 0, shell: 0, maker: 1, ...more,
+});

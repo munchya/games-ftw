@@ -52,6 +52,8 @@ snow, transport and saved resort. Summer comes later
   touring skis. An avalanche can catch them, so you can also close the terrain off the slopes.
 - Each winter brings invitations: a New Year's concert, a ski race and a TV visit. Say yes and have everything ready in time to
   earn money and become famous for a few weeks.
+- Click a slope and choose **Slalom** or **Downhill** to race on it. The painted line shows the way through the gates; whoever misses
+  one is disqualified. The best times are saved with the resort. When a ski race comes to the resort, it can be joined.
 - Click a guest to read about their day, and **Follow** to go along with them.
 - **Travel** shows how guests get here: parking, buses, a railway and flights. Each has room for only so many.
 - The yellow box shows the next goal and its reward. Click it for all of them.
@@ -86,4 +88,5 @@ Forests, rock, lakes, streams, roads, railways, houses and names: © [OpenStreet
 contributors. The `-land.bin` and `-map.json` files in `src/data/terrain` are made from it and are available under the
 [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). The wildlife areas are made up.
 
-This game is not connected to the real resorts.
+This game is not connected to the real resorts. Names of ski equipment belong to their owners, who have nothing to do with this
+game; they are written in plain letters, on patterns made up for the game.

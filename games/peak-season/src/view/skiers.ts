@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { boards, CROWD, FALL, type GuestKind, GUESTS } from '../data/guests';
 import type { Guest, LiftState, Resort, SlopeState } from '../sim/resort';
 import { along } from '../sim/slope';
-import type { Slope } from '../sim/network';
+import { closest, type Slope } from '../sim/network';
 import type { Terrain } from '../sim/terrain';
 import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
 import type { Company } from '../sim/company';
@@ -33,6 +33,8 @@ export interface CloseUp {
   /** The slope the player is on, and who else is there. */
   slope: SlopeState | null;
   company: Company;
+  /** Whether the slope is closed for everyone else, for a race. */
+  alone: boolean;
   /** Fills up with everyone close by. */
   people: { id: number; x: number; z: number }[];
   spray(x: number, z: number, outX: number, outZ: number, speed: number): void;
@@ -132,6 +134,7 @@ export class SkierViews {
       }
       if (close && guest.doing === 'skiing' && edgeOf(guest) && !guest.bus) {
         const { slope, start } = edgeOf(guest)!;
+        if (close.alone && slope.id === close.slope?.id) continue;
         this.together(guest, slope, start + done, close, size, color, matrix, FRIENDS);
         continue;
       }
@@ -263,6 +266,8 @@ export class SkierViews {
       const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
       const middle = along(path, at);
       const [x, z] = [middle.x - fz * side, middle.z + fx * side];
+      // Nobody crosses a slope while there is a race on it.
+      if (close.alone && close.slope && closest(close.slope.path, { x, z }).away < close.slope.width / 2 + 5) continue;
       const away = Math.hypot(x - close.at.x, z - close.at.z);
       const across = Math.cos(phase) * ((wide * Math.PI * 2) / long) * fade;
       let angle = Math.atan2(fx - fz * across, fz + fx * across);

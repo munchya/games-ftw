@@ -20,6 +20,10 @@ import { MoneyPanel } from './money';
 import { SnowPanel } from './snow';
 import type { Sound } from './sound';
 import { type Gear, gearFor } from '../view/ride';
+import { BOARDS, fullName, SKIS } from '../data/brands';
+import { RACE_KINDS, type RaceKind, RACES } from '../data/race';
+import { clockText, raceable } from '../sim/race';
+import type { Liked } from './storage';
 import { ResortPanel, running } from './status';
 import type { Tool, Tools } from './tools';
 import { type Peek, PeekView } from './peek';
@@ -39,7 +43,9 @@ interface Actions {
   /** Saves and goes to the start screen. */
   leave(): void;
   /** Lets the player ski down a slope. */
-  ride(slope: number, gear: Gear): void;
+  ride(slope: number, gear: Gear, race?: RaceKind): void;
+  liked: Liked;
+  like(liked: Liked): void;
 }
 
 const NEWS_SECONDS = 9;
@@ -83,6 +89,9 @@ export class Hud {
   private readonly slopeWidth = el('strong');
   private readonly slopeTools = el('div', 'slope-tools');
   private readonly rides = new Map<Gear, HTMLButtonElement>();
+  private readonly races = new Map<RaceKind, HTMLButtonElement>();
+  private readonly raceRow = el('div', 'rides');
+  private readonly brands = el('div', 'brands');
   private readonly wider: HTMLButtonElement;
   private readonly narrower: HTMLButtonElement;
   private readonly cannons: HTMLButtonElement;
@@ -167,7 +176,7 @@ export class Hud {
       actions.show(along(slope.path, slope.length / 2));
     });
     this.snow = new SnowPanel(resort, () => this.open(null));
-    this.event = new EventPanel(resort, () => this.open('event'), () => this.open(null));
+    this.event = new EventPanel(resort, () => this.open('event'), () => this.open(null), (slope, kind) => actions.ride(slope, 'skis', kind));
     this.goals = new Goals(resort, () => this.open('goals'), () => this.open(null));
 
     const bar = el('nav', 'toolbar');
@@ -259,7 +268,27 @@ export class Hud {
       this.rides.set(gear, go);
       rides.append(go);
     }
-    this.slopeTools.append(rides, this.blast, this.stepper, this.cannons, this.park);
+    this.raceRow.append(el('span', '', 'Race'));
+    for (const kind of RACE_KINDS) {
+      const go = button(RACES[kind].name, () => actions.ride(slopeId(), 'skis', kind));
+      go.title = RACES[kind].hint;
+      this.races.set(kind, go);
+      this.raceRow.append(go);
+    }
+    const liked = { ...actions.liked };
+    for (const [part, designs, name] of [['ski', SKIS, 'Your skis'], ['board', BOARDS, 'Your snowboard']] as const) {
+      const choice = el('select');
+      choice.setAttribute('aria-label', name);
+      choice.append(...designs.map((d, i) => new Option(fullName(d), `${i}`)));
+      choice.value = `${liked[part]}`;
+      choice.addEventListener('change', () => {
+        liked[part] = Number(choice.value);
+        actions.like(liked);
+        choice.blur();
+      });
+      this.brands.append(choice);
+    }
+    this.slopeTools.append(rides, this.brands, this.raceRow, this.blast, this.stepper, this.cannons, this.park);
     const close = button('×', () => this.select(null), 'close');
     close.setAttribute('aria-label', 'Close');
     this.popup.append(close, this.title, this.facts, this.slopeTools, this.liftTools, this.note, this.diary, this.followButton, this.removeButton);
@@ -571,6 +600,7 @@ export class Hud {
         ['People on it', `${slope.skiers * CROWD.each} of ${roomOn(slope)}`],
         ['Crowd', crowd(fullness(slope))],
       );
+      for (const kind of RACE_KINDS) if (slope.best?.[kind]) facts.push([`Your ${RACES[kind].name.toLowerCase()}`, clockText(slope.best[kind].time)]);
       week(slope.id);
       note = slope.closed > 0 ? 'Closed: snow could slide onto it. Ski patrol is making it safe.' : problem(slope.id);
     } else if (selected && 'building' in selected) {
@@ -615,6 +645,12 @@ export class Hud {
         go.hidden = !gearFor(slope.use).includes(gear);
         go.disabled = slope.closed > 0;
       }
+      this.brands.hidden = slope.use === 'sledge';
+      for (const [kind, go] of this.races) {
+        go.hidden = !raceable(slope, kind);
+        go.disabled = slope.closed > 0;
+      }
+      this.raceRow.hidden = [...this.races.values()].every(go => go.hidden);
       this.blast.hidden = slope.closed === 0;
       setText(this.blast, `Open it now by helicopter, ${euros(resort.helicopterCost)}`);
       this.stepper.hidden = this.park.hidden = slope.use === 'sledge';

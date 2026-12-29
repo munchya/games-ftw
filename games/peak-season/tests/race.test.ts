@@ -1,0 +1,152 @@
+import { describe, expect, test } from 'vitest';
+import { RACES } from '../src/data/race';
+import { clean, clockText, courseOn, gridOf, pilot, Race, raceable, spotOn, standings } from '../src/sim/race';
+import { Ride, type RideWorld, rideWorld } from '../src/sim/ride';
+import { Resort } from '../src/sim/resort';
+import { ramp } from './helpers';
+
+/** A resort with one slope that bends to both sides. */
+function open(grade = 0.25): Resort {
+  const resort = new Resort(ramp(grade), { x: 2000, z: 3900 }, 3);
+  resort.business.money = 1e8;
+  expect(resort.addSlope([{ x: 2000, z: 2100 }, { x: 2300, z: 2600 }, { x: 1900, z: 3100 }, { x: 2030, z: 3800 }]).problem).toBeNull();
+  return resort;
+}
+const resort = open();
+const [slope] = resort.slopes;
+const world: RideWorld = rideWorld(resort, () => null);
+
+/** Goes straight from one spot to the next, 10 m in a second. */
+function walk(race: Race, spots: { x: number; z: number }[]): void {
+  let from = spots[0];
+  for (const to of spots.slice(1)) {
+    const far = Math.hypot(to.x - from.x, to.z - from.z);
+    const steps = Math.ceil(far);
+    for (let i = 1; i <= steps; i++) race.step({ x: from.x + ((to.x - from.x) * i) / steps, z: from.z + ((to.z - from.z) * i) / steps }, far / steps / 10);
+    from = to;
+  }
+}
+const along = (kind: 'slalom' | 'downhill', aside: (at: number, line: number) => number) => {
+  const course = courseOn(slope, kind);
+  const race = new Race(course, gridOf(course)[0]);
+  const spots = [];
+  for (let at = course.start; at < course.finish + 6; at += 3) spots.push(spotOn(course.path, at, aside(at, course.line(at))));
+  walk(race, spots);
+  return race;
+};
+
+describe('a course', () => {
+  test('has single poles in turns for a slalom, and pairs of wide gates for a downhill', () => {
+    const slalom = courseOn(slope, 'slalom');
+    const downhill = courseOn(slope, 'downhill');
+    const gates = slalom.gates.filter(g => !g.finish);
+    expect(gates.every(g => g.poles.length === 1)).toBe(true);
+    expect(gates.map(g => g.color).slice(0, 4)).toEqual(['red', 'blue', 'red', 'blue']);
+    expect(new Set(gates.map(g => g.side))).toEqual(new Set([1, -1]));
+    expect(slalom.finish - slalom.start).toBeLessThanOrEqual(RACES.slalom.most);
+    const fast = downhill.gates.filter(g => !g.finish);
+    expect(fast.every(g => g.poles.length === 2 && g.color === 'red' && g.to - g.from >= 8)).toBe(true);
+    expect(fast.length).toBeLessThan(gates.length);
+    expect(slalom.gates.filter(g => g.finish)).toHaveLength(1);
+  });
+
+  test('stays on the slope, is the same every time, and its painted line leads through every gate', () => {
+    for (const kind of ['slalom', 'downhill'] as const) {
+      const course = courseOn(slope, kind);
+      expect(courseOn(slope, kind).gates).toEqual(course.gates);
+      for (const g of course.gates) {
+        expect(Math.max(...g.poles.map(Math.abs))).toBeLessThan(slope.width / 2);
+        expect(course.line(g.at)).toBeGreaterThan(g.from);
+        expect(course.line(g.at)).toBeLessThan(g.to);
+      }
+      expect(along(kind, (_, line) => line).missed).toBeNull();
+    }
+  });
+
+  test('keeps away from the towers of lifts', () => {
+    for (const kind of ['slalom', 'downhill'] as const) {
+      const plain = courseOn(slope, kind);
+      const at = (plain.start + plain.finish) / 2;
+      const tower = spotOn(slope.path, at, plain.line(at));
+      const { line } = courseOn(slope, kind, [tower]);
+      expect(Math.abs(line(at) - plain.line(at))).toBeGreaterThan(3.2);
+    }
+  });
+
+  test('needs a slope for skiing that is long enough', () => {
+    expect(raceable(slope, 'downhill')).toBe(true);
+    expect(raceable({ ...slope, length: 400 }, 'downhill')).toBe(false);
+    expect(raceable({ ...slope, length: 400 }, 'slalom')).toBe(true);
+    expect(raceable({ ...slope, use: 'park' }, 'slalom')).toBe(false);
+  });
+});
+
+describe('a race', () => {
+  test('measures the time to the finish and two splits', () => {
+    const race = along('downhill', (_, line) => line);
+    const { start, finish } = race.course;
+    expect(race.done).toBe(true);
+    expect(race.time).toBeGreaterThan((finish - start) / 10 - 1);
+    expect(race.time).toBeLessThan(((finish - start) / 10) * 1.1);
+    expect(race.splits).toHaveLength(2);
+    expect(race.splits[0]).toBeLessThan(race.splits[1]);
+    expect(race.splits[1]).toBeLessThan(race.time);
+  });
+
+  test('the wrong side of one pole, going around a gate or around the finish does not count', () => {
+    const { gates } = courseOn(slope, 'slalom');
+    const third = gates[2];
+    const wrong = along('slalom', (at, line) => (Math.abs(at - third.at) < 5 ? third.poles[0] - third.side * 1.2 : line));
+    expect(wrong.missed).toBe(3);
+    expect(wrong.done).toBe(true);
+    const fast = courseOn(slope, 'downhill').gates;
+    expect(along('downhill', (at, line) => (Math.abs(at - fast[1].at) < 12 ? fast[1].to + 2 : line)).missed).toBe(2);
+    const end = fast[fast.length - 1];
+    expect(along('downhill', (at, line) => (at > end.at - 12 ? end.to + 3 : line)).missed).toBe(fast.length);
+  });
+
+  test('someone far off the slope misses gates too', () => {
+    expect(along('downhill', (at, line) => (at > 300 && at < 900 ? 90 : line)).missed).not.toBeNull();
+  });
+
+  test('brushing a pole on the right side is fine', () => {
+    const { gates } = courseOn(slope, 'slalom');
+    const [first] = gates;
+    const race = along('slalom', (at, line) => (Math.abs(at - first.at) < 4 ? first.poles[0] + first.side * 0.4 : line));
+    expect(race.missed).toBeNull();
+    expect(race.touched).toContainEqual({ gate: 0, pole: 0 });
+  });
+
+  test('a good racer gets down cleanly with the real rules of skiing, and downhill is much faster', () => {
+    const speeds = (['slalom', 'downhill'] as const).map(kind => {
+      const course = courseOn(slope, kind);
+      const time = clean(course, world);
+      expect(time).not.toBeNull();
+      const ride = new Ride(world, ...gridOf(course), RACES[kind].skis);
+      for (let i = 0; i < 600; i++) ride.step(pilot(ride, course, 99), 1 / 60);
+      expect(ride.falls).toBe(0);
+      return (course.finish - course.start) / time!;
+    });
+    expect(speeds[1]).toBeGreaterThan(speeds[0] * 1.6);
+  });
+});
+
+test('the list of times has the player in the right place', () => {
+  const list = standings(4, 60, 61.5);
+  expect(list).toHaveLength(10);
+  expect(list.map(p => p.time)).toEqual([...list.map(p => p.time)].sort((a, b) => a - b));
+  expect(list.filter(p => p.you)).toHaveLength(1);
+  expect(standings(4, 60, 50)[0].you).toBe(true);
+  expect(standings(4, 60, null).some(p => p.you)).toBe(false);
+  expect(clockText(64.389)).toBe('1:04.38');
+  expect(clockText(9.05)).toBe('0:09.05');
+});
+
+test('best times are saved, and forgotten when the slope gets another width', () => {
+  const mine = open();
+  mine.slopes[0].best = { slalom: { time: 51.2, splits: [17, 34] } };
+  const again = Resort.load(ramp(0.25), { x: 2000, z: 3900 }, 3, JSON.parse(JSON.stringify(mine.save())));
+  expect(again.slopes[0].best).toEqual({ slalom: { time: 51.2, splits: [17, 34] } });
+  expect(again.setWidth(again.slopes[0].id, again.slopes[0].width - 6)).toBeNull();
+  expect(again.slopes[0].best).toBeUndefined();
+});

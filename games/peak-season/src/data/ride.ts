@@ -1,25 +1,25 @@
 /** How it feels when the player skis. A bit stronger than in real life, so there is always something to do. */
 export const RIDE = {
   /** Meters per second squared. */
-  gravity: 20,
+  gravity: 23,
   /** Air resistance standing and in a tuck; with gravity this decides the top speed. */
-  drag: { up: 0.0044, tuck: 0.0024 },
-  brake: 14,
+  drag: { up: 0.0038, tuck: 0.0021 },
+  brake: 16,
   /** Everyone starts with a good push. */
-  start: 10,
+  start: 12,
   /** Skating over flat ground: how hard, and up to which speed, on their own and when the player wants to go faster. */
-  push: { force: 5, until: 10, faster: 15 },
+  push: { force: 7, until: 12, faster: 18 },
   /** Radians per second at walking pace, and how much less at 30 m/s. */
   turn: { slow: 2.1, fast: 1.15 },
   /** Seconds until the skis are fully on their edges. */
   edging: 0.16,
   /** Part of the sideways speed that carving turns into forward speed. */
   carve: 0.62,
-  jump: 6,
+  jump: 6.6,
   /** Bumps throw a skier off the ground only when it falls away faster than this. */
   stick: 1.6,
   /** Landing harder than this, or hitting something faster than this, ends in the snow. */
-  land: 19,
+  land: 21,
   crash: 4,
   fall: 2.1,
   /** Seconds after a fall in which nothing can be hit, to get away from the tree. */

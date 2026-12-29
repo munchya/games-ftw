@@ -14,12 +14,16 @@ import { Night } from './sim/night';
 import { Resort, type Saved, type SlopeState, STEP, villageOf } from './sim/resort';
 import { CROWD } from './data/guests';
 import { RIDE } from './data/ride';
+import { BOARDS, SKIS } from './data/brands';
+import { COUNTDOWN, type RaceKind, RACES } from './data/race';
+import { raceKind, raceSlope } from './sim/events';
+import { clean, courseOn, gridOf, Race, standings } from './sim/race';
 import { Company } from './sim/company';
 import { decodeHeights, distance, type Point, Terrain } from './sim/terrain';
 import { Hud, type Selected } from './ui/hud';
 import { closedScreen, startScreen } from './ui/screens';
 import { type Hovered, peekAt, villageThing } from './ui/peek';
-import { markPlaying, readMountain, readSave, wasPlaying, writeMountain, writeSave } from './ui/storage';
+import { markPlaying, readGear, readMountain, readSave, wasPlaying, writeGear, writeMountain, writeSave } from './ui/storage';
 import { el } from './ui/dom';
 import { Sound } from './ui/sound';
 import { Tools } from './ui/tools';
@@ -44,7 +48,9 @@ import { CLOSE, type Gear, RideView, TrailView, TREES } from './view/ride';
 import { dispose, nightGlow, SCALE } from './view/world';
 import { cap } from './view/grain';
 import { finished, Ride, rideWorld, startOf } from './sim/ride';
-import { RidePanel } from './ui/ride';
+import { place, RidePanel } from './ui/ride';
+import { CourseView } from './view/course';
+import { player } from './view/riders';
 
 const root = document.querySelector<HTMLElement>('#stage')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -58,6 +64,14 @@ type Pixel = { x: number; y: number };
 const storage = () => window.localStorage;
 const tab = () => window.sessionStorage;
 const newSeed = () => Math.floor(Math.random() * 2 ** 32);
+
+/** A race of the player: `wait` counts down to the start, and `par` is a clean run by the computer. */
+interface Contest {
+  race: Race;
+  view: CourseView;
+  wait: number;
+  par: number | null;
+}
 
 /** One resort being played, with everything that draws and controls it. */
 class Session {
@@ -93,8 +107,11 @@ class Session {
   private readonly nightlife: NightlifeView;
   private readonly townlife: TownlifeView;
   /** The player's own way down a slope. */
-  private riding: { ride: Ride; view: RideView; panel: RidePanel; slope: number; gear: Gear; before: { speed: number; paused: boolean }; done: boolean; airborne: boolean; falls: number; close: CloseUp } | null = null;
+  private riding: { ride: Ride; view: RideView; panel: RidePanel; slope: number; gear: Gear; before: { speed: number; paused: boolean }; done: boolean; airborne: boolean; falls: number; close: CloseUp; contest: Contest | null; lost?: boolean } | null = null;
   private readonly trail: TrailView;
+  private liked = readGear(storage, SKIS.length, BOARDS.length);
+  /** Clean runs by the computer, which take a moment to work out. */
+  private readonly pars = new Map<string, number | null>();
   /** False for the resort shown behind the start screen, which must not be saved. */
   playing = false;
   private version = -1;
@@ -121,7 +138,7 @@ class Session {
     this.events = new EventView(resort, () => [
       ...[...this.nightlife.spots, ...this.townlife.spots].map(at => ({ at, room: 16 })),
       ...this.village.standing.map(({ at, room }) => ({ at, room: room + 4 })),
-    ]);
+    ], () => this.towers());
     this.trail = new TrailView(terrain);
     this.marks = new MarkView(resort);
     this.use = new UseView(resort);
@@ -141,7 +158,12 @@ class Session {
       resetCamera: stage.resetCamera,
       show: ({ x, z }) => stage.follow(new Vector3(x * SCALE, resort.terrain.height(x, z) * SCALE, z * SCALE), 1, false),
       leave,
-      ride: (slope, gear) => this.startRide(slope, gear),
+      ride: (slope, gear, race) => this.startRide(slope, gear, race),
+      liked: this.liked,
+      like: liked => {
+        this.liked = { ...liked };
+        writeGear(storage, liked);
+      },
     });
     this.group.add(this.hazards.group, this.powder.group, this.trail.group, this.events.group, this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview);
     stage.scene.add(this.group);
@@ -151,14 +173,17 @@ class Session {
   }
 
   /** Down a slope on the player's own skis. The resort goes on around them. */
-  startRide(id: number, gear: Gear): void {
+  startRide(id: number, gear: Gear, kind?: RaceKind): void {
     const { resort, mountain, hud, loop } = this;
     const slope = resort.slopes.find(s => s.id === id);
     if (!slope || slope.closed > 0) return;
     const before = this.riding?.before ?? { speed: loop.speed, paused: loop.paused };
-    const panel = this.riding?.panel ?? new RidePanel(slope.name, { again: () => this.startRide(id, gear), end: () => this.endRide() });
-    const view = new RideView(resort.terrain, gear);
+    const panel = this.riding?.panel ?? new RidePanel(slope.name, { again: () => this.startRide(id, gear, kind), end: () => this.endRide() });
+    const { skis } = kind ? RACES[kind] : { skis: undefined };
+    const view = new RideView(resort.terrain, gear, player({ ...this.liked, ...(skis ? { bib: 0, long: skis.length } : {}) }));
     this.riding?.view.end();
+    this.riding?.contest?.view.end();
+    this.events.skier = { slope: id, racing: kind !== undefined };
     this.trail.pause();
     this.tools.choose(null);
     hud.select(null);
@@ -179,19 +204,35 @@ class Session {
       const run = distance(a, b) || 1;
       return { ...p, dx: (b.x - a.x) / run, dz: (b.z - a.z) / run };
     }));
-    const close: CloseUp = { at: { x: 0, z: 0 }, riders: view.riders, clock: 0, before: this.snapshot(), part: 1, people: [], slope, company: this.company(slope), spray: () => undefined };
-    const towers = [...this.lifts.models.values()].flatMap(m => m.towers.slice(1, -1));
+    const close: CloseUp = { at: { x: 0, z: 0 }, riders: view.riders, clock: 0, before: this.snapshot(), part: 1, people: [], slope, company: kind ? new Company(slope.length, 0, 0) : this.company(slope), alone: kind !== undefined, spray: () => undefined };
+    const towers = this.towers();
     const someone = (p: Point) => {
       const tower = towers.find(t => distance(t, p) < RIDE.tower);
       if (tower) return { x: tower.x, z: tower.z, r: RIDE.tower + 0.3 };
       const other = close.people.find(o => distance(o, p) < RIDE.person);
       return other ? { x: other.x, z: other.z, r: RIDE.person + 0.3, person: other.id } : null;
     };
-    const ride = new Ride(rideWorld(resort, p => someone(p) ?? mountain.obstacle(p), kickers), ...startOf(slope));
-    this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close };
+    const world = rideWorld(resort, p => someone(p) ?? mountain.obstacle(p), kickers);
+    const course = kind ? courseOn(slope, kind, towers) : null;
+    const ride = new Ride(world, ...(course ? gridOf(course) : startOf(slope)), skis);
+    let contest: Contest | null = null;
+    if (course && kind) {
+      const key = `${id}${kind}${resort.version}`;
+      if (!this.pars.has(key)) this.pars.set(key, clean(course, world));
+      contest = { race: new Race(course, ride), view: new CourseView(resort.terrain, course, true), wait: COUNTDOWN, par: this.pars.get(key)! };
+      this.group.add(contest.view.group);
+      ride.halt();
+      this.sound.cue('beep');
+    }
+    this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest };
     // Everything on the map moves faster than in real life. Next to a skier that would look wrong.
     loop.speed = 1 / CROWD.timeScale;
     loop.paused = false;
+  }
+
+  /** Where the lifts have towers between their stations. */
+  private towers(): Point[] {
+    return [...this.lifts.models.values()].flatMap(m => m.towers.slice(1, -1));
   }
 
   /** Who else is on a slope when the player starts. */
@@ -214,6 +255,8 @@ class Session {
     const { riding, loop } = this;
     if (!riding) return;
     this.riding = null;
+    this.events.skier = null;
+    riding.contest?.view.end();
     riding.view.end();
     riding.panel.node.remove();
     this.trail.pause();
@@ -237,11 +280,27 @@ class Session {
   private ski(seconds: number, dark: number): void {
     const { riding, sound, resort } = this;
     if (!riding) return;
-    const { ride, view, panel } = riding;
+    const { ride, view, panel, contest } = riding;
+    const slope = resort.slopes.find(s => s.id === riding.slope);
     const input = panel.input(seconds);
+    // Behind the finish racers stop by themselves.
+    if (contest?.race.done && !input.tuck && !input.steer) input.brake = true;
+    if (contest && contest.wait > 0) {
+      const before = Math.ceil(contest.wait);
+      contest.wait -= seconds;
+      if (contest.wait <= 0) {
+        ride.push();
+        sound.cue('go');
+      } else if (Math.ceil(contest.wait) < before) sound.cue('beep');
+    }
+    const waiting = contest !== null && contest.wait > 0;
     // Small steps, so nobody passes through a tree between two pictures.
     const steps = Math.max(1, Math.ceil(seconds * 120));
-    for (let i = 0; i < steps; i++) ride.step({ ...input, jump: input.jump && i === 0 }, seconds / steps);
+    for (let i = 0; i < steps && !waiting; i++) {
+      ride.step({ ...input, jump: input.jump && i === 0 }, seconds / steps);
+      contest?.race.step(ride, seconds / steps);
+    }
+    if (contest && slope) this.judge(contest, slope, riding.done, seconds);
     if (ride.falls > riding.falls) sound.cue('fall');
     else if (ride.air && !riding.airborne && ride.vy > 2) sound.cue('jump');
     else if (!ride.air && riding.airborne && ride.thump > 3) sound.cue('land');
@@ -261,13 +320,45 @@ class Session {
     close.spray = (x, z, outX, outZ, strong) => view.other(x, z, outX, outZ, strong, seconds);
     view.update(ride, seconds, dark, () => this.skiers.update(resort, this.lifts, close.clock, CLOSE, close));
     this.stage.ride(view.camera(ride, seconds));
-    const slope = resort.slopes.find(s => s.id === riding.slope);
-    if (slope && !riding.done && finished(slope, ride)) {
+    if (contest) riding.done = contest.race.done;
+    else if (slope && !riding.done && finished(slope, ride)) {
       riding.done = true;
       panel.finish(ride);
     }
     const near = slope && closest(slope.path, ride);
-    panel.update(ride, slope && near && near.away < slope.width * 1.5 ? slope.length - near.at : null);
+    panel.update(ride, slope && near && near.away < slope.width * 1.5 ? (contest?.race.course.finish ?? slope.length) - near.at : null);
+  }
+
+  /** Gates that were hit or missed, and the result at the end. */
+  private judge({ race, view, wait, par }: Contest, slope: SlopeState, over: boolean, seconds: number): void {
+    const { sound, resort } = this;
+    const { panel, ride } = this.riding!;
+    const { kind } = race.course;
+    for (const { gate, pole } of race.touched) {
+      view.hit(gate, pole);
+      sound.cue('gate');
+    }
+    race.touched.length = 0;
+    view.update(seconds);
+    const old = slope.best?.[kind] ?? null;
+    if (race.missed !== null && this.riding!.lost !== true) {
+      this.riding!.lost = true;
+      sound.cue('miss');
+    }
+    if (race.done && !over) {
+      const counts = race.missed === null;
+      const record = counts && (!old || race.time < old.time);
+      const table = par ? standings(slope.id, par, counts ? race.time : null) : [];
+      if (record) {
+        slope.best = { ...slope.best, [kind]: { time: race.time, splits: [...race.splits] } };
+        this.save();
+      }
+      if (counts) sound.cue('goal');
+      const rank = table.findIndex(p => p.you) + 1;
+      if (rank && resort.events.now === 'race' && raceSlope(resort) === slope && raceKind(resort) === kind) resort.tell(`You came ${place(rank)} of ${table.length} in the ${RACES[kind].name.toLowerCase()} on ${slope.name}!`, rank < 4 ? 'goal' : 'info');
+      panel.raced({ race, best: old, record, table }, ride);
+    }
+    panel.racing(race, old, wait);
   }
 
   /** The most important first: names that would cover an earlier one stay hidden. */

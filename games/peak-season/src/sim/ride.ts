@@ -100,6 +100,13 @@ export function rideWorld(resort: Resort, natural: (p: Point) => Obstacle | null
   };
 }
 
+/** How a pair of skis differs from the usual ones. */
+export interface Tune {
+  turn: number;
+  drag: number;
+  edging: number;
+}
+
 /** One person on skis, moved by the player. Everything is in meters and seconds. */
 export class Ride {
   x: number;
@@ -141,12 +148,22 @@ export class Ride {
     private readonly world: RideWorld,
     start: Point,
     toward: Point,
+    private readonly tune: Tune = { turn: 1, drag: 1, edging: 1 },
   ) {
     [this.x, this.z] = [start.x, start.z];
     this.y = world.terrain.height(start.x, start.z);
     this.heading = Math.atan2(toward.x - start.x, toward.z - start.z);
     this.ground = world.surface(start);
+    this.push();
+  }
+
+  /** Off they go. */
+  push(): void {
     [this.vx, this.vz] = [Math.sin(this.heading) * RIDE.start, Math.cos(this.heading) * RIDE.start];
+  }
+  /** Waiting for the start of a race. */
+  halt(): void {
+    this.vx = this.vz = 0;
   }
 
   get speed(): number {
@@ -192,10 +209,10 @@ export class Ride {
       return;
     }
     const speed = this.speed;
-    this.edge += (clamp(input.steer, -1, 1) - this.edge) * (1 - Math.exp(-seconds / RIDE.edging));
+    this.edge += (clamp(input.steer, -1, 1) - this.edge) * (1 - Math.exp(-seconds / (RIDE.edging * this.tune.edging)));
     this.tucked = input.tuck && !input.brake && speed > RIDE.push.until;
     this.braking = input.brake && !this.air && speed > 0.5;
-    const quick = mix(RIDE.turn.slow, RIDE.turn.fast, clamp(speed / 30, 0, 1)) * (this.air ? 0.5 : this.tucked ? 0.7 : 1);
+    const quick = mix(RIDE.turn.slow, RIDE.turn.fast, clamp(speed / 30, 0, 1)) * this.tune.turn * (this.air ? 0.5 : this.tucked ? 0.7 : 1);
     this.heading -= this.edge * quick * seconds;
 
     if (!this.air) {
@@ -212,7 +229,7 @@ export class Ride {
       ahead += (Math.hypot(ahead, aside - held) - Math.abs(ahead)) * RIDE.carve * (ahead < 0 ? -1 : 1);
       aside = held;
       this.skid = Math.abs(aside);
-      const against = surface.friction * RIDE.gravity + (this.tucked ? RIDE.drag.tuck : RIDE.drag.up) * ahead * ahead + (input.brake ? RIDE.brake : 0);
+      const against = surface.friction * RIDE.gravity + (this.tucked ? RIDE.drag.tuck : RIDE.drag.up) * this.tune.drag * ahead * ahead + (input.brake ? RIDE.brake : 0);
       ahead = Math.sign(ahead) * Math.max(0, Math.abs(ahead) - against * seconds);
       // Pushing gets everyone over flat parts.
       if (!input.brake && ahead < (input.tuck ? RIDE.push.faster : RIDE.push.until)) ahead += RIDE.push.force * seconds;

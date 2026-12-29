@@ -14,6 +14,8 @@ import { VillageArea } from './area';
 import { type BuildingPlan, planBuilding } from './building';
 import { type Books, Business, emptyBooks, type Item, type Running } from './business';
 import { Events, type SavedEvents } from './events';
+import type { RaceKind } from '../data/race';
+import type { Best } from './race';
 import { fullness, pressure } from './crowding';
 import { GOALS } from './goals';
 import { tonight } from './grooming';
@@ -131,6 +133,8 @@ export interface SlopeState extends Slope, Owned {
   closed: number;
   /** Runs skied on it, this week first and then the weeks before. */
   runs: number[];
+  /** The player's best race of each kind on it. */
+  best?: Partial<Record<RaceKind, Best>>;
 }
 
 export interface BuildingState extends Owned {
@@ -164,7 +168,7 @@ export interface Saved {
   lifts: { id?: number; name: string; price: number; type: LiftType; bottom: Point; top: Point; carried: number; age?: number; broken?: number | null; crew?: boolean }[];
   /** Whether slopes already have their newer, larger widths. */
   wide?: boolean;
-  slopes: { id?: number; name: string; price: number; points: Point[]; width?: number; wear?: number[]; cannons?: boolean; made?: number; use?: BuiltUse; closed?: number; runs?: number[] }[];
+  slopes: { id?: number; name: string; price: number; points: Point[]; width?: number; wear?: number[]; cannons?: boolean; made?: number; use?: BuiltUse; closed?: number; runs?: number[]; best?: SlopeState['best'] }[];
   buildings: { id?: number; name: string; price: number; type: BuildingType; at: Point; turn: number; style?: number; opens?: number }[];
   weather?: SavedWeather;
   contracts?: { bus: number; plane: number };
@@ -779,6 +783,8 @@ export class Resort {
     const cost = this.widthCost(slope, width);
     if (!this.business.buy(cost)) return 'Not enough money';
     slope.width = width;
+    // The gates now stand somewhere else.
+    delete slope.best;
     slope.price += cost;
     this.changed();
     return null;
@@ -1832,7 +1838,7 @@ export class Resort {
       left: this.left,
       built: { ...this.built },
       lifts: this.lifts.map(({ id, name, price, type, bottom, top, carried, age, broken, crew }) => ({ id, name, price, type, bottom, top, carried, age, broken, crew })),
-      slopes: this.slopes.map(({ id, name, price, points, width, wear, cannons, made, use, closed, runs }) => ({ id, name, price, points, width, wear: wear.map(w => Math.round(w * 1000) / 1000), cannons, made, use, closed, runs: [...runs] })),
+      slopes: this.slopes.map(({ id, name, price, points, width, wear, cannons, made, use, closed, runs, best }) => ({ id, name, price, points, width, wear: wear.map(w => Math.round(w * 1000) / 1000), cannons, made, use, closed, runs: [...runs], ...(best ? { best: structuredClone(best) } : {}) })),
       buildings: this.buildings.map(({ id, name, price, type, at, turn, style, opens }) => ({ id, name, price, type, at, turn, style, ...(opens === undefined ? {} : { opens }) })),
       weather: this.weather.save(),
       contracts: { ...this.contracts },
