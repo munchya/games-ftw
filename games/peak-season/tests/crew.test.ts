@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
+import { CROWD } from '../src/data/guests';
 import { ROLE_NAMES, ROLES } from '../src/data/crew';
 import { WEEK, WEEKS_IN_WINTER } from '../src/data/money';
 import { groomingRoom } from '../src/sim/grooming';
 import { Resort, STEP } from '../src/sim/resort';
 import { play, sensible } from './bot';
-import { ramp } from './helpers';
+import { ramp, real } from './helpers';
 
 const open = () => {
   const resort = new Resort(ramp(0.25), { x: 2000, z: 3900 }, 3);
@@ -55,4 +56,27 @@ test('at the end of a winter there is a review, and the next one starts at zero'
   expect(over!.top!.week).toBeLessThanOrEqual(WEEKS_IN_WINTER);
   expect(resort.season.profit).toBe(0);
   expect(resort.winters).toHaveLength(1);
+});
+
+test('guests who were already here count too, also in saves from before winters were counted', () => {
+  const resort = play({ mode: 'bluebird', orders: sensible('kopaonik'), reserve: 300_000 }, WEEKS_IN_WINTER - 1);
+  const { terrain, mountain, land } = real('kopaonik');
+  const load = (change: (saved: ReturnType<Resort['save']>) => void) => {
+    const saved = JSON.parse(JSON.stringify(resort.save()));
+    change(saved);
+    return Resort.load(terrain, mountain.village, 1, saved, { mountain, land });
+  };
+  const there = resort.crowd * CROWD.each;
+  expect(there).toBeGreaterThan(0);
+  const old = load(saved => delete saved.season);
+  const middle = load(saved => { delete saved.season!.here; delete saved.season!.weeks; });
+  expect(middle.season.weeks).toBe(WEEKS_IN_WINTER - 1);
+  const same = load(() => {});
+  expect(same.season).toEqual(resort.season);
+  for (let i = 0; i < WEEK / STEP + 60 && !old.over; i++) old.step();
+  expect(old.over!.guests).toBeGreaterThanOrEqual(there);
+  expect(old.over!.guests).toBeGreaterThanOrEqual(old.over!.most);
+  expect(old.over!.weeks).toBe(1);
+  const wrong = { ...old.over!, guests: 0, most: 972 };
+  expect(load(saved => (saved.winters = [wrong])).winters[0].guests).toBe(972);
 });

@@ -273,10 +273,10 @@ export interface Placed {
   you?: boolean;
 }
 /** Everyone's times, the fastest first. `best` is a clean run by the computer. */
-export function standings(slope: number, best: number, mine: number | null, level: LevelName = 'world'): Placed[] {
+export function standings(slope: number, best: number, mine: number | null, level: LevelName = 'world', kind: RaceKind = 'slalom'): Placed[] {
   const random = seeded(slope * 97 + 5);
   const { racers, pace } = LEVELS[level];
-  const all: Placed[] = racers.map(([name, from], i) => ({ name, from, time: best * pace * FIELD[i] * (1 + random() * 0.012) }));
+  const all: Placed[] = racers.map(([name, from], i) => ({ name, from, time: best * pace[kind] * FIELD[i] * (1 + random() * 0.012) }));
   if (mine !== null) all.push({ name: 'You', from: '', time: mine, you: true });
   return all.sort((a, b) => a.time - b.time);
 }

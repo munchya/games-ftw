@@ -63,6 +63,7 @@ import { CourseView } from './view/course';
 import { clothesFor, player, type Stance } from './view/riders';
 import { Ghost } from './view/ghost';
 import { Podium } from './view/podium';
+import type { Clothes } from './view/riders';
 import type { Choice, Compare } from './ui/ride';
 import { LIFE } from './view/skiers';
 
@@ -83,9 +84,12 @@ const newSeed = () => Math.floor(Math.random() * 2 ** 32);
 
 /** Meters from the end of a slope to a lift that is worth taking, and from the top of a lift to a slope. */
 const NEAR_LIFT = 350;
-/** Seconds a ride up usually takes, and seconds from the finish to the podium. */
+/** Seconds a ride up usually takes. */
 const UP = 30;
-const CEREMONY = 1.3;
+/** Seconds from the finish to the podium: at least, and at most if the skier is still moving. */
+const CEREMONY = { least: 5, most: 9 };
+/** Meters behind the finish where racers come to a stop, and how hard they brake for it, in meters per second squared. */
+const RUNOUT = { long: 30, brake: 14 };
 /** The part of the day with the clearest light. */
 const NOON = 0.45;
 
@@ -108,6 +112,10 @@ interface Contest {
   clock: number;
   /** Seconds since the finish. */
   home: number;
+  /** Whether the racer has come to a stop behind it. */
+  stopped: boolean;
+  /** Who will stand on the podium, once it is there. */
+  winners: Clothes[] | null;
   podium: Podium | null;
 }
 
@@ -293,7 +301,7 @@ class Session {
       if (!this.pars.has(key)) this.pars.set(key, cleanRun(course, world));
       const par = this.pars.get(key)!;
       const best = slope.best?.[kind] ?? null;
-      const field = par ? standings(id, par.time, null, level) : [];
+      const field = par ? standings(id, par.time, null, level, kind) : [];
       const rival = rivalFor(field, best?.time ?? null);
       const own = best && readGhost(storage, this.slot, `${id}-${kind}`, best.time);
       const ghosts = [
@@ -302,7 +310,7 @@ class Session {
       ];
       this.group.add(...ghosts.map(g => g.group));
       const compare = own ? { gates: own.gates, whose: 'your best' } : !best && rival && par ? { gates: par.gates.map(t => (t * rival.time) / par.time), whose: rival.name.replace(/^The /, 'the ') } : null;
-      contest = { race: new Race(course, ride), view: gates, wait: COUNTDOWN, start: new Start(ride), pressed: false, par, level, field, ghosts, compare, film: new Recorder(), clock: 0, home: 0, podium: null };
+      contest = { race: new Race(course, ride), view: gates, wait: COUNTDOWN, start: new Start(ride), pressed: false, par, level, field, ghosts, compare, film: new Recorder(), clock: 0, home: 0, stopped: false, winners: null, podium: null };
       this.sound.cue('beep');
     }
     this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest, up: null, scout: new Scout(), show: slope.use === 'park' ? new Show() : null, again };
@@ -479,11 +487,23 @@ class Session {
     if (!riding) return;
     if (riding.up) return this.rise(riding.up, seconds, dark);
     const { ride, view, panel, contest, show } = riding;
-    const party = contest?.podium && contest.home > CEREMONY ? contest.podium : null;
+    // First the skier glides out behind the finish. Only then, somewhere they no longer are, comes the podium.
+    if (contest?.winners && !contest.podium && contest.home > CEREMONY.least && (contest.stopped || contest.home > CEREMONY.most)) {
+      contest.podium = new Podium(resort.terrain, contest.race.course, contest.winners);
+      this.group.add(mark(contest.podium.group, 'soft'));
+    }
+    const party = contest?.podium ?? null;
     const slope = resort.slopes.find(s => s.id === riding.slope);
     const input = panel.input(seconds);
     // Behind the finish racers stop by themselves.
-    if (contest?.race.done && ((!input.tuck && !input.steer) || party)) input.brake = true;
+    if (party || (contest?.stopped && (contest.winners || (!input.tuck && !input.steer)))) input.brake = true;
+    else if (contest?.race.done && !contest.stopped) {
+      const { path, finish } = contest.race.course;
+      const left = finish + RUNOUT.long - closest(path, ride).at;
+      input.tuck = false;
+      input.brake = ride.speed ** 2 / (2 * RUNOUT.brake) >= left;
+      contest.stopped = contest.home > 1 && ride.speed < 0.5;
+    }
     if (contest && contest.wait > 0) {
       const before = Math.ceil(contest.wait);
       contest.wait -= seconds;
@@ -509,7 +529,7 @@ class Session {
     const waiting = contest !== null && !contest.start.left;
     this.solids.look(ride);
     // Nobody races on into the lift.
-    const slower = riding.done && !input.tuck && !input.steer ? Math.exp(-seconds * 2.2) : 1;
+    const slower = riding.done && !contest && !input.tuck && !input.steer ? Math.exp(-seconds * 2.2) : 1;
     ride.vx *= slower;
     ride.vz *= slower;
     // Small steps, so nobody passes through a tree between two pictures.
@@ -636,8 +656,7 @@ class Session {
       panel.offer([...(next ? [{ text: `On to the ${LEVELS[next].name}`, go: () => this.startRide(slope.id, 'skis', kind, next), main: true }] : []), again, ...others]);
       if (medal) {
         const wears = (name: string, i: number) => ({ ...clothesFor([...name].reduce((sum, c) => sum * 31 + c.charCodeAt(0), i) % 997), bib: (i + 1) % 3 });
-        contest.podium = new Podium(resort.terrain, race.course, table.slice(0, 3).map((p, i) => (p.you ? player({ ...this.liked, bib: 0 }) : wears(p.name, i))));
-        this.group.add(mark(contest.podium.group, 'soft'));
+        contest.winners = table.slice(0, 3).map((p, i) => (p.you ? player({ ...this.liked, bib: 0 }) : wears(p.name, i)));
         panel.stepAside();
       }
     }

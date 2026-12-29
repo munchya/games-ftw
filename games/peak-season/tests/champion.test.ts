@@ -50,6 +50,8 @@ describe('races', () => {
     const [village, national, world] = LEVEL_NAMES.map(l => standings(4, 60, null, l));
     expect(village[0].time).toBeGreaterThan(national[0].time);
     expect(national[0].time).toBeGreaterThan(world[0].time);
+    // The best downhill racers beat a clean run by the computer.
+    expect(standings(4, 60, null, 'world', 'downhill')[0].time).toBeLessThan(60);
     expect(rivalFor(world, null)).toBe(world[2]);
     expect(rivalFor(world, world[4].time + 0.01)).toEqual(world[4]);
     expect(rivalFor(world, 1)).toBeNull();

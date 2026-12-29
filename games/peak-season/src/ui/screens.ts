@@ -130,7 +130,7 @@ export function reviewScreen(resort: string, now: Review, before: Review | null,
     row.append(el('dt', '', name), dd);
     facts.append(row);
   };
-  const than = (key: 'guests' | 'profit' | 'most') => (before ? now[key] - before[key] : null);
+  const than = (key: 'guests' | 'profit' | 'most') => (before && before.weeks === now.weeks ? now[key] - before[key] : null);
   fact('Guests', whole(now.guests), than('guests'));
   fact('Profit', euros(now.profit), than('profit'), euros);
   fact('Busiest moment', `${whole(now.most)} people`, than('most'));
@@ -143,6 +143,7 @@ export function reviewScreen(resort: string, now: Review, before: Review | null,
     fact('Your medals', '');
     for (const [n, rank] of won) facts.lastElementChild!.lastElementChild!.append(`${n} × `, medalMark(rank), ' ');
   }
+  if ((now.weeks ?? WEEKS_IN_WINTER) < WEEKS_IN_WINTER) box.append(el('p', '', `Only the last ${now.weeks === 1 ? 'week was' : `${now.weeks} weeks were`} counted. Winter reviews were new then.`));
   box.append(facts);
   actions.append(button(`On to winter ${now.winter + 1}`, next, 'main'));
   box.append(actions);

@@ -15,7 +15,7 @@ import { type BuildingPlan, planBuilding } from './building';
 import { ROLE_NAMES, type Role, ROLES, type Skill } from '../data/crew';
 import { CHALLENGES } from '../data/challenges';
 import { type ChallengeState, judge, mountainFor } from './challenge';
-import { addWeek, KEPT, newSeason, type Review, review, type Season } from './season';
+import { addWeek, KEPT, mended, newSeason, resumeSeason, type Review, review, type Season } from './season';
 import { type Books, Business, emptyBooks, type Item, type Running } from './business';
 import { Events, type SavedEvents } from './events';
 import { BUZZ } from '../data/events';
@@ -1073,6 +1073,11 @@ export class Resort {
   }
 
   /** Skiers on the mountain and in bed. */
+  /** Skiers in the resort now, awake or asleep. */
+  get crowd(): number {
+    return this.everyone.length;
+  }
+
   private get everyone(): Guest[] {
     return this.asleep.length > 0 ? [...this.guests, ...this.asleep] : this.guests;
   }
@@ -1369,7 +1374,7 @@ export class Resort {
     this.events.weekBegins();
     if (business.week === 1) this.weather.startWinter();
     if (business.week === 1 && end !== 'closed') {
-      this.over = review(this.season, this, business.winter - 1, WEEKS_IN_WINTER);
+      this.over = review(this.season, this, business.winter - 1);
       this.winters = [...this.winters, this.over].slice(-KEPT);
       this.season = newSeason(this);
     }
@@ -2060,7 +2065,7 @@ export class Resort {
       const id = saved.crew?.[role];
       if (ROLES[role].bosses.some(b => b.id === id)) resort.crew[role] = id;
     }
-    resort.winters = structuredClone(saved.winters ?? []);
+    resort.winters = mended(saved.winters ?? []);
     resort.offPiste = saved.offPiste ?? true;
     resort.offRuns = weekly(saved.offRuns);
     resort.safe = saved.safe ? new Set(saved.safe) : null;
@@ -2079,10 +2084,10 @@ export class Resort {
       if (!BUILDINGS[b.type]) throw new Error('Unknown building');
       resort.buildings.push({ ...b, id: b.id ?? resort.nextId++, style: b.style ?? resort.nextStyle(b.type), guests: 0 });
     }
-    resort.season = structuredClone(saved.season) ?? newSeason(resort);
     if (!saved.wide) resort.widen();
     resort.changed();
     if (saved.live) resort.resume(structuredClone(saved.live));
+    resort.season = resumeSeason(saved.season, resort, saved.live !== undefined);
     const { seasonStart, live: _, ...now } = saved;
     resort.seasonStart = seasonStart ?? now;
     return resort;

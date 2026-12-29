@@ -74,8 +74,8 @@ export const LEVEL_NAMES: LevelName[] = ['village', 'national', 'world'];
 export interface RaceLevel {
   name: string;
   hint: string;
-  /** How much slower everyone is than in the World Cup. */
-  pace: number;
+  /** Everyone's times, compared with a clean run by the computer. */
+  pace: Record<RaceKind, number>;
   /** Euros for gold, silver and bronze, the first time in a winter. */
   prizes: [number, number, number];
   /** Their names, from the fastest to the slowest. All of them are made up. */
@@ -83,18 +83,18 @@ export interface RaceLevel {
 }
 export const LEVELS: Record<LevelName, RaceLevel> = {
   village: {
-    name: 'Village cup', hint: 'Bakers, teachers and ski instructors. A medal here opens the national race.', pace: 1.2, prizes: [25_000, 15_000, 8_000],
+    name: 'Village cup', hint: 'Bakers, teachers and ski instructors. A medal here opens the national race.', pace: { slalom: 1.2, downhill: 1.2 }, prizes: [25_000, 15_000, 8_000],
     racers: [['The ski teacher', ''], ['The postie', ''], ['The baker', ''], ['The groomer driver', ''], ['The hotel cook', ''], ['The lift engineer', ''], ['The doctor', ''], ['The music teacher', ''], ['The mayor', '']],
   },
   national: {
-    name: 'National race', hint: 'The best of the country. A medal here opens the World Cup.', pace: 1.08, prizes: [80_000, 45_000, 25_000],
+    name: 'National race', hint: 'The best of the country. A medal here opens the World Cup.', pace: { slalom: 1.08, downhill: 1.08 }, prizes: [80_000, 45_000, 25_000],
     racers: [['N. Keller', ''], ['V. Marin', ''], ['S. Oberhofer', ''], ['D. Lazić', ''], ['R. Bonvin', ''], ['H. Mori', ''], ['F. Egger', ''], ['T. Vidmar', ''], ['C. Moretti', '']],
   },
   world: {
-    name: 'World Cup', hint: 'The fastest racers there are.', pace: 1, prizes: [250_000, 140_000, 80_000],
+    name: 'World Cup', hint: 'The fastest racers there are.', pace: { slalom: 1, downhill: 0.975 }, prizes: [250_000, 140_000, 80_000],
     racers: [['L. Brunner', 'SUI'], ['M. Hollaus', 'AUT'], ['J. Savić', 'SRB'], ['T. Fauré', 'FRA'], ['K. Morita', 'JPN'], ['E. Dalberg', 'NOR'], ['P. Rinaldi', 'ITA'], ['A. Kovač', 'SLO'], ['S. Whitlock', 'USA']],
   },
 };
-/** How much slower than a clean run by the computer each of them is, from the fastest to the slowest. */
+/** How much slower than the pace of their race each of them is, from the fastest to the slowest. */
 export const PACES = [1.0, 1.02, 1.045, 1.07, 1.1, 1.14, 1.19, 1.26, 1.35];
 export const MEDALS = ['Gold', 'Silver', 'Bronze'] as const;
