@@ -3,6 +3,7 @@ import { COLORS } from '../data/slopes';
 import type { Resort, SlopeState } from '../sim/resort';
 import { busiest, byColor, imbalance, ridden } from '../sim/usage';
 import { button, el, setText } from './dom';
+import { windowHead } from './window';
 import { busyColor } from './words';
 
 const percent = (part: number): string => `${Math.round(part * 100)}%`;
@@ -35,8 +36,6 @@ export class UsagePanel {
     private readonly go: (slope: SlopeState) => void,
   ) {
     this.node.hidden = true;
-    const shut = button('×', close, 'close');
-    shut.setAttribute('aria-label', 'Close');
     const table = el('table');
     const head = el('tr');
     head.append(...['Color', 'Slopes', 'Length', 'Skied'].map(name => el('th', '', name)));
@@ -63,7 +62,7 @@ export class UsagePanel {
     ramp.style.background = `linear-gradient(90deg, ${[0, 0.25, 0.5, 0.75, 1].map(busyColor).join(', ')})`;
     scale.append('On the map: quiet', ramp, 'busy');
     this.list.addEventListener('pointerleave', () => (this.pointed = null));
-    this.node.append(shut, el('h2', '', 'Slopes'), line('Built', this.built), line('Skied', this.skied), table, this.advice, el('h3', '', 'Most used, last 4 weeks'), scale, this.empty, this.list);
+    this.node.append(windowHead('Slopes', 'blue', close), line('Built', this.built), line('Skied', this.skied), table, this.advice, el('h3', '', 'Most used, last 4 weeks'), scale, this.empty, this.list);
   }
 
   update(): void {

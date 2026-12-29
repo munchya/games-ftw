@@ -1,6 +1,7 @@
 import { AVALANCHE, POWDER } from '../data/hazards';
 import type { Resort } from '../sim/resort';
 import { button, el, setText } from './dom';
+import { windowHead } from './window';
 
 /** The snow window: how much there is, how dangerous it is, and whether guests may leave the slopes. */
 export class SnowPanel {
@@ -20,8 +21,6 @@ export class SnowPanel {
     close: () => void,
   ) {
     this.node.hidden = true;
-    const shut = button('×', close, 'close');
-    shut.setAttribute('aria-label', 'Close');
     const row = (name: string, value: HTMLElement, ...more: HTMLElement[]) => {
       const box = el('div', 'gauge');
       box.append(el('strong', '', name), value, ...more);
@@ -32,7 +31,7 @@ export class SnowPanel {
     this.forbid = button('Closed', () => (resort.offPiste = false));
     const choice = el('div', 'actions');
     choice.append(this.allow, this.forbid);
-    this.node.append(shut, el('h2', '', 'Snow'), row('Snow in the resort', this.depth), row('New snow', this.fresh), row('Avalanche danger', this.danger, this.scale, this.why), row('Skiing off the slopes', this.off, this.offNote, choice));
+    this.node.append(windowHead('Snow', 'boarder', close), row('Snow in the resort', this.depth), row('New snow', this.fresh), row('Avalanche danger', this.danger, this.scale, this.why), row('Skiing off the slopes', this.off, this.offNote, choice));
   }
 
   update(): void {

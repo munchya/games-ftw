@@ -1,6 +1,8 @@
 import { type Goal, GOALS } from '../sim/goals';
 import type { Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
+import { icon } from './icons';
+import { windowHead } from './window';
 
 function progress(goal: Goal, resort: Resort): string {
   const have = Math.min(goal.want, goal.have(resort));
@@ -15,6 +17,7 @@ export class Goals {
   readonly node = el('section', 'money goals');
   private readonly name = el('strong');
   private readonly state = el('span');
+  private readonly bar = el('i');
   private readonly rows: { goal: Goal; row: HTMLElement; text: HTMLElement; bar: HTMLElement }[] = [];
 
   constructor(
@@ -23,11 +26,11 @@ export class Goals {
     close: () => void,
   ) {
     this.chip = button('', open, 'goal');
-    this.chip.append(this.name, this.state);
+    const track = el('div', 'track');
+    track.append(this.bar);
+    this.chip.append(icon('flag'), this.name, this.state, track);
     this.node.hidden = true;
-    const shut = button('×', close, 'close');
-    shut.setAttribute('aria-label', 'Close');
-    this.node.append(shut, el('h2', '', 'Goals'));
+    this.node.append(windowHead('Goals', resort.mountain.id, close));
     for (const goal of GOALS) {
       const row = el('div', 'gauge');
       const text = el('span');
@@ -43,8 +46,9 @@ export class Goals {
   update(): void {
     const { resort } = this;
     const next = GOALS.find(g => !resort.goals.has(g.id));
-    setText(this.name, next ? `Goal: ${next.name}` : 'All goals reached!');
+    setText(this.name, next ? next.name : 'All goals reached!');
     setText(this.state, next ? `${progress(next, resort)}, reward ${euros(next.reward)}` : 'What a resort.');
+    this.bar.style.width = `${next ? Math.min(100, (next.have(resort) / next.want) * 100) : 100}%`;
     if (this.node.hidden) return;
     for (const { goal, row, text, bar } of this.rows) {
       const done = resort.goals.has(goal.id);

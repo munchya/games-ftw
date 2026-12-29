@@ -2,14 +2,7 @@ import { type ModeName, MODES, WEEKS_IN_WINTER } from '../data/money';
 import { type Mountain, type MountainId, MOUNTAINS } from '../data/mountains';
 import type { Saved } from '../sim/resort';
 import { button, el, euros } from './dom';
-
-function screen(title: string, text: string): { shade: HTMLElement; box: HTMLElement } {
-  const shade = el('div', 'shade');
-  const box = el('section', 'screen');
-  box.append(el('h1', '', title), el('p', '', text));
-  shade.append(box);
-  return { shade, box };
-}
+import { photo } from './pics';
 
 /** The first screen: pick a mountain, then carry on with its saved resort or start a new one in either mode. */
 export function startScreen(
@@ -19,14 +12,17 @@ export function startScreen(
   carryOn: () => void,
   start: (mode: ModeName) => void,
 ): HTMLElement {
-  const { shade, box } = screen('Peak Season', 'Build your own ski resort on a real mountain.');
+  const shade = el('div', 'shade start');
+  const box = el('section', 'screen');
+  shade.append(box);
+  box.append(el('h1', '', 'Peak Season'), el('p', 'lead', 'Build your own ski resort on a real mountain.'));
   const saved = saves[mountain.id];
   const when = ({ business: { weeks } }: Saved) => `Winter ${Math.floor(weeks / WEEKS_IN_WINTER) + 1}, week ${(weeks % WEEKS_IN_WINTER) + 1}`;
   const mountains = el('div', 'mountains');
   for (const m of Object.values(MOUNTAINS)) {
     const own = saves[m.id];
     const card = button('', () => m !== mountain && pick(m.id), 'mountain');
-    card.append(el('strong', '', m.name), el('small', '', `${m.country}, ${m.level.toLowerCase()}`));
+    card.append(photo(m.id), el('strong', '', m.name), el('small', '', `${m.country}, ${m.level.toLowerCase()}`));
     if (own) card.append(el('small', 'own', when(own)));
     card.setAttribute('aria-pressed', `${m === mountain}`);
     mountains.append(card);
@@ -57,7 +53,10 @@ export function startScreen(
 }
 
 export function closedScreen(winter: number, back: () => void, leave: () => void): HTMLElement {
-  const { shade, box } = screen('The resort has closed', 'The money ran out, and the bank won’t help again. Every good boss learns from it.');
+  const shade = el('div', 'shade');
+  const box = el('section', 'screen closed');
+  shade.append(box);
+  box.append(photo('mountainRestaurant'), el('h1', '', 'The resort has closed'), el('p', '', 'The money ran out, and the bank won’t help again. Every good boss learns from it.'));
   const actions = el('div', 'actions');
   actions.append(button(`Go back to the start of winter ${winter}`, back, 'main'), button('Main menu', leave));
   box.append(actions);

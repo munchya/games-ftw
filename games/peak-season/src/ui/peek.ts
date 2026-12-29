@@ -5,6 +5,7 @@ import type { Meeting } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { el, euros } from './dom';
+import { type Pic, photo, slopePic } from './pics';
 import { fullness } from '../sim/crowding';
 import { crowd, feel } from './words';
 
@@ -12,6 +13,7 @@ export interface Peek {
   title: string;
   text: string;
   facts: string[];
+  pic?: Pic;
   /** Whether clicking shows more. */
   more: boolean;
 }
@@ -56,13 +58,13 @@ export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; din
     const { hint, room } = BUILDINGS[building.type];
     const wait = (building.opens ?? 0) - resort.business.weeks;
     const state = wait > 0 ? [`Opens in ${wait} ${wait === 1 ? 'week' : 'weeks'}`] : out?.dinner && building.type === 'restaurant' ? [`${people(out.dinner.get(id) ?? 0)} people at dinner`] : room ? [`${people(building.guests)} of ${people(room)} guests now`] : [];
-    return { title: building.name, text: `${hint}.`.replace('..', '.'), facts: [...state, ...money], more: true };
+    return { title: building.name, text: `${hint}.`.replace('..', '.'), facts: [...state, ...money], pic: building.type, more: true };
   }
   const lift = resort.lifts.find(l => l.id === id);
   if (lift) {
     const { name, capacity } = LIFTS[lift.type];
     const queue = lift.broken !== null ? (lift.crew ? 'Stopped. The repair crew is on its way.' : 'It has stopped! Click it to send the repair crew.') : resort.closing ? 'Closed for the night' : lift.queue.length > 0 ? `${people(lift.queue.length)} people waiting` : 'No queue';
-    return { title: `${lift.name}, ${name.toLowerCase()}`, text: problem ?? `Takes ${capacity.toLocaleString('en')} people an hour, ${Math.round(lift.rise)} m up.`, facts: [queue], more: true };
+    return { title: `${lift.name}, ${name.toLowerCase()}`, text: problem ?? `Takes ${capacity.toLocaleString('en')} people an hour, ${Math.round(lift.rise)} m up.`, facts: [queue], pic: lift.type, more: true };
   }
   const slope = resort.slopes.find(s => s.id === id);
   if (!slope) return null;
@@ -71,6 +73,7 @@ export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; din
     title: `${slope.name}, ${slope.color}`,
     text: slope.closed > 0 ? 'Closed because of avalanche danger, until ski patrol makes it safe.' : problem ?? `${(slope.length / 1000).toFixed(1)} km long, ${Math.round(slope.steepest * 100)}% at its steepest.`,
     facts: [`${feel(condition)}, ${Math.round(condition * 100)}%`, `${people(slope.skiers)} people on it, ${crowd(fullness(slope))}`],
+    pic: slopePic(slope),
     more: true,
   };
 }
@@ -86,12 +89,13 @@ export class PeekView {
     const key = JSON.stringify(peek);
     if (key !== this.shown) {
       this.shown = key;
-      const { title, text, facts, more } = peek;
-      this.node.replaceChildren(el('strong', '', title), el('span', '', text), ...facts.map(f => el('b', '', f)), ...(more ? [el('small', '', 'Click for more')] : []));
+      const { title, text, facts, pic, more } = peek;
+      this.node.classList.toggle('plain', !pic);
+      this.node.replaceChildren(...(pic ? [photo(pic)] : []), el('strong', '', title), el('span', '', text), ...facts.map(f => el('b', '', f)), ...(more ? [el('small', '', 'Click for more')] : []));
     }
     const { offsetWidth, offsetHeight } = this.node;
     const x = cursor.x + 20 + offsetWidth > room.clientWidth - 8 ? cursor.x - offsetWidth - 14 : cursor.x + 20;
-    const y = Math.max(8, Math.min(cursor.y + 16, room.clientHeight - offsetHeight - 84));
+    const y = Math.max(8, Math.min(cursor.y + 16, room.clientHeight - offsetHeight - 104));
     this.node.style.transform = `translate(${Math.round(Math.max(8, x))}px, ${Math.round(y)}px)`;
   }
 }

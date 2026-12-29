@@ -7,6 +7,8 @@ import { LIFT_COSTS, RUNNING, SERVICE } from '../data/money';
 import { fullness } from '../sim/crowding';
 import type { Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
+import { type Pic, photo } from './pics';
+import { windowHead } from './window';
 
 interface Gauge {
   used: number;
@@ -129,22 +131,21 @@ export class ResortPanel {
     build: (type: BuildingType) => void,
   ) {
     this.node.hidden = true;
-    const shut = button('×', close, 'close');
-    shut.setAttribute('aria-label', 'Close');
-    this.node.append(shut, el('h2', '', 'Resort'));
+    this.node.append(windowHead('Resort', 'luxuryHotel', close));
     for (const spec of SPECS) {
-      const row = el('div', 'gauge');
+      const row = el('div', 'gauge pictured');
       const text = el('span');
       const bar = el('i');
       const track = el('div', 'track');
       track.append(bar);
       const note = el('small');
-      const add = button('+', () => build(spec.more), 'add');
+      const add = button('', () => build(spec.more), 'add');
+      add.append(photo(spec.more), el('b', '', '+'));
       add.title = `Build: ${BUILDINGS[spec.more].name}`;
       add.setAttribute('aria-label', add.title);
       // A lift is serviced and a slope made wider, not built.
-      add.hidden = spec.name === 'Lifts' || spec.name === 'Fullest slope';
-      row.append(el('strong', '', spec.name), text, add, track, note);
+      const plain: Pic | null = spec.name === 'Lifts' ? 'chair' : spec.name === 'Fullest slope' ? 'red' : null;
+      row.append(plain ? photo(plain, 'thumb') : add, el('strong', '', spec.name), text, track, note);
       this.rows.push({ spec, text, bar, note, row });
       this.node.append(row);
     }

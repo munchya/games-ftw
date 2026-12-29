@@ -74,6 +74,7 @@ finishes a slope.
 - `src/sim`: the rules, in meters, with no drawing or browser code
 - `src/view`: the 3D mountain and everything on it
 - `src/ui`: tools, menus, money window, screens and saving
+- `src/pics`: the photos in the menus, taken in the game itself. Take new ones when a model changes
 - `tools/places.mjs`: where the four maps are
 - `tools/fetch-terrain.mjs`: makes the height files
 - `tools/fetch-map.mjs`: makes the files with forests, rock, lakes, streams, roads and houses
@@ -90,3 +91,5 @@ contributors. The `-land.bin` and `-map.json` files in `src/data/terrain` are ma
 
 This game is not connected to the real resorts. Names of ski equipment belong to their owners, who have nothing to do with this
 game; they are written in plain letters, on patterns made up for the game.
+
+The lettering is Sofia Sans, under the SIL Open Font License ([src/fonts/OFL.txt](src/fonts/OFL.txt)).

@@ -3,6 +3,9 @@ import { RACES, type RaceKind } from '../data/race';
 import { inWeeks, raceKind, raceSlope } from '../sim/events';
 import type { Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
+import { icon } from './icons';
+import { photo, setPhoto } from './pics';
+import { windowHead } from './window';
 
 /** The next event, in sight while there is one, and a window to prepare for it. */
 export class EventPanel {
@@ -11,6 +14,7 @@ export class EventPanel {
   private readonly name = el('strong');
   private readonly state = el('span');
   private readonly title = el('h2');
+  private readonly pic = photo('black');
   private readonly hint = el('p');
   private readonly list = el('ul', 'wishes');
   private readonly pay = el('p');
@@ -27,10 +31,8 @@ export class EventPanel {
     race: (slope: number, kind: RaceKind) => void,
   ) {
     this.chip = button('', open, 'goal event');
-    this.chip.append(this.name, this.state);
+    this.chip.append(icon('event'), this.name, this.state);
     this.node.hidden = true;
-    const shut = button('×', close, 'close');
-    shut.setAttribute('aria-label', 'Close');
     this.yes = button('', () => setText(this.problem, resort.events.accept() ?? ''), 'main');
     this.no = button('No, thanks', () => {
       resort.events.decline();
@@ -42,7 +44,7 @@ export class EventPanel {
     }, 'main');
     const answers = el('div', 'actions');
     answers.append(this.yes, this.no, this.go);
-    this.node.append(shut, this.title, this.hint, this.list, this.pay, this.problem, answers);
+    this.node.append(windowHead(this.title, this.pic, close), this.hint, this.list, this.pay, this.problem, answers);
   }
 
   update(): void {
@@ -62,11 +64,12 @@ export class EventPanel {
     setText(this.state, next.accepted ? `${ready} of ${wishes.length} things ready` : `It is ${when}. Do you want it?`);
     if (this.node.hidden) return;
     setText(this.title, name);
+    setPhoto(this.pic, next.kind === 'race' ? 'black' : this.resort.mountain.id);
     setText(this.hint, `${hint} It is ${when}.`);
     const key = JSON.stringify(wishes);
     if (key !== this.shown) {
       this.shown = key;
-      this.list.replaceChildren(...wishes.map(({ text, ok }) => el('li', ok ? 'ok' : '', `${ok ? '✓' : '○'} ${text}`)));
+      this.list.replaceChildren(...wishes.map(({ text, ok }) => el('li', ok ? 'ok' : '', text)));
     }
     setText(this.pay, `${next.ready ? 'This was ready when it began.' : 'All of this has to be ready when that week begins.'} With everything ready you get ${euros(events.reward(next.kind))}, and more guests for ${fame} weeks.`);
     this.yes.hidden = this.no.hidden = next.accepted;

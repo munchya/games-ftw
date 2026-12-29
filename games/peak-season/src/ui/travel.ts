@@ -3,6 +3,8 @@ import { CROWD } from '../data/guests';
 import { TRAIN, type Way } from '../data/travel';
 import type { Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
+import { icon } from './icons';
+import { windowHead } from './window';
 
 const people = (skiers: number): string => Math.round(skiers * CROWD.each).toLocaleString('en');
 
@@ -28,11 +30,9 @@ export class TravelPanel {
     build: (type: BuildingType) => void,
   ) {
     this.node.hidden = true;
-    const shut = button('×', close, 'close');
-    shut.setAttribute('aria-label', 'Close');
-    this.node.append(shut, el('h2', '', 'Getting here'), this.summary);
+    this.node.append(windowHead('Getting here', 'station', close), this.summary);
     const add = (way: Way, name: string, more: () => void, less: (() => void) | null) => {
-      const row = el('div', 'gauge');
+      const row = el('div', 'gauge pictured');
       const text = el('span');
       const bar = el('i');
       const track = el('div', 'track');
@@ -42,7 +42,7 @@ export class TravelPanel {
       const moreButton = button('', more);
       const lessButton = less && button('Cancel', less);
       actions.append(moreButton, ...(lessButton ? [lessButton] : []));
-      row.append(el('strong', '', name), text, track, note, actions);
+      row.append(icon(way), el('strong', '', name), text, track, note, actions);
       this.rows.push({ way, name, text, bar, note, more: moreButton, less: lessButton });
       this.node.append(row);
     };

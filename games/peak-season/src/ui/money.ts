@@ -2,6 +2,7 @@ import { CAMPAIGN, type Level, LOAN_STEP, PRICES, RESCUE } from '../data/money';
 import { type Books, COSTS, INCOME, type Line, profit } from '../sim/business';
 import type { Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
+import { windowHead } from './window';
 
 const LINES: Record<Line, string> = {
   passes: 'Ski passes', rooms: 'Hotel rooms', food: 'Food', rental: 'Ski rental', lessons: 'Lessons', events: 'Events',
@@ -34,9 +35,7 @@ export class MoneyPanel {
     const { business } = resort;
     const { node } = this;
     node.hidden = true;
-    const shut = button('×', close, 'close');
-    shut.setAttribute('aria-label', 'Close');
-    node.append(shut, el('h2', '', 'Money'));
+    node.append(windowHead('Money', 'familyHotel', close));
 
     const { min, max, step } = PRICES.pass;
     const change = (by: number) => () => {
