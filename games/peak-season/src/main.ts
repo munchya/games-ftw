@@ -1,4 +1,4 @@
-import { Euler, Group, Matrix4, Quaternion, Vector3 } from 'three';
+import { Group, Vector3 } from 'three';
 import { ClickTracker } from '../../shared/clicks';
 import { Loop } from '../../shared/loop';
 import { BUILDINGS } from './data/buildings';
@@ -48,7 +48,7 @@ import { PowderView } from './view/powder';
 import { createStage, type Stage } from './view/scene';
 import { NightlifeView } from './view/nightlife';
 import { TownlifeView } from './view/townlife';
-import { type Before, type CloseUp, glide, SkierViews } from './view/skiers';
+import { aboard, type Before, type CloseUp, glide, SkierViews } from './view/skiers';
 import { dayPart, daylight, smooth } from './view/sky';
 import { SlopeViews } from './view/slopes';
 import { TravelView } from './view/travel';
@@ -66,7 +66,6 @@ import { Ghost } from './view/ghost';
 import { Podium } from './view/podium';
 import type { Clothes } from './view/riders';
 import type { Choice, Compare } from './ui/ride';
-import { LIFE } from './view/skiers';
 
 const root = document.querySelector<HTMLElement>('#stage')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -394,8 +393,8 @@ class Session {
     const steep = Math.atan2(lift.rise, lift.length);
     const cabin = lift.type === 'gondola';
     const stance: Stance = { gear: gear === 'board' ? 'board' : 'skis', low: 0.05, lean: 0, time: close.clock, ...(seat.sits ? { sit: 1 } : {}) };
-    const at = seat.sits ? seat.at.clone().setY(seat.at.y - 0.42 * LIFE) : new Vector3(seat.at.x, (floor + 0.1) * SCALE, seat.at.z);
-    const matrix = new Matrix4().compose(at, new Quaternion().setFromEuler(new Euler(seat.sits ? 0 : -steep, seat.turn, seat.sway, 'YXZ')), new Vector3().setScalar(LIFE));
+    const matrix = aboard(seat, floor, steep);
+    const at = new Vector3().setFromMatrixPosition(matrix);
     view.aboard(cabin || up.there || gear === 'sledge' ? null : { matrix, stance }, seconds, dark, () => this.skiers.update(resort, this.lifts, close.clock, CLOSE, close));
     if (up.there) up.look += seconds * 0.12;
     const away = up.there ? 48 : cabin ? 9 : 4.4;

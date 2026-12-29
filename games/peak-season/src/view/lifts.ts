@@ -111,8 +111,8 @@ export class LiftModel {
     return this.phase(time);
   }
 
-  /** Where a guest sits: on the nearest chair, and how large to draw them. `taken` counts who sits on each. `down` riders come back on the other side. */
-  seat(done: number, down: boolean, time: number, taken: Map<string, number>): { at: THREE.Vector3; turn: number; size: number; sits: boolean; sway: number } {
+  /** Where a guest sits: on the nearest chair, and how large to draw them. `taken` counts who sits on each, and on a `full` one they share a place with somebody. `down` riders come back on the other side. */
+  seat(done: number, down: boolean, time: number, taken: Map<string, number>): { at: THREE.Vector3; turn: number; size: number; sits: boolean; sway: number; full: boolean } {
     const { type, length } = this.plan;
     const gap = length / this.perSide;
     const phase = this.phase(time);
@@ -120,13 +120,13 @@ export class LiftModel {
     const at = this.cable(down ? length - chair * gap - phase : chair * gap + phase, down ? -1 : 1);
     const seats = SEATS[type];
     const turn = this.angle + (down ? Math.PI : 0);
-    if (!seats) {
-      at.y -= type === 'gondola' ? 0.15 : 0.14;
-      return { at, turn, size: 1, sits: false, sway: 0 };
-    }
-    const key = `${this.id}|${chair}`;
+    const key = `${this.id}|${chair}|${down}`;
     const before = taken.get(key) ?? 0;
     taken.set(key, before + 1);
+    if (!seats) {
+      at.y -= type === 'gondola' ? 0.15 : 0.14;
+      return { at, turn, size: 1, sits: false, sway: 0, full: before > 0 };
+    }
     // From the middle outward.
     const place = before % seats.count;
     const offset = ((seats.count % 2 ? Math.ceil(place / 2) : Math.floor(place / 2) + 0.5) * (place % 2 ? -1 : 1)) * seats.gap * this.size;
@@ -137,7 +137,7 @@ export class LiftModel {
     at.x += this.right.x * across;
     at.z += this.right.z * across;
     at.y -= below;
-    return { at, turn, size: this.size, sits: true, sway };
+    return { at, turn, size: this.size, sits: true, sway, full: before >= seats.count };
   }
 
   /** How far a chair leans to its side, as an angle. */

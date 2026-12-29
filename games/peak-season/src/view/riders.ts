@@ -321,6 +321,10 @@ export class Riders {
   get all(): THREE.InstancedMesh[] {
     return [...this.meshes, ...this.under];
   }
+  /** Whether there is no room for anybody else. */
+  get full(): boolean {
+    return this.people >= this.most;
+  }
   /** How well a ghost can be seen, 0 to 1. */
   set shown(part: number) {
     if (this.veil) this.veil.opacity = part;
@@ -383,14 +387,14 @@ export class Riders {
     const breath = Math.sin(time * 5.2) * 0.012 * (1 - low);
     const high = 0.92 - low * (onBoard ? 0.4 : 0.36) - Math.abs(lean) * 0.14 - air * 0.16 - grab * 0.2 + breath + cheer * Math.abs(Math.sin(time * 5.5)) * 0.05;
     // On a board everything is turned sideways: the feet are along it, and the chest looks across.
-    const spin = onBoard ? 1.12 : 0;
+    const spin = onBoard ? 1.12 * (1 - sit * 0.75) : 0;
     const around = new THREE.Quaternion().setFromAxisAngle(UP, spin);
     const side = vec(1, 0, 0).applyQuaternion(around);
     const front = vec(0, 0, 1).applyQuaternion(around);
     const tilt = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean);
 
     const feet = [-1, 1].map(s => {
-      if (onBoard) return vec(0, 0.02, s * 0.26 + sit * 0.24).applyQuaternion(tilt);
+      if (onBoard) return vec(0, 0.02, s * 0.26 + sit * 0.36).applyQuaternion(tilt);
       // The inner ski is a bit ahead, and the inner leg is bent more.
       const apart = 0.13 + low * 0.03 + Math.abs(lean) * 0.07 + wedge * 0.17;
       const foot = vec(s * apart, 0, -s * lean * 0.16);

@@ -68,6 +68,13 @@ const PUFF_LIFE = 0.55;
 
 /** Units to a meter for people close by, who are a little larger than in real life. */
 export const LIFE = SCALE * 1.18;
+/** Puts someone with joints onto a lift: on their seat, or standing in the snow on a tow lift, where `floor` is the height of the ground and `steep` how much it climbs. */
+export const aboard = (seat: { at: THREE.Vector3; turn: number; sway: number; sits: boolean }, floor: number, steep: number): THREE.Matrix4 =>
+  new THREE.Matrix4().compose(
+    seat.sits ? seat.at.clone().setY(seat.at.y - 0.42 * LIFE) : new THREE.Vector3(seat.at.x, (floor + 0.1) * SCALE, seat.at.z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(seat.sits ? 0 : -steep, seat.turn, seat.sway, 'YXZ')),
+    new THREE.Vector3().setScalar(LIFE),
+  );
 const smoothstep = (v: number): number => {
   const f = Math.min(1, Math.max(0, v));
   return f * f * (3 - 2 * f);
@@ -234,6 +241,16 @@ export class SkierViews {
       this.last.set(guest.id, { x, z, turn: angle });
       // Inside a cabin, a bus or a restaurant.
       if (guest.doing === 'eating' || guest.bus || riding?.lift.type === 'gondola') continue;
+      // From close by, nobody sits inside somebody else.
+      if (close && seat?.full) continue;
+      if (close && (seat || guest.doing === 'queuing') && !close.riders.full && Math.hypot(position.x / SCALE - close.at.x, position.z / SCALE - close.at.z) < JOINTED) {
+        // The same body and size as the player has.
+        const place = seat ?? { at: position, turn: angle, sway: 0, sits: false };
+        const floor = terrain.height(position.x / SCALE, position.z / SCALE);
+        const steep = seat && riding ? Math.atan2(riding.lift.rise, riding.lift.length) : 0;
+        close.riders.add(aboard(place, floor, steep), { gear: board ? 'board' : 'skis', low: 0.05, lean: 0, time: close.clock + guest.lane * 9, sit: seat?.sits ? 1 : 0 }, clothesFor(guest.id * 5));
+        continue;
+      }
       const drawn = seat ? Math.min(size, seat.sits ? seat.size : size) : size;
       matrix.compose(position, turn.setFromEuler(euler.set(pitch, angle, roll)), scale.setScalar(drawn));
       const crowd = sits ? this.sledging
