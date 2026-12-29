@@ -7,6 +7,7 @@ import { along, smoothPath } from '../sim/slope';
 import { distance, type Point, type Terrain } from '../sim/terrain';
 import { car, church, cottage, HOUSES, lamp, PROPS } from './houses';
 import { grained } from './grain';
+import { mark } from './solids';
 import { onGround, strip } from './strips';
 import { dispose, SCALE, snowyToy, toy } from './world';
 
@@ -103,7 +104,7 @@ export class VillageView {
     this.cars = new THREE.InstancedMesh(car(), toy, CARS);
     this.cars.frustumCulled = false;
     for (let i = 0; i < CARS; i++) this.cars.setColorAt(i, new THREE.Color(CAR_COLORS[i % CAR_COLORS.length]));
-    this.group.add(this.cars);
+    this.group.add(mark(this.cars, 'moving'));
     this.smoke = new THREE.InstancedMesh(
       new THREE.IcosahedronGeometry(0.026, 2),
       new THREE.MeshStandardMaterial({ color: 0xdfe5ee, transparent: true, opacity: 0.2, depthWrite: false }),

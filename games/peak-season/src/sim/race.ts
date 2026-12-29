@@ -53,8 +53,13 @@ export const raceable = (slope: Pick<SlopeState, 'length' | 'use'>, kind: RaceKi
 /** Meters that a course keeps away from towers of lifts, and along the slope how far gates move for one. */
 const CLEAR = { slalom: { away: 4.6, reach: 110, tight: 24 }, downhill: { away: 9.5, reach: 230, tight: 100 } };
 
+/** What a course has to go around. A tower is small, a station has a size in meters around its middle. */
+export interface InTheWay extends Point {
+  r?: number;
+}
+
 /** The same slope always gets the same course. `towers` are what stands in the way. */
-export function courseOn(slope: Pick<SlopeState, 'id' | 'path' | 'length' | 'width'>, kind: RaceKind, towers: readonly Point[] = []): Course {
+export function courseOn(slope: Pick<SlopeState, 'id' | 'path' | 'length' | 'width'>, kind: RaceKind, towers: readonly InTheWay[] = []): Course {
   const { path, length, width } = slope;
   const { gap, aside, width: wide, most } = RACES[kind];
   const random = seeded(slope.id * 31 + Math.round(length) + (kind === 'slalom' ? 7 : 0));
@@ -91,10 +96,11 @@ export function courseOn(slope: Pick<SlopeState, 'id' | 'path' | 'length' | 'wid
   const run = (g: Gate) => (g.side ? g.poles[0] + g.side * 1.15 : (g.from + g.to) / 2);
   for (const tower of towers) {
     const { at, away } = closest(path, tower);
-    if (away > width / 2 + 6 || at < start || at > finish) continue;
+    if (away > width / 2 + (tower.r ?? 6) || at < start || at > finish) continue;
     const f = frame(path, at);
     const aside = (tower.x - f.x) * f.rx + (tower.z - f.z) * f.rz;
-    const { away: free, reach, tight } = CLEAR[kind];
+    const { away: small, reach, tight } = CLEAR[kind];
+    const free = tower.r ? tower.r + 3 : small;
     const near = gates.filter(g => !g.finish && Math.abs(g.at - at) < reach);
     // All of them go to the side with more room.
     const way = aside > 0 ? -1 : 1;

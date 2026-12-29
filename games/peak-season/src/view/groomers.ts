@@ -4,6 +4,7 @@ import { along } from '../sim/slope';
 import type { Terrain } from '../sim/terrain';
 import { groomer } from './houses';
 import { SCALE, toy } from './world';
+import { mark } from './solids';
 
 const MOST = 24;
 
@@ -30,6 +31,7 @@ export class GroomerViews {
   );
 
   constructor(private readonly terrain: Terrain) {
+    mark(this.group, 'moving');
     for (const mesh of [this.machines, this.beams]) {
       mesh.frustumCulled = false;
       mesh.count = 0;

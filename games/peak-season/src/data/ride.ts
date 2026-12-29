@@ -21,16 +21,26 @@ export const RIDE = {
   /** Landing harder than this, or hitting something faster than this, ends in the snow. */
   land: 21,
   crash: 4,
+  /** Meters per second away from what was hit. */
+  back: 5,
   fall: 2.1,
-  /** Seconds after a fall in which nothing can be hit, to get away from the tree. */
-  safe: 1.4,
+  /** Seconds after a fall in which nobody else can be hit, and a soft bump is not the next fall. */
+  safe: 3,
   /** The shape of a jump in a snow park, in meters: along the way, and how high it is there. Its edge is the last point. */
   jumpShape: [[-13.5, 0], [-6.75, 1.2], [0, 3.8], [6.75, 6.1]] as [number, number][],
   jumpWidth: 16,
+  /** What stands where a snow park has rails: a wide box and a narrow rail, each with snow to get onto it. Meters to the left of the middle, and half their width. */
+  rails: [
+    { aside: 2.4, half: 0.75, shape: [[-9, 0], [-6, 0.55], [6, 0.55]] },
+    { aside: -2.4, half: 0.4, shape: [[-9, 0], [-6, 0.6], [6, 0.6]] },
+  ] as { aside: number; half: number; shape: [number, number][] }[],
+  /** Meters: a side higher than this is a wall, and nobody moves farther than this without looking for things in the way. */
+  step: 0.35,
+  reach: 0.28,
+  /** Meters before the end of a slope where the way down is over, in front of the lift. */
+  finish: 38,
   /** How close to the middle of someone else counts as running into them. */
   person: 0.75,
-  /** Meters around a tower of a lift in which nobody gets through. */
-  tower: 2.6,
   /** Meters to the sides that a slope's snow reaches over its edge. */
   edge: 4,
 };

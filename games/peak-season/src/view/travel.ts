@@ -4,6 +4,7 @@ import { along, type PathPoint } from '../sim/slope';
 import type { Terrain } from '../sim/terrain';
 import { onGround, strip } from './strips';
 import { box, dispose, GLASS, merged, painted, SCALE, toy } from './world';
+import { mark } from './solids';
 
 const COACHES = 4;
 const BUSES = 6;
@@ -67,7 +68,7 @@ export class TravelView {
     private readonly resort: Resort,
   ) {
     this.sky = Math.max(...terrain.heights) * SCALE + 9;
-    this.group.add(...this.coaches, ...this.buses, ...this.skiBuses, this.plane);
+    this.group.add(...[...this.coaches, ...this.buses, ...this.skiBuses, this.plane].map(m => mark(m, 'moving')));
   }
 
   sync(): void {
@@ -100,7 +101,7 @@ export class TravelView {
       marker.updateMatrix();
       ties.setMatrixAt(i, marker.matrix);
     }
-    track.add(ties);
+    track.add(mark(ties, 'soft'));
     this.track = track;
     this.group.add(track);
   }

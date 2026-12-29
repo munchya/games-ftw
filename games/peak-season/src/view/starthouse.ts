@@ -7,6 +7,7 @@ import { banner, clockFace } from './prints';
 import { type Clothes, clothesFor, type Stance } from './riders';
 import { ABOVE } from './slopes';
 import { bone, box, dispose, merged, SCALE, toy } from './world';
+import { mark } from './solids';
 
 const FRAME = 0xd9dee7;
 const NAVY = 0x1b3f94;
@@ -71,7 +72,8 @@ export class StartHouse {
 
     this.wand.position.set(BAR.half, BAR.high, BAR.ahead);
     this.wand.castShadow = true;
-    house.add(this.wand);
+    // It opens by itself.
+    house.add(mark(this.wand, 'soft'));
 
     const face = (this.face = clockFace());
     const lit = new THREE.MeshBasicMaterial({ map: face.map });
@@ -157,7 +159,8 @@ export class StartHouse {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.receiveShadow = true;
     mesh.castShadow = true;
-    return mesh;
+    // Skis stand on it.
+    return mark(mesh, 'soft');
   }
 
   /** The seconds left, or null once the race is on. */

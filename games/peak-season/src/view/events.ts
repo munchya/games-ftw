@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { EventKind } from '../data/events';
 import { raceKind, raceSlope } from '../sim/events';
-import { type Course, courseOn, frame } from '../sim/race';
+import { type Course, courseOn, frame, type InTheWay } from '../sim/race';
 import { climb, unbuilt } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
@@ -10,6 +10,7 @@ import { Helicopter } from './machines';
 import { People } from './people';
 import { Crowd, FIGURES } from './figures';
 import { box, dispose, GLASS, merged, SCALE, toy } from './world';
+import { mark } from './solids';
 
 const CROWD = 90;
 const RACERS = 4;
@@ -47,7 +48,7 @@ export class EventView {
   constructor(
     private readonly resort: Resort,
     private readonly taken: () => { at: Point; room: number }[],
-    private readonly towers: () => Point[],
+    private readonly towers: () => InTheWay[],
   ) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BURSTS * SPARKS * 3), 3));
@@ -55,7 +56,7 @@ export class EventView {
     this.sparks = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.09, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
     this.sparks.frustumCulled = this.sparks.visible = false;
     this.sparks.renderOrder = 7;
-    this.group.add(this.things, this.people.group, ...this.racers.meshes, this.copter.group, this.sparks, this.light);
+    this.group.add(this.things, ...[this.people.group, ...this.racers.meshes, this.copter.group].map(m => mark(m, 'moving')), this.sparks, this.light);
   }
 
   /** Free, flat ground close to the square. */

@@ -161,6 +161,17 @@ test('the computer also gets down where a tower pushes the gates to one side', (
   }
 });
 
+test('a course also goes around the station of another lift on the slope', () => {
+  for (const kind of ['slalom', 'downhill'] as const) {
+    const station = { ...spotOn(slope.path, slope.length * 0.6, 10), r: 13 };
+    const course = courseOn(slope, kind, [station]);
+    const near = [];
+    for (let at = course.start; at < course.finish; at += 2) near.push(Math.hypot(spotOn(course.path, at, course.line(at)).x - station.x, spotOn(course.path, at, course.line(at)).z - station.z));
+    expect(Math.min(...near)).toBeGreaterThan(13);
+    expect(clean(course, rideWorld(resort, p => (Math.hypot(p.x - station.x, p.z - station.z) < 12 ? { x: station.x, z: station.z, r: 12 } : null)))).not.toBeNull();
+  }
+});
+
 describe('the start', () => {
   const course = courseOn(slope, 'slalom');
   const hill = startHill(course, resort.terrain);

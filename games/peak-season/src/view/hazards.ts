@@ -5,6 +5,7 @@ import { along, type PathPoint } from '../sim/slope';
 import { distance, type Point } from '../sim/terrain';
 import { Helicopter, snowmobile } from './machines';
 import { box, dispose, merged, painted, SCALE, toy } from './world';
+import { mark } from './solids';
 
 const PUFFS = 420;
 const SLIDE_SECONDS = 6;
@@ -39,6 +40,8 @@ export class HazardView {
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
   constructor(private readonly resort: Resort) {
+    // Barriers come and go.
+    mark(this.group, 'moving');
     this.group.add(this.crew, this.patrol, this.puffs, this.copter.group);
     for (const mesh of [this.crew, this.patrol, this.puffs]) {
       mesh.frustumCulled = false;

@@ -1,4 +1,3 @@
-import { BUILDINGS } from '../data/buildings';
 import { RIDE, SURFACES } from '../data/ride';
 import { closest } from './network';
 import type { Resort, SlopeState } from './resort';
@@ -28,12 +27,16 @@ export interface Surface {
 /** Something to run into: a tree, a rock, a house or someone else on skis. */
 export interface Obstacle extends Point {
   r: number;
+  /** The way out of it, if that is not straight away from its middle. */
+  nx?: number;
+  nz?: number;
   /** Which guest it is. */
   person?: number;
 }
 
-/** A jump, and the unit vector toward its edge. */
+/** A jump or a rail, and the unit vector down the slope. */
 export interface Kicker extends Point {
+  rail?: boolean;
   dx: number;
   dz: number;
 }
@@ -41,7 +44,8 @@ export interface Kicker extends Point {
 export interface RideWorld {
   terrain: Terrain;
   surface(p: Point): Surface;
-  obstacle(p: Point): Obstacle | null;
+  /** `y` is the height of the skis above the sea. */
+  obstacle(p: Point & { y?: number }): Obstacle | null;
   /** Meters that a jump of a snow park rises above the ground here. */
   ramp(p: Point): number;
 }
@@ -50,18 +54,20 @@ const mix = (a: number, b: number, f: number): number => a + (b - a) * f;
 const clamp = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));
 
 /** How high a jump is at a spot. */
-export function rampAt({ x, z, dx, dz }: Kicker, p: Point): number {
-  const shape = RIDE.jumpShape;
+export function rampAt({ x, z, dx, dz, rail }: Kicker, p: Point): number {
   const [ahead, aside] = [(p.x - x) * dx + (p.z - z) * dz, (p.x - x) * dz - (p.z - z) * dx];
-  if (Math.abs(aside) > RIDE.jumpWidth / 2) return 0;
+  if (rail) return Math.max(0, ...RIDE.rails.map(({ aside: at, half, shape }) => (Math.abs(aside - at) > half ? 0 : profile(shape, ahead))));
+  return Math.abs(aside) > RIDE.jumpWidth / 2 ? 0 : profile(RIDE.jumpShape, ahead);
+}
+function profile(shape: readonly [number, number][], ahead: number): number {
   const i = shape.findIndex(([at], k) => k > 0 && ahead <= at && ahead >= shape[k - 1][0]);
   if (i < 0) return 0;
   const [[a, low], [b, high]] = [shape[i - 1], shape[i]];
   return mix(low, high, (ahead - a) / (b - a));
 }
 
-/** The resort as someone on skis meets it. `natural` finds trees and rocks. */
-export function rideWorld(resort: Resort, natural: (p: Point) => Obstacle | null, kickers: Kicker[] = []): RideWorld {
+/** The resort as someone on skis meets it. `solid` finds what is in the way. */
+export function rideWorld(resort: Resort, solid: RideWorld['obstacle'], kickers: Kicker[] = []): RideWorld {
   const { terrain, land } = resort;
   return {
     terrain,
@@ -88,14 +94,7 @@ export function rideWorld(resort: Resort, natural: (p: Point) => Obstacle | null
         onSlope,
       };
     },
-    obstacle(p) {
-      const found = natural(p);
-      if (found) return found;
-      const house = land?.houseNear(p, 1);
-      if (house) return { x: house.x, z: house.z, r: Math.hypot(house.w, house.d) / 2 + 1 };
-      const building = resort.buildings.find(b => Math.hypot(b.at.x - p.x, b.at.z - p.z) < BUILDINGS[b.type].radius * 0.7);
-      return building ? { ...building.at, r: BUILDINGS[building.type].radius * 0.7 + 1 } : null;
-    },
+    obstacle: solid,
     ramp: p => kickers.reduce((high, k) => Math.max(high, rampAt(k, p)), 0),
   };
 }
@@ -137,8 +136,8 @@ export class Ride {
   tucked = false;
   /** Meters above the ground on a jump of a snow park. */
   ramp = 0;
-  /** Where someone who hit something slides to, clear of it, and which way they get up. */
-  private clear: (Point & { heading: number | null }) | null = null;
+  /** Seconds they have been standing in front of something. */
+  private stood = 0;
   /** Right after a start only the poles give speed. */
   gentle = false;
   /** Pushing with both poles: 0 is arms in front, 1 is all the way back. Null while nobody pushes. */
@@ -204,18 +203,10 @@ export class Ride {
       this.edge *= slow;
       this.skid = this.speed * 0.5;
       this.move(seconds, false);
-      if (this.clear) {
-        const near = 1 - Math.exp(-seconds * 3.2);
-        this.x += (this.clear.x - this.x) * near;
-        this.z += (this.clear.z - this.z) * near;
-        this.y = world.terrain.height(this.x, this.z);
-      }
       if (this.fallen <= 0) {
         this.fallen = this.vx = this.vz = this.skid = 0;
         this.safe = RIDE.safe;
-        if (this.clear?.heading != null) this.heading = this.clear.heading;
-        else if (Math.hypot(gx, gz) > 0.02) this.heading = Math.atan2(-gx, -gz);
-        this.clear = null;
+        this.heading = this.wayOut(gx, gz);
       }
       return;
     }
@@ -248,44 +239,127 @@ export class Ride {
       this.vz = fz * ahead - fx * aside;
     } else this.skid = 0;
     this.top = Math.max(this.top, this.speed);
+    const [x, z] = [this.x, this.z];
     this.move(seconds, input.jump);
+    // Between walls the skis turn to where there is a way out.
+    this.stood = input.brake || Math.hypot(this.x - x, this.z - z) > seconds * 0.7 ? 0 : this.stood + seconds;
+    if (this.stood > 1.2) {
+      this.heading = this.wayOut(gx, gz);
+      this.vx = this.vz = this.stood = 0;
+    }
+  }
+
+  /** What stops someone at a spot: a thing, or the side of a jump that is too high to step onto. */
+  private blocked(x: number, z: number): Obstacle | null {
+    const { world } = this;
+    const ground = world.terrain.height(x, z);
+    const ramp = world.ramp({ x, z });
+    const y = this.air ? this.y : ground + ramp;
+    if (ramp - this.ramp > RIDE.step && this.y < ground + ramp - RIDE.step) {
+      const d = 0.6;
+      const [rx, rz] = [world.ramp({ x: x + d, z }) - world.ramp({ x: x - d, z }), world.ramp({ x, z: z + d }) - world.ramp({ x, z: z - d })];
+      const steep = Math.hypot(rx, rz);
+      return { x, z, r: 0, ...(steep > 0 ? { nx: -rx / steep, nz: -rz / steep } : {}) };
+    }
+    const hit = world.obstacle({ x, z, y });
+    return hit?.person !== undefined && (this.safe > 0 || this.fallen > 0 || y > ground + 2.2) ? null : hit;
+  }
+
+  /** Where to go on after a fall: down the hill if nothing is in the way there. */
+  private wayOut(gx: number, gz: number): number {
+    const down = Math.hypot(gx, gz) > 0.02 ? Math.atan2(-gx, -gz) : this.heading;
+    let [best, most] = [down, -Infinity];
+    for (let i = 0; i < 24; i++) {
+      const way = down + (i * Math.PI) / 12;
+      let free = 0;
+      while (free < 10 && !this.blocked(this.x + Math.sin(way) * (free + 0.4), this.z + Math.cos(way) * (free + 0.4))) free += 0.4;
+      const good = free / 10 + Math.cos(way - down) * 0.6;
+      if (good > most) [best, most] = [way, good];
+    }
+    return best;
+  }
+
+  /** Out of whatever is around them, by the shortest way. */
+  private free(): void {
+    if (!this.blocked(this.x, this.z)) return;
+    for (let far = 0.15; far < 25; far *= 1.25) {
+      for (let i = 0; i < 16; i++) {
+        const [x, z] = [this.x + Math.sin((i * Math.PI) / 8) * far, this.z + Math.cos((i * Math.PI) / 8) * far];
+        if (this.blocked(x, z)) continue;
+        [this.x, this.z] = [x, z];
+        return;
+      }
+    }
+  }
+
+  /** Against something: over it goes when it was fast, and along it when it only was a touch. */
+  private bump(hit: Obstacle, seconds: number): void {
+    const { speed } = this;
+    let [nx, nz] = [hit.nx ?? this.x - hit.x, hit.nz ?? this.z - hit.z];
+    const long = Math.hypot(nx, nz);
+    [nx, nz] = long > 1e-6 ? [nx / long, nz / long] : [-Math.sin(this.heading), -Math.cos(this.heading)];
+    const into = -(this.vx * nx + this.vz * nz);
+    // It came to them, or they came down in it.
+    this.free();
+    if (this.fallen > 0) {
+      this.vx = this.vz = 0;
+      return;
+    }
+    if (hit.person !== undefined ? speed > RIDE.crash : into > (this.safe > 0 ? RIDE.crash * 2.5 : RIDE.crash)) {
+      if (hit.person !== undefined) this.met = hit.person;
+      this.tumble(0);
+      // Thrown back a little, which leaves room to get past it.
+      [this.vx, this.vz] = [nx * RIDE.back, nz * RIDE.back];
+      return;
+    }
+    if (hit.person !== undefined) this.safe = 0.8;
+    if (into > 0) {
+      this.vx += nx * into;
+      this.vz += nz * into;
+    }
+    // The skis turn along it, so nobody gets stuck in front of a wall.
+    const [hx, hz] = [Math.sin(this.heading), Math.cos(this.heading)];
+    if (hx * nx + hz * nz < 0.1) {
+      const side = hx * nz - hz * nx >= 0 ? 1 : -1;
+      const want = Math.atan2(nz * side + nx * 0.2, -nx * side + nz * 0.2);
+      const off = Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading));
+      this.heading += clamp(off, -5 * seconds, 5 * seconds);
+    }
+    // Along it, or as little away from it as there is room for.
+    const pace = this.speed;
+    const [tx, tz] = pace > 1e-6 ? [this.vx / pace, this.vz / pace] : [nx, nz];
+    for (const turn of [0, 0.2, 0.5, 0.9, 1.4]) {
+      const [c, s] = [Math.cos(turn), Math.sin(turn)];
+      const [dx, dz] = [tx * c + nx * s, tz * c + nz * s];
+      const [x, z] = [this.x + dx * pace * seconds, this.z + dz * pace * seconds];
+      if (this.blocked(x, z)) continue;
+      [this.x, this.z] = [x, z];
+      [this.vx, this.vz] = [dx * pace * c, dz * pace * c];
+      return;
+    }
+    this.vx = this.vz = 0;
   }
 
   private move(seconds: number, jump: boolean): void {
     const { world } = this;
     const { terrain } = world;
-    const [x, z] = [this.x, this.z];
+    const [x, z, was] = [this.x, this.z, this.ramp];
     const edge = 20;
-    this.x = clamp(x + this.vx * seconds, edge, terrain.size - edge);
-    this.z = clamp(z + this.vz * seconds, edge, terrain.size - edge);
-    const hit = this.fallen > 0 || this.safe > 0 || this.y > terrain.height(x, z) + 9 ? null : world.obstacle(this);
-    if (hit) {
-      if (hit.person !== undefined && this.speed > RIDE.crash) this.met = hit.person;
-      // Back to where it was free.
-      const away = Math.hypot(x - hit.x, z - hit.z) || 1;
-      if (away < hit.r) [this.x, this.z] = [hit.x + ((x - hit.x) / away) * hit.r, hit.z + ((z - hit.z) / away) * hit.r];
-      else [this.x, this.z] = [x, z];
-      if (this.speed > RIDE.crash) {
-        const { speed } = this;
-        const [fx, fz] = [this.vx / speed, this.vz / speed];
-        // Past it on the side they came by.
-        const side = (hit.x - this.x) * fz - (hit.z - this.z) * fx > 0 ? -1 : 1;
-        this.tumble(0);
-        this.clear =
-          hit.r < 9
-            ? { x: hit.x + fz * side * (hit.r + 3), z: hit.z - fx * side * (hit.r + 3), heading: null }
-            : { x: this.x - fx * 4, z: this.z - fz * 4, heading: Math.atan2(fz * side, -fx * side) };
-      }
-      else {
-        // Slowly past it.
-        this.vx *= 0.5;
-        this.vz *= 0.5;
-        this.safe = 0.8;
-      }
+    // Never so far at once that something thin could be skipped.
+    const parts = Math.max(1, Math.ceil((this.speed * seconds) / RIDE.reach));
+    for (let i = 0; i < parts; i++) {
+      const [toX, toZ] = [clamp(this.x + (this.vx * seconds) / parts, edge, terrain.size - edge), clamp(this.z + (this.vz * seconds) / parts, edge, terrain.size - edge)];
+      const hit = this.blocked(toX, toZ);
+      if (hit) {
+        this.bump(hit, seconds / parts);
+        if (this.fallen > 0) break;
+      } else [this.x, this.z] = [toX, toZ];
+      this.ramp = world.ramp(this);
     }
     this.ramp = world.ramp(this);
     const level = terrain.height(this.x, this.z) + this.ramp;
     const before = this.y;
+    const fell = was - this.ramp;
     if (this.air) {
       this.vy -= RIDE.gravity * seconds;
       this.y += this.vy * seconds;
@@ -302,8 +376,8 @@ export class Ride {
     } else {
       const rising = (level - before) / seconds;
       const thrown = this.vy - rising;
-      // Over the edge of a jump the ground is suddenly gone, and the way up goes on through the air.
-      if (before - level > 1.5 && this.fallen <= 0) {
+      // Over the edge of a jump or a rail the ground is suddenly gone, and the way up goes on through the air.
+      if (fell > RIDE.step && this.fallen <= 0) {
         this.air = true;
         this.y = before;
       } else if (jump && this.fallen <= 0) this.lift(rising + RIDE.jump);
@@ -327,20 +401,22 @@ export class Ride {
     this.fallen = RIDE.fall;
     this.falls++;
     this.air = this.tucked = this.braking = false;
-    this.y = this.world.terrain.height(this.x, this.z);
+    this.y = this.world.terrain.height(this.x, this.z) + (this.ramp = this.world.ramp(this));
     this.vx *= keep;
     this.vz *= keep;
+    this.free();
   }
 }
 
 /** Where a ride down a slope begins, and which way it looks. */
-export const startOf = (slope: Pick<SlopeState, 'path' | 'length'>): [Point, Point] => {
+export const startOf = (slope: Pick<SlopeState, 'path' | 'length'>, blocked: (p: Point) => boolean = () => false): [Point, Point] => {
   // Clear of the lift station, unless the slope is very short.
-  const at = Math.min(52, slope.length / 6);
+  let at = Math.min(52, slope.length / 6);
+  while (blocked(along(slope.path, at)) && at < slope.length / 2) at += 3;
   return [along(slope.path, at), along(slope.path, at + 25)];
 };
 /** Whether someone has come to the end of a slope. */
 export const finished = (slope: SlopeState, p: Point): boolean => {
   const { at, away } = closest(slope.path, p);
-  return at > slope.length - 18 && away < slope.width;
+  return at > slope.length - RIDE.finish && away < slope.width;
 };

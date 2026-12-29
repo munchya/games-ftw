@@ -81,7 +81,7 @@ describe('skiing yourself', () => {
     expect(ride.z).toBeLessThan(700);
     // Up again beside the tree, not in it.
     go(ride, 2.2);
-    expect(Math.hypot(ride.x - tree.x, ride.z - tree.z)).toBeGreaterThan(tree.r + 1.5);
+    expect(Math.hypot(ride.x - tree.x, ride.z - tree.z)).toBeGreaterThanOrEqual(tree.r);
     go(ride, 10);
     expect(ride.falls).toBe(1);
     expect(ride.z).toBeGreaterThan(720);
@@ -142,5 +142,58 @@ describe('skiing yourself', () => {
     for (const v of [ride.x, ride.y, ride.z, ride.speed, ride.heading]) expect(Number.isFinite(v)).toBe(true);
     expect(terrain.inside(ride)).toBe(true);
     expect(ride.speed).toBeLessThan(80);
+  });
+});
+
+describe('things in the way', () => {
+  /** A long wall from west to east with its uphill side at z = 700. */
+  const wall = (p: { x: number; z: number }) => (p.z > 700 && p.z < 700.6 ? { ...p, r: 0.3, nx: 0, nz: -1 } : null);
+
+  it('nobody gets through a thin wall, however fast', () => {
+    for (const grade of [0.15, 0.5, 0.9]) {
+      for (const each of [1 / 30, 1 / 120]) {
+        const ride = top(world(ramp(grade), { obstacle: wall }));
+        for (let t = 0; t < 40; t += each) {
+          ride.step({ ...STILL, tuck: true, steer: Math.sin(t) * 0.3 }, each);
+          expect(ride.z).toBeLessThanOrEqual(700);
+        }
+        expect(ride.falls).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('a light touch turns the skis along it, without a fall', () => {
+    const ride = new Ride(world(made(() => 1000), { obstacle: wall }), { x: 2500, z: 697 }, { x: 2600, z: 712 });
+    go(ride, 4);
+    expect(ride.falls).toBe(0);
+    expect(ride.x).toBeGreaterThan(2525);
+    expect(ride.z).toBeLessThanOrEqual(700);
+  });
+
+  it('gets up facing a way that is free, and away from a corner', () => {
+    const corner = (p: { x: number; z: number }) => wall(p) ?? (p.x > 2503 && p.x < 2503.6 && p.z > 640 && p.z < 701 ? { ...p, r: 0.3, nx: -1, nz: 0 } : null);
+    const ride = top(world(ramp(0.3), { obstacle: corner }));
+    go(ride, 45);
+    expect(ride.falls).toBeLessThan(4);
+    expect(ride.x).toBeLessThan(2450);
+  });
+
+  it('the side of a jump and of a rail is a wall, but both can be gone over', () => {
+    for (const rail of [false, true]) {
+      const flat = world(made(() => 1000), { ramp: p => rampAt({ x: 2500, z: 700, dx: 0, dz: 1, rail }, p) });
+      const aside = new Ride(flat, { x: 2540, z: 703 }, { x: 2400, z: 703 });
+      for (let i = 0; i < 480 && !aside.falls; i++) aside.step(STILL, 1 / 60);
+      expect(aside.falls).toBe(1);
+      expect(aside.x).toBeGreaterThan(rail ? 2503.1 : 2508);
+      const over = new Ride(flat, { x: rail ? 2502.4 : 2500, z: 660 }, { x: rail ? 2502.4 : 2500, z: 800 });
+      let high = 0;
+      for (let i = 0; i < 600; i++) {
+        over.step(STILL, 1 / 120);
+        high = Math.max(high, over.y - 1000);
+      }
+      expect(over.falls).toBe(0);
+      expect(high).toBeGreaterThan(rail ? 0.5 : 5);
+      expect(over.z).toBeGreaterThan(720);
+    }
   });
 });

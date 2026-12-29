@@ -40,6 +40,8 @@ export class CourseView {
   readonly group = new THREE.Group();
   private readonly poles: Pole[][] = [];
   readonly house: StartHouse;
+  /** The poles, which bend when a racer hits them. */
+  readonly gates: THREE.InstancedMesh[] = [];
   private readonly own: { dispose(): void }[] = [];
 
   /** `close` is for someone who skis there; otherwise it is made to be seen from above. */
@@ -73,6 +75,7 @@ export class CourseView {
         mesh.count = 0;
         mesh.castShadow = true;
         mesh.frustumCulled = false;
+        this.gates.push(mesh);
         this.group.add(mesh);
         return [color, mesh];
       }),

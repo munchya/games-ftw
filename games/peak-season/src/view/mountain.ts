@@ -486,7 +486,8 @@ export class MountainView {
   }
 
   /** A tree or rock someone would run into at a spot. */
-  obstacle(p: Point): { x: number; z: number; r: number } | null {
+  obstacle(p: Point & { y?: number }): { x: number; z: number; r: number } | null {
+    if (p.y !== undefined && p.y > this.terrain.height(p.x, p.z) + 9) return null;
     const { standing, taken, scale } = this;
     if (standing.size === 0) {
       const add = ({ x, z }: Spot, r: number) => {
@@ -506,6 +507,11 @@ export class MountainView {
       }
     }
     return this.thicket.hit(p);
+  }
+
+  /** The real houses. */
+  get houses(): THREE.Group {
+    return this.town.group;
   }
 
   /** Smoke over the old houses. */

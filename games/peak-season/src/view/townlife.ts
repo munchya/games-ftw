@@ -9,6 +9,7 @@ import { flicker, glowing, iceHeight, type NightlifeView, pool, stallsOf, tilt }
 import { People } from './people';
 import type { VillageView } from './village';
 import { dispose, SCALE, toy } from './world';
+import { mark } from './solids';
 
 const CAR_COLORS = [0xd8392b, 0x2f7de1, 0xf4f4f4, 0x30343f, 0xe2a72e, 0x7a8b99];
 const NAMED: readonly Meeting['what'][] = ['rink', 'fire', 'market', 'snowman', 'tag'];
@@ -40,7 +41,7 @@ export class TownlifeView {
     this.cars.frustumCulled = false;
     for (let i = 0; i < this.cars.count; i++) this.cars.setColorAt(i, new THREE.Color(CAR_COLORS[i % CAR_COLORS.length]));
     this.cars.visible = this.life !== null;
-    this.group.add(this.people.group, this.cars, this.things);
+    this.group.add(mark(this.people.group, 'moving'), mark(this.cars, 'moving'), this.things);
   }
 
   /** Places make room for what the player builds. */

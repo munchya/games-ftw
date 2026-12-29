@@ -5,6 +5,7 @@ import { type CablePoint, cableTowers, type LiftPlan } from '../sim/lift';
 import type { LiftState } from '../sim/resort';
 import type { Point, Terrain } from '../sim/terrain';
 import { CARRIERS, FAR_CARRIERS, REACH, SEAT, SEATS, SHARED, STATIONS, TOWERS, WHEEL } from './liftparts';
+import { mark } from './solids';
 import { bone, dispose, FAR, merged, SCALE, stillToy, toy } from './world';
 
 /** Meters between chairs or cabins. */
@@ -57,7 +58,7 @@ export class LiftModel {
       const wheel = new THREE.Mesh(WHEEL, toy);
       wheel.position.set(tower.x * SCALE, tower.y * SCALE, tower.z * SCALE);
       this.wheels.push(wheel);
-      this.group.add(wheel);
+      this.group.add(mark(wheel, 'soft'));
     });
     for (const side of [-1, 1]) {
       const points: THREE.Vector3[] = [];
@@ -65,13 +66,13 @@ export class LiftModel {
       // The line keeps it visible from far away, the rope gives it body close up.
       const [thick, thin] = [0.0022, 0.0005].map(r => new THREE.Mesh(merged(...points.slice(1).map((p, i) => bone(points[i].toArray(), p.toArray(), r, r, 0x2b3140, 4))), toy));
       this.ropes.push({ thick, thin });
-      this.group.add(thick, thin, new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0x2b3140 })));
+      this.group.add(mark(thick, 'soft'), mark(thin, 'soft'), new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0x2b3140 })));
     }
     this.perSide = Math.max(1, Math.floor(length / SPACING[type]));
     this.carriers = new THREE.InstancedMesh(CARRIERS[type], toy, this.perSide * 2);
     this.carriers.frustumCulled = false;
     this.carriers.castShadow = false;
-    this.group.add(this.carriers);
+    this.group.add(mark(this.carriers, 'moving'));
     this.update(0, 1);
   }
 

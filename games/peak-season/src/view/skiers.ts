@@ -10,6 +10,9 @@ import type { LiftViews } from './lifts';
 import { clothesFor, type Riders } from './riders';
 import { ABOVE, parkSpots } from './slopes';
 import { SCALE } from './world';
+import { RIDE } from '../data/ride';
+import { rampAt } from '../sim/ride';
+import { mark } from './solids';
 
 /** How high a jump in the snow park is, and how long, in meters. */
 const JUMP = { high: 9, long: 34 };
@@ -93,6 +96,7 @@ export class SkierViews {
   readonly drawn = new Map<number, THREE.Vector3>();
 
   constructor(private readonly terrain: Terrain) {
+    mark(this.group, 'moving');
     this.puffs.frustumCulled = false;
     this.puffs.count = 0;
     this.group.add(...this.crowds.flatMap(c => c.meshes), this.puffs);
@@ -260,7 +264,18 @@ export class SkierViews {
       const phase = (at / long) * Math.PI * 2 + id * 2.4;
       const room = Math.max(0, width / 2 - wide - 3);
       const lane = sledge || use === 'park' ? guest.lane : Math.max(-room, Math.min(room, own * room * 0.9 + aside * 0.4));
-      const side = (Math.sin(phase) * wide + lane) * fade;
+      let side = (Math.sin(phase) * wide + lane) * fade;
+      let up = 0;
+      const spots = use === 'park' ? parkSpots(length) : [];
+      const k = spots.findIndex(s => at > s - 40 && at < s + 7 + JUMP.long);
+      const rail = k % 3 === 2;
+      if (k >= 0 && (rail || guest.kind === 'beginner')) {
+        // Everyone slides over the box of a rail, and beginners go around the jumps.
+        const ahead = at - spots[k];
+        const there = smoothstep((ahead + 40) / 26) * (1 - smoothstep((ahead - 9) / 22));
+        side += ((rail ? -RIDE.rails[0].aside : guest.lane < 0 ? -11 : 11) - side) * there;
+        if (rail) up = rampAt({ x: 0, z: 0, dx: 0, dz: 1, rail }, { x: RIDE.rails[0].aside, z: ahead });
+      }
       const [a, b] = [along(path, at - 9), along(path, at + 9)];
       const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
       const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
@@ -272,17 +287,13 @@ export class SkierViews {
       const across = Math.cos(phase) * ((wide * Math.PI * 2) / long) * fade;
       let angle = Math.atan2(fx - fz * across, fz + fx * across);
       let lean = -Math.sin(phase) * turns.lean * (board ? 1.1 : 1) * fade;
-      let [up, air, roll] = [0, 0, 0];
-      if (use === 'park' && guest.kind !== 'beginner') {
-        const spots = parkSpots(length);
-        const k = spots.findIndex(s => at > s - 13.5 && at < s + 7 + JUMP.long);
-        if (k >= 0 && k % 3 !== 2) {
-          const past = at - spots[k] - 7;
-          up = past < 0 ? 6 * smoothstep(past / 20 + 1) : 6 * (1 - past / JUMP.long) + Math.sin((past / JUMP.long) * Math.PI) * 4;
-          if (past > 0) {
-            [air, lean] = [Math.sin((past / JUMP.long) * Math.PI), 0];
-            if (guest.kind === 'expert') angle += (past / JUMP.long) * Math.PI * 2 * Math.sign(guest.lane || 1);
-          }
+      let [air, roll] = [0, 0];
+      if (k >= 0 && !rail && guest.kind !== 'beginner') {
+        const past = at - spots[k] - 7;
+        up = past < 0 ? rampAt({ x: 0, z: 0, dx: 0, dz: 1 }, { x: 0, z: past + 7 - 0.3 }) : 6 * (1 - past / JUMP.long) + Math.sin((past / JUMP.long) * Math.PI) * 4;
+        if (past > 0) {
+          [air, lean] = [Math.sin((past / JUMP.long) * Math.PI), 0];
+          if (guest.kind === 'expert') angle += (past / JUMP.long) * Math.PI * 2 * Math.sign(guest.lane || 1);
         }
       }
       if (guest.fallen) {

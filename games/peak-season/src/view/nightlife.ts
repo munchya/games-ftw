@@ -8,6 +8,7 @@ import { MEETING } from './houses';
 import { People } from './people';
 import type { VillageView } from './village';
 import { dispose, SCALE, toy } from './world';
+import { mark } from './solids';
 
 const MOST = 110;
 /** A round patch of light on the snow. */
@@ -62,7 +63,7 @@ export class NightlifeView {
   out: { all: number; at: Map<Meeting, number> } | null = null;
 
   constructor(private readonly resort: Resort) {
-    this.group.add(this.people.group, this.things, this.fireLight);
+    this.group.add(mark(this.people.group, 'moving'), this.things, this.fireLight);
   }
 
   /** Fires, tables and the ice stand where there is room, and move when something is built there. */
