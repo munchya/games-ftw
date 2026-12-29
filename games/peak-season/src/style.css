@@ -2498,10 +2498,9 @@ details dd {
 .manual {
   position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-columns: 14rem minmax(0, 1fr);
-  width: min(58rem, 100%);
-  height: min(46rem, 100%);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(52rem, 100%);
+  max-height: 100%;
   overflow: hidden;
   border-radius: 12px;
   background: var(--snow);
@@ -2510,25 +2509,23 @@ details dd {
 }
 
 .manual .pages {
-  display: grid;
-  grid-row: 1 / 3;
+  display: flex;
+  flex-wrap: wrap;
   gap: 3px;
-  align-content: start;
-  padding: 1.3rem 0.8rem;
-  overflow-y: auto;
+  align-items: center;
+  padding: 0.8rem 3.6rem 0.8rem 1.4rem;
   background: var(--spruce);
   color: var(--snow);
 }
 
 .pages h1 {
-  margin: 0 0 0.8rem 0.7rem;
-  font-size: 2rem;
+  margin: 0 1.2rem 0 0;
+  font-size: 1.7rem;
   font-weight: 850;
 }
 
 .pages button {
   background: transparent;
-  text-align: left;
 }
 
 .pages button:hover:not([aria-pressed='true']) {
@@ -2545,84 +2542,102 @@ details dd {
   outline-offset: -3px;
 }
 
+/* All pages are about as high, so the buttons stay where they are. */
 .manual article {
-  padding: 0 1.8rem 1rem;
+  min-height: 32.5rem;
+  padding: 1.4rem;
   overflow-y: auto;
-  font-size: 1.05rem;
 }
 
-.manual article > .photo {
-  display: block;
-  width: calc(100% + 3.6rem);
-  height: 15rem;
-  margin-inline: -1.8rem;
+.tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.2rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.tiles.fixes {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.tiles li {
+  position: relative;
+  display: grid;
+  align-content: start;
+  line-height: 1.25;
+}
+
+.tiles .photo {
+  width: 100%;
+  height: 9.2rem;
+  margin-bottom: 0.45rem;
+  border-radius: 8px;
   object-fit: cover;
-  object-position: 50% 12%;
 }
 
-.manual h2 {
-  margin: 1.1rem 0 0;
-  font-size: 2rem;
+.tiles strong {
+  font-size: 1.25rem;
+}
+
+.tiles.fixes strong {
+  font-size: 1.08rem;
+}
+
+.tiles.steps li::before {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  display: grid;
+  width: 2.1rem;
+  height: 2.1rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--lamp);
+  color: var(--ink);
+  font-size: 1.3rem;
+  font-weight: 800;
+  content: counter(step);
+  counter-increment: step;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.4rem 2.5rem;
+}
+
+.keys dl {
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.keys h2 {
+  margin: 0 0 0.2rem;
+  font-size: 1.5rem;
   font-weight: 800;
 }
 
-.manual .lead {
-  margin: 0.3rem 0 0.9rem;
-  color: var(--soft);
-  font-size: 1.12rem;
-}
-
-.manual :is(ol, ul) {
+.keys dl > div {
   display: grid;
-  gap: 0.55rem;
-  max-width: 40rem;
-  margin: 0.9rem 0 0;
-  padding-left: 1.3rem;
+  grid-template-columns: 6.5rem 1fr;
 }
 
-.manual li::marker {
-  color: var(--soft);
+.keys dt {
   font-weight: 700;
 }
 
-.manual dl {
-  display: grid;
-  gap: 0.4rem;
-  max-width: 40rem;
+.keys dd {
   margin: 0;
 }
-
-.manual dl > div {
-  display: grid;
-  grid-template-columns: 9.5rem 1fr;
-  gap: 0.8rem;
-}
-
-.manual dt {
-  font-weight: 700;
-}
-
-.manual dd {
-  margin: 0;
-}
-
-.piste {
-  display: inline-block;
-  min-width: 4.4rem;
-  padding: 0 0.5rem;
-  border-radius: 4px;
-  color: #fff;
-  text-align: center;
-}
-
-.piste.green { background: #2a8a44; }
-.piste.blue { background: #2569c0; }
-.piste.red { background: #cc3526; }
-.piste.black { background: var(--black); }
 
 .manual .hint {
-  max-width: 40rem;
-  margin: 1.1rem 0 0;
+  margin: 1.2rem 0 0;
   padding: 0.6rem 0.8rem;
   border-radius: 8px;
   background: #fff0c2;
@@ -2632,7 +2647,7 @@ details dd {
   display: flex;
   gap: 0.5rem;
   justify-content: flex-end;
-  padding: 0.8rem 1.8rem;
+  padding: 0.8rem 1.4rem;
   border-top: 1px solid var(--ice);
 }
 
@@ -2672,46 +2687,39 @@ details dd {
 }
 
 @media (max-width: 700px) {
-  .manual {
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-columns: minmax(0, 1fr);
-    height: 100%;
-  }
-
   .manual .pages {
-    display: flex;
-    grid-row: auto;
-    padding: 3.4rem 0.6rem 0.6rem;
-    overflow-x: auto;
-    white-space: nowrap;
+    padding: 0.7rem;
   }
 
   .pages h1 {
-    position: absolute;
-    top: 0.7rem;
-    left: 1rem;
-    margin: 0;
+    flex: 0 0 100%;
+    margin: 0 0 0.3rem 0.4rem;
   }
 
   .pages button {
-    flex: none;
+    flex: auto;
+    padding-inline: 0.4rem;
   }
 
   .manual article {
-    padding-inline: 1.1rem;
+    min-height: 0;
+    padding: 1rem;
   }
 
-  .manual article > .photo {
-    width: calc(100% + 2.2rem);
-    height: 10rem;
-    margin-inline: -1.1rem;
+  .tiles.fixes {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.8rem;
   }
 
-  .manual dl > div {
-    grid-template-columns: 7rem 1fr;
+  .tiles .photo {
+    height: 7rem;
   }
 
-  .manual footer {
-    padding: 0.7rem 1.1rem;
+  .tiles.fixes .photo {
+    height: 4.6rem;
+  }
+
+  .keys {
+    grid-template-columns: 1fr;
   }
 }
