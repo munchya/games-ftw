@@ -1,0 +1,82 @@
+import { describe, expect, test } from 'vitest';
+import { TRICKS } from '../src/data/tricks';
+import { type Input, Ride, type RideWorld, rideWorld } from '../src/sim/ride';
+import { Resort } from '../src/sim/resort';
+import { newStunt, Show, sloppiness, trickOf, turnBody } from '../src/sim/tricks';
+import { ramp } from './helpers';
+
+const HALF = Math.PI;
+const still: Input = { steer: 0, tuck: false, brake: false, jump: false };
+
+describe('a trick', () => {
+  test('is named and worth more the harder it is', () => {
+    const points = (s: object, board = false) => trickOf({ ...newStunt(), air: 1.5, ...s }, board)!;
+    expect(points({}).name).toBe('Straight air');
+    expect(points({ spin: HALF * 2 }).name).toBe('360');
+    expect(points({ flip: -HALF * 2 }).name).toBe('Backflip');
+    expect(points({ grab: 0.5 }, true).name).toBe('Indy grab');
+    expect(points({ spin: HALF * 4, grab: 0.5 }).name).toBe('720 + Mute grab');
+    expect(points({ spin: HALF * 4 }).points).toBeGreaterThan(points({ spin: HALF * 2 }).points * 1.5);
+    expect(points({ spin: HALF * 2, grab: 0.5 }).points).toBeGreaterThan(points({ spin: HALF * 2 }).points + points({ grab: 0.5 }).points);
+    expect(trickOf({ ...newStunt(), air: 0.2 }, false)).toBeNull();
+  });
+
+  test('stops by itself in a good position to land when the keys are let go', () => {
+    for (const [spin, flip, held] of [[1, 0, 0.5], [-1, 0, 0.75], [0, 1, 0.55], [0, -1, 0.6]]) {
+      const s = newStunt();
+      for (let t = 0; t < held + 0.5; t += 1 / 120) turnBody(s, t < held ? spin : 0, t < held ? flip : 0, false, 1 / 120);
+      expect(sloppiness(s)).toBeLessThan(0.3);
+      expect(Math.abs(s.spin) + Math.abs(s.flip)).toBeGreaterThan(3);
+    }
+  });
+
+  test('gives more in a combo, less when repeated, and a fall ends the combo', () => {
+    const show = new Show();
+    const trick = { name: '360', points: 400, clean: false };
+    expect(show.land(trick).points).toBe(400);
+    const second = show.land({ ...trick, name: '720' });
+    expect(second.points).toBe(600);
+    expect(show.land(trick)).toMatchObject({ again: true, points: 400 });
+    show.fall();
+    expect(show.combo).toBe(1);
+    show.land({ ...trick, name: 'Backflip' });
+    show.step(TRICKS.combo + 0.1);
+    expect(show.combo).toBe(1);
+    expect(show.score).toBe(1800);
+    expect(show.best?.name).toBe('720');
+  });
+});
+
+describe('in the snow park', () => {
+  const resort = new Resort(ramp(0.25), { x: 2000, z: 3900 }, 3);
+  resort.business.money = 1e8;
+  resort.addSlope([{ x: 2000, z: 2100 }, { x: 2000, z: 3000 }, { x: 2000, z: 3800 }]);
+  const run = (rail: boolean, act: (ride: Ride, air: number) => Partial<Input>, aside = 0) => {
+    const world: RideWorld = rideWorld(resort, () => null, [{ x: 2000, z: 2400, dx: 0, dz: 1, rail }]);
+    const ride = new Ride(world, { x: 2000 + aside, z: 2300 }, { x: 2000 + aside, z: 2400 });
+    let air = 0;
+    for (let i = 0; i < 60 * 14 && !ride.landed && !ride.falls; i++) {
+      air = ride.air && ride.stunt ? air + 1 / 60 : 0;
+      ride.step({ ...still, tuck: !ride.air, ...act(ride, air) }, 1 / 60);
+    }
+    return ride;
+  };
+
+  test('a jump gives time for a full spin', () => {
+    const ride = run(false, (_, air) => ({ steer: air > 0 && air < 0.7 ? 1 : 0 }));
+    expect(ride.falls).toBe(0);
+    expect(trickOf(ride.landed!, false)!.name).toMatch(/360/);
+  });
+  test('a backflip works, and one that never stops is a fall', () => {
+    const good = run(false, (_, air) => ({ flip: air > 0 && air < 0.5 ? -1 : 0 }));
+    expect(good.falls).toBe(0);
+    expect(trickOf(good.landed!, false)!.name).toBe('Backflip');
+    const falls = [1, 0.97, 0.94, 0.9, 0.86, 0.8].map(part => run(false, (_, air) => ({ flip: air > 0 ? -part : 0 })).falls);
+    expect(Math.max(...falls)).toBe(1);
+  });
+  test('a rail pulls in whoever comes close and gives points for sliding', () => {
+    const [near] = [-1, 0, 1].map(a => run(true, ride => ({ steer: ride.onRail ? 1 : 0 }), a)).filter(r => (r.landed?.rail ?? 0) > 2);
+    expect(near).toBeDefined();
+    expect(trickOf(near.landed!, false)!.name).toMatch(/Boardslide/);
+  });
+});

@@ -1,8 +1,10 @@
 import { RIDE, SURFACES } from '../data/ride';
+import { TRICKS } from '../data/tricks';
 import { closest } from './network';
 import type { Resort, SlopeState } from './resort';
 import { along } from './slope';
 import type { Point, Terrain } from './terrain';
+import { newStunt, sloppiness, type Stunt, turnBody } from './tricks';
 
 /** What the player does. `steer` goes from -1 (left) to 1 (right). */
 export interface Input {
@@ -10,6 +12,9 @@ export interface Input {
   tuck: boolean;
   brake: boolean;
   jump: boolean;
+  /** Off a jump of a snow park: over the head forward (1) or backward (-1), and holding on to the skis. */
+  flip?: number;
+  grab?: boolean;
 }
 
 /** What is under the skis. */
@@ -48,6 +53,8 @@ export interface RideWorld {
   obstacle(p: Point & { y?: number }): Obstacle | null;
   /** Meters that a jump of a snow park rises above the ground here. */
   ramp(p: Point): number;
+  /** The jump or rail that someone stands on or comes close to. */
+  kicker?(p: Point): Kicker | null;
 }
 
 const mix = (a: number, b: number, f: number): number => a + (b - a) * f;
@@ -59,6 +66,8 @@ export function rampAt({ x, z, dx, dz, rail }: Kicker, p: Point): number {
   if (rail) return Math.max(0, ...RIDE.rails.map(({ aside: at, half, shape }) => (Math.abs(aside - at) > half ? 0 : profile(shape, ahead))));
   return Math.abs(aside) > RIDE.jumpWidth / 2 ? 0 : profile(RIDE.jumpShape, ahead);
 }
+/** Meters past the middle of a jump or rail, and to the left of it. */
+const beside = ({ x, z, dx, dz }: Kicker, p: Point): [number, number] => [(p.x - x) * dx + (p.z - z) * dz, (p.x - x) * dz - (p.z - z) * dx];
 function profile(shape: readonly [number, number][], ahead: number): number {
   const i = shape.findIndex(([at], k) => k > 0 && ahead <= at && ahead >= shape[k - 1][0]);
   if (i < 0) return 0;
@@ -96,6 +105,10 @@ export function rideWorld(resort: Resort, solid: RideWorld['obstacle'], kickers:
     },
     obstacle: solid,
     ramp: p => kickers.reduce((high, k) => Math.max(high, rampAt(k, p)), 0),
+    kicker: p => kickers.find(k => {
+      const [ahead, aside] = beside(k, p);
+      return ahead > -TRICKS.catch.from && ahead < 9 && Math.abs(aside) < RIDE.jumpWidth / 2;
+    }) ?? null,
   };
 }
 
@@ -156,6 +169,15 @@ export class Ride {
   gentle = false;
   /** Pushing with both poles, or waiting for it. Null while nobody does. */
   poles: Poles | null = null;
+  /** Tricks off a jump or on a rail, until they stand on the snow again, and the last one that was landed, until somebody has asked. */
+  stunt: Stunt | null = null;
+  landed: Stunt | null = null;
+  /** How far the body is turned away from the way they go: what is left of a spin, or sideways on a rail. */
+  twist = 0;
+  /** On a box or a rail. */
+  onRail = false;
+  /** Pulled onto a rail: its kinks throw nobody off. */
+  private held = false;
   /** The hardest landing since somebody last asked, for sounds and spray. */
   thump = 0;
   /** The guest they ran into last, until somebody has asked. */
@@ -233,7 +255,8 @@ export class Ride {
     this.edge += (clamp(input.steer, -1, 1) - this.edge) * (1 - Math.exp(-seconds / (RIDE.edging * this.tune.edging)));
     this.tucked = input.tuck && !input.brake && speed > RIDE.push.until;
     this.braking = input.brake && !this.air && speed > 0.5;
-    const quick = mix(RIDE.turn.slow, RIDE.turn.fast, clamp(speed / 30, 0, 1)) * this.tune.turn * (this.air ? 0.5 : this.tucked ? 0.7 : 1);
+    this.perform(input, seconds);
+    const quick = this.stunt ? 0 : mix(RIDE.turn.slow, RIDE.turn.fast, clamp(speed / 30, 0, 1)) * this.tune.turn * (this.air ? 0.5 : this.tucked ? 0.7 : 1);
     this.heading -= this.edge * quick * seconds;
 
     if (!this.air) {
@@ -266,6 +289,50 @@ export class Ride {
       this.heading = this.wayOut(gx, gz);
       this.vx = this.vz = this.stood = 0;
     }
+  }
+
+  /** Turning in the air, and sliding along rails. */
+  private perform(input: Input, seconds: number): void {
+    const kicker = this.world.kicker?.(this) ?? null;
+    this.onRail = this.held = false;
+    if (this.air) {
+      if (this.stunt) {
+        turnBody(this.stunt, -input.steer, input.flip ?? 0, input.grab ?? false, seconds);
+        this.twist = this.stunt.spin;
+      }
+      return;
+    }
+    if (kicker?.rail) this.guide(kicker, input, seconds);
+    if (!this.onRail) this.twist *= Math.exp(-seconds * 7);
+  }
+
+  /** Rails are narrow, so they pull in whoever comes straight at them, and hold them until the end. */
+  private guide(kicker: Kicker, input: Input, seconds: number): void {
+    const { dx, dz } = kicker;
+    const [ahead, aside] = beside(kicker, this);
+    const [rail] = [...RIDE.rails].sort((a, b) => Math.abs(aside - a.aside) - Math.abs(aside - b.aside));
+    const off = rail.aside - aside;
+    const along = this.vx * dx + this.vz * dz;
+    const end = rail.shape[rail.shape.length - 1][0];
+    if (ahead > end || along < 3 || along < this.speed * 0.8) return;
+    this.onRail = ahead > rail.shape[1][0] - 0.5 && this.ramp > RIDE.step;
+    if (!this.onRail && (Math.abs(off) > TRICKS.catch.aside || (ahead > rail.shape[0][0] - 1 && Math.abs(off) > rail.half))) return;
+    // Someone who steers away wants to go around it.
+    if (!this.onRail && Math.abs(input.steer) > 0.5) return;
+    this.held = ahead > rail.shape[0][0] - 2;
+    const pull = 1 - Math.exp(-seconds * (this.onRail ? 14 : 4.5));
+    const [px, pz] = [this.x + dz * off * pull, this.z - dx * off * pull];
+    if (!this.blocked(px, pz)) [this.x, this.z] = [px, pz];
+    const want = Math.atan2(dx, dz);
+    this.heading += Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading)) * pull;
+    const across = (this.vx * dz - this.vz * dx) * (1 - pull);
+    [this.vx, this.vz] = [dx * along + dz * across, dz * along - dx * across];
+    if (!this.onRail) return;
+    this.edge = 0;
+    const stunt = (this.stunt ??= newStunt());
+    stunt.rail += along * seconds;
+    this.twist += (-Math.sign(input.steer) * (Math.PI / 2) - this.twist) * (1 - Math.exp(-seconds * 12));
+    if (Math.abs(this.twist) > 1) stunt.slid = true;
   }
 
   /** What stops someone at a spot: a thing, or the side of a jump that is too high to step onto. */
@@ -380,7 +447,7 @@ export class Ride {
     const before = this.y;
     const fell = was - this.ramp;
     if (this.air) {
-      this.vy -= RIDE.gravity * seconds;
+      this.vy -= RIDE.gravity * (this.stunt ? TRICKS.float : 1) * seconds;
       this.y += this.vy * seconds;
       if (this.y <= level) {
         const rising = (level - this.ramp - terrain.height(x, z)) / seconds;
@@ -390,7 +457,9 @@ export class Ride {
         this.y = level;
         this.vy = rising;
         this.thump = Math.max(this.thump, hard);
-        if (this.fallen <= 0 && (hard > RIDE.land || askew)) this.tumble(0.6, 'landing');
+        const { stunt } = this;
+        if (this.fallen <= 0 && (hard > RIDE.land || askew || (stunt && sloppiness(stunt) > 1))) this.tumble(0.6, 'landing');
+        else if (stunt) this.settle(stunt);
       }
     } else {
       const rising = (level - before) / seconds;
@@ -399,15 +468,37 @@ export class Ride {
       if (fell > RIDE.step && this.fallen <= 0) {
         this.air = true;
         this.y = before;
-      } else if (jump && this.fallen <= 0) this.lift(rising + RIDE.jump);
-      else if (thrown > RIDE.stick && this.speed > 9 && this.fallen <= 0) this.lift(rising + (thrown - RIDE.stick) * 0.8);
+        this.takeOff({ x, z });
+      } else if (jump && this.fallen <= 0) {
+        this.lift(rising + RIDE.jump);
+        if (this.ramp > RIDE.step) this.takeOff(this);
+      }
+      else if (!this.held && thrown > RIDE.stick && this.speed > 9 && this.fallen <= 0) this.lift(rising + (thrown - RIDE.stick) * 0.8);
       else {
         this.y = level;
         // Coming at a jump from the side is no way to be thrown into the sky.
         this.vy = Math.min(rising, this.speed * 0.6);
+        // Down from a rail without a jump.
+        if (this.stunt && !this.onRail && this.ramp < 0.05) this.settle(this.stunt);
       }
     }
     this.drop += Math.max(0, before - this.y);
+  }
+
+  /** Off a jump or a rail there are tricks. */
+  private takeOff(from: Point): void {
+    if (!this.world.kicker?.(from)) return;
+    this.stunt ??= newStunt();
+    // Whoever slides sideways turns back to the front from there.
+    this.stunt.spin = Math.abs(this.twist) > 0.4 ? this.twist : 0;
+    this.stunt.spinning = -Math.sign(this.stunt.spin);
+  }
+
+  /** Back on the snow, on their feet. */
+  private settle(stunt: Stunt): void {
+    this.landed = stunt;
+    this.stunt = null;
+    this.twist = Math.atan2(Math.sin(this.twist), Math.cos(this.twist));
   }
 
   private lift(up: number): void {
@@ -418,7 +509,9 @@ export class Ride {
 
   private tumble(keep: number, reason: Ride['crash']['reason'], toward: number | null = null): void {
     this.crash = { reason, speed: this.speed, toward };
-    this.next = null;
+    this.next = this.stunt = this.landed = null;
+    this.twist = 0;
+    this.onRail = false;
     this.fallen = RIDE.fall;
     this.falls++;
     this.air = this.tucked = this.braking = false;

@@ -20,6 +20,8 @@ export const EVENTS: Record<EventKind, EventSpec> = {
 export const EVENT_KINDS = Object.keys(EVENTS) as EventKind[];
 /** How much more guests come while the resort is famous. */
 export const FAME = 1.2;
+/** The player's own records and medals bring this many more guests, for some weeks. */
+export const BUZZ = { draw: 1.08, weeks: 2 };
 /** Each winter makes the events larger, up to twice as large. */
 export const GROWS = { each: 0.25, most: 2 };
 export const RACE = { length: 600, condition: 0.6 };

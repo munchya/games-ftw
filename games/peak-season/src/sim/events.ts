@@ -1,5 +1,5 @@
 import type { BuildingType } from '../data/buildings';
-import { type EventKind, EVENT_KINDS, EVENTS, FAME, GROWS, RACE } from '../data/events';
+import { BUZZ, type EventKind, EVENT_KINDS, EVENTS, FAME, GROWS, RACE } from '../data/events';
 import type { RaceKind } from '../data/race';
 import type { Resort, SlopeState } from './resort';
 
@@ -16,6 +16,7 @@ export interface SavedEvents {
   next: Planned | null;
   fame: number;
   fireworks: number | null;
+  buzz?: number;
 }
 
 /** Something that has to be ready when an event begins. */
@@ -39,6 +40,8 @@ export class Events {
   fame = 0;
   /** The week whose night has fireworks. */
   fireworks: number | null = null;
+  /** Weeks in which people talk about something the player did on skis. */
+  buzz = 0;
 
   constructor(private readonly resort: Resort) {}
 
@@ -48,7 +51,7 @@ export class Events {
   }
 
   get draw(): number {
-    return this.fame > 0 ? FAME : 1;
+    return (this.fame > 0 ? FAME : 1) * (this.buzz > 0 ? BUZZ.draw : 1);
   }
 
   private size(): number {
@@ -114,6 +117,7 @@ export class Events {
     const { resort } = this;
     const { weeks, week } = resort.business;
     this.fame = Math.max(0, this.fame - 1);
+    this.buzz = Math.max(0, this.buzz - 1);
     if (this.next?.ready) this.finish(this.next, this.next.ready);
     if (this.next && this.next.week <= weeks) {
       if (this.next.accepted) {
@@ -151,14 +155,15 @@ export class Events {
   }
 
   save(): SavedEvents {
-    return { next: this.next && { ...this.next, ready: this.next.ready && [...this.next.ready] }, fame: this.fame, fireworks: this.fireworks };
+    return { next: this.next && { ...this.next, ready: this.next.ready && [...this.next.ready] }, fame: this.fame, fireworks: this.fireworks, buzz: this.buzz };
   }
 
-  restore({ next, fame, fireworks }: SavedEvents): void {
+  restore({ next, fame, fireworks, buzz }: SavedEvents): void {
     if (next && (!EVENTS[next.kind] || !Number.isFinite(next.week))) throw new Error('Broken event in the save');
     this.next = next ? { ...next } : null;
     this.fame = Number.isFinite(fame) ? fame : 0;
     this.fireworks = fireworks ?? null;
+    this.buzz = Number.isFinite(buzz) ? buzz! : 0;
   }
 }
 

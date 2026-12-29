@@ -10,7 +10,7 @@ export interface Task {
 }
 
 /** Meters of slope of normal width the groomers can do in one night. */
-export const groomingRoom = (resort: Resort): number => BASICS.metersGroomed + garages(resort) * ADDS.metersGroomed;
+export const groomingRoom = (resort: Resort): number => (BASICS.metersGroomed + garages(resort) * ADDS.metersGroomed) * (resort.skill('meters') ?? 1);
 export const garages = (resort: Resort): number => resort.buildings.filter(b => b.type === 'groomer').length;
 export const fleet = (resort: Resort): number => NIGHT.groomers + garages(resort) * NIGHT.perGarage;
 

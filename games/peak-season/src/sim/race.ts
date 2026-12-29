@@ -1,11 +1,12 @@
 import { seeded } from '../../../shared/random';
-import { BRUSH, FINISH, RACES, type RaceKind, RIVALS, START } from '../data/race';
+import { BRUSH, FINISH, type LevelName, LEVELS, PACES as FIELD, RACES, type RaceKind, START } from '../data/race';
 import { closest } from './network';
 import { type Input, Ride, type RideWorld } from './ride';
 import type { SlopeState } from './resort';
 import { along, type PathPoint } from './slope';
 import { Start } from './start';
 import type { Point, Terrain } from './terrain';
+import { Recorder, type Track } from './track';
 
 /** A place on a slope: the unit vectors downhill (f) and to the right (r) of someone who skis there. */
 export interface Frame extends Point {
@@ -173,6 +174,8 @@ export class Race {
   done = false;
   /** Seconds after a third and two thirds of the way. */
   splits: number[] = [];
+  /** Seconds at each gate that was passed or missed. */
+  passed: number[] = [];
   /** The poles touched since somebody last asked. */
   touched: { gate: number; pole: number }[] = [];
   private last: Point;
@@ -212,6 +215,7 @@ export class Race {
     }
     if (!good) this.missed ??= this.next + 1;
     this.next++;
+    this.passed.push(this.time - seconds * (1 - f));
     const third = (course.gates.length / 3) * (this.splits.length + 1);
     if (gate.finish) {
       this.time -= seconds * (1 - f);
@@ -240,24 +244,27 @@ export function pilot(ride: Ride, { path, line, finish, kind }: Course, pace: nu
 
 const PACES: Record<RaceKind, number[]> = { slalom: [24, 17, 12, 9.5], downhill: [60, 32, 24, 17] };
 /** The fastest clean run of the computer, which the others are measured by. Null if even it can't get down. */
-export function clean(course: Course, world: RideWorld): number | null {
+export function cleanRun(course: Course, world: RideWorld): Track | null {
   const step = 1 / 60;
   for (const pace of PACES[course.kind]) {
     const ride = new Ride(world, ...gridOf(course), RACES[course.kind].skis);
     const race = new Race(course, ride);
     const go = new Start(ride);
+    const film = new Recorder();
     while (!race.done && race.missed === null && ride.time < 600) {
       if (go.since >= START.beat) go.push();
       go.step(step);
       const input = pilot(ride, course, pace);
       ride.step({ ...input, tuck: input.tuck && go.over }, step);
       race.step(ride, step);
+      film.note(ride, race.time);
     }
     // Slower paces are only for courses too hard for this one.
-    if (race.done && race.missed === null) return race.time;
+    if (race.done && race.missed === null) return film.done(ride, race.time, race.passed);
   }
   return null;
 }
+export const clean = (course: Course, world: RideWorld): number | null => cleanRun(course, world)?.time ?? null;
 
 export interface Placed {
   name: string;
@@ -265,12 +272,19 @@ export interface Placed {
   time: number;
   you?: boolean;
 }
-/** Everyone's times, the fastest first. */
-export function standings(slope: number, best: number, mine: number | null): Placed[] {
+/** Everyone's times, the fastest first. `best` is a clean run by the computer. */
+export function standings(slope: number, best: number, mine: number | null, level: LevelName = 'world'): Placed[] {
   const random = seeded(slope * 97 + 5);
-  const all: Placed[] = RIVALS.map(({ name, from, pace }) => ({ name, from, time: best * pace * (1 + random() * 0.012) }));
+  const { racers, pace } = LEVELS[level];
+  const all: Placed[] = racers.map(([name, from], i) => ({ name, from, time: best * pace * FIELD[i] * (1 + random() * 0.012) }));
   if (mine !== null) all.push({ name: 'You', from: '', time: mine, you: true });
   return all.sort((a, b) => a.time - b.time);
+}
+
+/** Who to chase: the next one ahead of the player's best time, or whoever wins bronze if there is none. Null when nobody is faster. */
+export function rivalFor(field: readonly Placed[], best: number | null): Placed | null {
+  const others = field.filter(p => !p.you);
+  return best === null ? (others[2] ?? null) : (others.filter(p => p.time < best).at(-1) ?? null);
 }
 
 /** 1:04.38 */

@@ -13,6 +13,8 @@ export interface Running {
   upkeep: number;
   /** Buses, trains and flights. */
   transport?: number;
+  /** Pay of somebody in charge, in euros a week. */
+  salary?: number;
 }
 
 export interface Prices {
@@ -41,6 +43,8 @@ export class Business {
   wageLevel = 1;
   money: number;
   loan = 0;
+  /** What the bank lends in a challenge, or null for what is usual. */
+  credit: number | null = null;
   /** What is left of the rescue loan, or null if it was never needed. */
   rescue: number | null = null;
   prices: Prices = { pass: PRICES.pass.start, rooms: 'normal', food: 'normal', service: 'normal' };
@@ -112,7 +116,7 @@ export class Business {
   }
 
   get canBorrow(): boolean {
-    return this.loan + LOAN_STEP <= this.mode.credit;
+    return this.loan + LOAN_STEP <= (this.credit ?? this.mode.credit);
   }
 
   borrow(): boolean {
@@ -137,10 +141,11 @@ export class Business {
   run(seconds: number, things: Iterable<Running>): WeekEnd | null {
     const part = seconds / WEEK;
     const wage = RUNNING.wage * this.wageLevel * SERVICE[this.prices.service].wages;
-    for (const { id, staff, power, upkeep, transport } of things) {
+    for (const { id, staff, power, upkeep, transport, salary } of things) {
       this.spend('wages', staff * wage * part, id);
       this.spend('electricity', power * RUNNING.perKilowatt * part, id);
       this.spend('upkeep', upkeep * part, id);
+      if (salary) this.spend('wages', salary * this.wageLevel * part, id);
       if (transport) this.spend('transport', transport * part, id);
     }
     this.spend('office', RUNNING.office * part);
