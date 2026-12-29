@@ -149,6 +149,48 @@ export class Solids {
         }
       }
     }
+    this.stuff(cells, spots, geometry, matrix.determinant() < 0 ? -1 : 1, left, top);
+  }
+
+  /** Fills the inside of a thing, too: nobody can be in a wall, or in the base of a lift station. */
+  private stuff(cells: Uint32Array, spots: Float32Array, { index }: THREE.BufferGeometry, side: number, left: number, top: number): void {
+    // Seen from above, every square knows where a line straight down goes into the thing (1) and out of it (-1).
+    const ways = new Map<number, [high: number, into: number][]>();
+    // A little off the middle, so that lines don't run along the edges of things.
+    const [offX, offZ] = [0.5137, 0.4871];
+    const corners = index ? index.count : spots.length / 3;
+    for (let i = 0; i < corners; i += 3) {
+      const [a, b, c] = [0, 1, 2].map(k => (index ? index.getX(i + k) : i + k) * 3);
+      const [ax, az, bx, bz, cx, cz] = [spots[a], spots[a + 2], spots[b], spots[b + 2], spots[c], spots[c + 2]];
+      const area = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+      if (Math.abs(area) < 1e-7) continue;
+      const [fromK, toK] = [Math.max(0, Math.ceil((Math.min(ax, bx, cx) - left) / CELL - offX)), Math.min(SIDE - 1, Math.floor((Math.max(ax, bx, cx) - left) / CELL - offX))];
+      const [fromN, toN] = [Math.max(0, Math.ceil((Math.min(az, bz, cz) - top) / CELL - offZ)), Math.min(SIDE - 1, Math.floor((Math.max(az, bz, cz) - top) / CELL - offZ))];
+      for (let n = fromN; n <= toN; n++) {
+        for (let k = fromK; k <= toK; k++) {
+          const [x, z] = [left + (k + offX) * CELL - ax, top + (n + offZ) * CELL - az];
+          const f = (z * (cx - ax) - x * (cz - az)) / area;
+          const g = ((bz - az) * x - (bx - ax) * z) / area;
+          if (f < 0 || g < 0 || f + g > 1) continue;
+          const key = n * SIDE + k;
+          const way: [number, number] = [spots[a + 1] + (spots[b + 1] - spots[a + 1]) * f + (spots[c + 1] - spots[a + 1]) * g, area > 0 ? side : -side];
+          const list = ways.get(key);
+          if (list) list.push(way);
+          else ways.set(key, [way]);
+        }
+      }
+    }
+    for (const [key, list] of ways) {
+      // Whatever has no bottom has no inside.
+      if (list.reduce((sum, [, into]) => sum + into, 0) !== 0) continue;
+      list.sort((a, b) => b[0] - a[0]);
+      const ground = this.terrain.height(left + ((key % SIDE) + offX) * CELL, top + (Math.floor(key / SIDE) + offZ) * CELL);
+      let deep = 0;
+      for (let i = 0; i < list.length - 1; i++) {
+        deep += list[i][1];
+        if (deep > 0) cells[key] |= layers(list[i + 1][0] - ground, list[i][0] - ground);
+      }
+    }
   }
 
   private filled(k: number, n: number, mask: number): boolean {

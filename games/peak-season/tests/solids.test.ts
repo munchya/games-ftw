@@ -35,6 +35,18 @@ describe('solid things', () => {
     expect([high.hit({ x: 1000, z: 1000.45 }), high.hit({ x: 1000, z: 1000.45, y: 1002 })].map(Boolean)).toEqual([false, true]);
   });
 
+  it('are solid inside as well, unless they have no bottom', () => {
+    // The base of a lift station on a slope: large, open to nobody, and deeper than the ground.
+    const base = around(block(30, 10, 36, 1000, -4, 1000));
+    for (const [x, z] of [[1000, 1000], [1006, 990], [987, 1012]]) expect(base.hit({ x, z }), `${x} ${z}`).not.toBeNull();
+    expect(base.hit({ x: 1000, z: 1019 })).toBeNull();
+    // Under a roof and inside an open ring there is room.
+    expect(around(block(30, 1, 36, 1000, 4, 1000)).hit({ x: 1000, z: 1000 })).toBeNull();
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(8 * S, 8 * S, 5 * S, 24, 1, true), paint);
+    ring.position.set(1000 * S, 1002 * S, 1000 * S);
+    expect(around(ring).hit({ x: 1000, z: 1000 })).toBeNull();
+  });
+
   it('leave out snow, smoke, hidden things and what is marked soft', () => {
     const at = [4, 3, 1, 1000, 0, 1000] as const;
     const smoke = new THREE.MeshBasicMaterial({ depthWrite: false });

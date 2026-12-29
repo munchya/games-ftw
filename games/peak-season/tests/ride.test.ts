@@ -184,6 +184,24 @@ describe('things in the way', () => {
     expect(ride.z).toBeLessThanOrEqual(700);
   });
 
+  it('helps out whoever is trapped, onto open snow', () => {
+    // A closed ring of walls: there is no way out of it on skis.
+    const ring: RideWorld['obstacle'] = p => {
+      const away = Math.hypot(p.x - 2500, p.z - 500);
+      return away > 5 && away < 6 ? { x: p.x, z: p.z, r: 1, nx: (2500 - p.x) / away, nz: (500 - p.z) / away } : null;
+    };
+    const ride = go(top(world(ramp(0.3), { obstacle: ring })), 40);
+    expect(Math.hypot(ride.x - 2500, ride.z - 500)).toBeGreaterThan(50);
+    expect(ride.falls).toBeLessThan(5);
+    // One or two falls change nothing.
+    const wall: RideWorld['obstacle'] = p => (Math.abs(p.z - 540) < 1 && Math.abs(p.x - 2500) < 3 ? { x: p.x, z: 541, r: 1, nx: 0, nz: -1 } : null);
+    const once = top(world(ramp(0.3), { obstacle: wall }));
+    while (!once.falls) go(once, 0.1);
+    const at = { x: once.x, z: once.z };
+    go(once, RIDE.fall);
+    expect(Math.hypot(once.x - at.x, once.z - at.z)).toBeLessThan(6);
+  });
+
   it('gets up facing a way that is free, and away from a corner', () => {
     const corner = (p: { x: number; z: number }) => wall(p) ?? (p.x > 2503 && p.x < 2503.6 && p.z > 640 && p.z < 701 ? { ...p, r: 0.3, nx: -1, nz: 0 } : null);
     const ride = top(world(ramp(0.3), { obstacle: corner }));

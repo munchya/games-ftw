@@ -26,6 +26,8 @@ export const RIDE = {
   fall: 2.6,
   /** The last seconds of a fall, in which they get up and turn to where they go on. */
   rise: 0.5,
+  /** Running into things this often within so many meters means that somebody is trapped, and so does touching them for so many seconds without getting farther than `room`. */
+  trapped: { times: 3, near: 25, seconds: 9, room: 12 },
   /** Seconds after a fall in which nobody else can be hit, and a soft bump is not the next fall. */
   safe: 3,
   /** The shape of a jump in a snow park, in meters: along the way, and how high it is there. It curves up softly, then goes straight. Its edge is the last point. */

@@ -169,6 +169,10 @@ export class Ride {
   ramp = 0;
   /** Seconds they have been standing in front of something. */
   private stood = 0;
+  /** Where they ran into things lately, and how often. */
+  private trouble: (Point & { times: number }) | null = null;
+  /** Since when they have been around the same spot, touching things. */
+  private lost = { x: 0, z: 0, seconds: 0, touched: false };
   /** Right after a start only the poles give speed. */
   gentle = false;
   /** Pushing with both poles, or waiting for it. Null while nobody does. */
@@ -252,6 +256,7 @@ export class Ride {
         this.fallen = this.vx = this.vz = this.skid = 0;
         this.safe = RIDE.safe;
         this.next = null;
+        this.rescue();
       }
       return;
     }
@@ -292,7 +297,56 @@ export class Ride {
     if (this.stood > 1.2) {
       this.heading = this.wayOut(gx, gz);
       this.vx = this.vz = this.stood = 0;
+      this.struggle();
+      this.rescue();
     }
+    // Sliding along walls without ever getting anywhere.
+    const { lost } = this;
+    lost.seconds += seconds;
+    if (input.brake || Math.hypot(this.x - lost.x, this.z - lost.z) > RIDE.trapped.room) this.lost = { x: this.x, z: this.z, seconds: 0, touched: false };
+    else if (lost.touched && lost.seconds > RIDE.trapped.seconds) {
+      this.trouble = { x: this.x, z: this.z, times: RIDE.trapped.times };
+      this.rescue();
+    }
+  }
+
+  /** Ran into something, or stands in front of it. */
+  private struggle(): void {
+    const { trouble } = this;
+    if (trouble && Math.hypot(this.x - trouble.x, this.z - trouble.z) < RIDE.trapped.near) trouble.times++;
+    else this.trouble = { x: this.x, z: this.z, times: 1 };
+  }
+
+  /** Whoever keeps running into things at the same place goes on from open snow close by, with a free way down. */
+  private rescue(): void {
+    if ((this.trouble?.times ?? 0) < RIDE.trapped.times) return;
+    this.trouble = null;
+    this.lost = { x: this.x, z: this.z, seconds: 0, touched: false };
+    const free = (x: number, z: number, way: number, far: number) => {
+      for (let d = 0.5; d <= far; d += 0.5) if (this.blocked(x + Math.sin(way) * d, z + Math.cos(way) * d)) return false;
+      return true;
+    };
+    const from = { x: this.x, z: this.z };
+    const { terrain } = this.world;
+    for (const far of [30, 12]) {
+      for (let away = 4; away < 70; away += 3) {
+        for (let i = 0; i < 16; i++) {
+          const [x, z] = [from.x + Math.sin((i * Math.PI) / 8) * away, from.z + Math.cos((i * Math.PI) / 8) * away];
+          if (Math.min(x, z) < 40 || Math.max(x, z) > terrain.size - 40 || this.blocked(x, z)) continue;
+          [this.x, this.z] = [x, z];
+          const [gx, gz] = this.slant();
+          const down = Math.hypot(gx, gz) > 0.02 ? Math.atan2(-gx, -gz) : this.heading;
+          // Room to stand, and a wide lane ahead.
+          if (![0, 1, 2, 3, 4, 5, 6, 7].every(k => free(x, z, (k * Math.PI) / 4, 2)) || ![-0.12, 0, 0.12].every(off => free(x, z, down + off, far))) continue;
+          this.heading = down;
+          this.ramp = this.world.ramp(this);
+          this.y = terrain.height(x, z) + this.ramp;
+          this.vx = this.vz = this.vy = this.edge = 0;
+          return;
+        }
+      }
+    }
+    [this.x, this.z] = [from.x, from.z];
   }
 
   /** Turning in the air, and sliding along rails. */
@@ -385,6 +439,7 @@ export class Ride {
   /** Against something: over it goes when it was fast, and along it when it only was a touch. */
   private bump(hit: Obstacle, seconds: number): void {
     const { speed } = this;
+    this.lost.touched = true;
     let [nx, nz] = [hit.nx ?? this.x - hit.x, hit.nz ?? this.z - hit.z];
     const long = Math.hypot(nx, nz);
     [nx, nz] = long > 1e-6 ? [nx / long, nz / long] : [-Math.sin(this.heading), -Math.cos(this.heading)];
@@ -518,6 +573,7 @@ export class Ride {
     this.onRail = false;
     this.fallen = RIDE.fall;
     this.falls++;
+    if (reason === 'thing') this.struggle();
     this.air = this.tucked = this.braking = false;
     this.y = this.world.terrain.height(this.x, this.z) + (this.ramp = this.world.ramp(this));
     this.vx *= keep;
