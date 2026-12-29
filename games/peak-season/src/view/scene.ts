@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import type { Point, Terrain } from '../sim/terrain';
+import { uphill } from '../sim/ways';
 import { hitGround } from './picking';
 import { near } from './grain';
 import { Heaven } from './heaven';
@@ -164,11 +165,13 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       controls.enableDamping = false;
       controls.update();
       controls.enableDamping = true;
-      const x = village.x + 550;
-      const z = village.z;
+      // The mountain is ahead, so what is further away on the screen is higher.
+      const up = uphill(terrain, village);
+      const x = village.x + up.x * 550;
+      const z = village.z + up.z * 550;
       controls.target.set(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE);
       const away = HOME_DISTANCE * Math.max(1, FIT_ASPECT / camera.aspect);
-      camera.position.copy(controls.target).add(new THREE.Vector3(-0.42, 0.62, 0.66).normalize().multiplyScalar(away));
+      camera.position.copy(controls.target).add(new THREE.Vector3(-up.x * 0.78, 0.62, -up.z * 0.78).normalize().multiplyScalar(away));
       controls.update();
     },
     follow(at, part, closer) {

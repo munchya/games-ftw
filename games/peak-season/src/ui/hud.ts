@@ -3,7 +3,7 @@ import { BUILDINGS, type BuildingType } from '../data/buildings';
 import { boards, CROWD, GUESTS } from '../data/guests';
 import { LIFT_TYPES, LIFTS } from '../data/lifts';
 import { LIFT_COSTS, RESALE, WEEKS_IN_WINTER } from '../data/money';
-import { type BuiltUse, USES, WIDTHS } from '../data/slopes';
+import { type BuiltUse, COLORS, USES, WIDTHS } from '../data/slopes';
 import { WAYS } from '../data/travel';
 import { SKIES } from '../data/weather';
 import { profit } from '../sim/business';
@@ -33,6 +33,7 @@ import { ResortPanel, running } from './status';
 import { isBuilding, type Tool, type Tools } from './tools';
 import { type Peek, PeekView } from './peek';
 import { TravelPanel } from './travel';
+import { HEIGHT_COLORS } from '../view/world';
 import { fullness } from '../sim/crowding';
 import { UsagePanel } from './usage';
 import { crowd, doing, feel, roomOn, shape } from './words';
@@ -51,6 +52,8 @@ interface Actions {
   ride(slope: number, gear: Gear, race?: RaceKind, level?: LevelName): void;
   /** Shows the review of the last winter. */
   look(): void;
+  /** Opens the guide for new players. */
+  learn(): void;
   liked: Liked;
   like(liked: Liked): void;
 }
@@ -66,7 +69,7 @@ const SHELVES = {
 type Shelf = keyof typeof SHELVES;
 /** What to do first, in this order, with a photo of it. */
 const STEPS: [Pic, string][] = [
-  ['chair', 'Open Lifts and pick one. Start it inside the orange line around the village and end it higher up.'],
+  ['chair', 'Open Lifts and pick one. Follow one of the arrows: click where it starts, then at its tip.'],
   ['blue', 'Pick Slope. Draw from the top of the lift back down to the village.'],
   ['rental', 'Open Buildings. Guests need a ski rental and a restaurant.'],
   ['budgetHotel', 'Build a hotel, so more people can come. Watch what guests complain about here.'],
@@ -74,7 +77,12 @@ const STEPS: [Pic, string][] = [
 
 export class Hud {
   readonly node = el('div', 'hud');
-  steepness = false;
+  /** Whether the player wants the help colors even when nothing is being built. */
+  private heights = false;
+  /** Which help colors they are. */
+  private colors: 'height' | 'steep' = 'height';
+  private readonly legend = el('section', 'legend');
+  private readonly scales: Record<'height' | 'steep', { pick: HTMLButtonElement; scale: HTMLElement }>;
   selected: Selected = null;
   /** The view moves along with the selected guest. */
   following = false;
@@ -171,7 +179,7 @@ export class Hud {
     private readonly tools: Tools,
     private readonly night: Night,
     private readonly sound: Sound,
-    actions: Actions,
+    private readonly actions: Actions,
   ) {
     const board = el('header', 'board');
     const stat = (name: string, sign: Icon, value: HTMLElement) => {
@@ -190,7 +198,7 @@ export class Hud {
     purse.append(this.money, this.trend);
 
     const words = el('div');
-    words.append(this.guideStep, this.guideText);
+    words.append(this.guideStep, this.guideText, button('How to play', actions.learn));
     this.guide.append(this.guidePic, words);
 
     this.menus = { lifts: el('div', 'menu'), buildings: el('div', 'menu') };
@@ -217,10 +225,24 @@ export class Hud {
 
     this.status = new ResortPanel(resort, () => this.open(null), type => this.choose(type), actions.look);
 
-    let [low, high] = [Infinity, -Infinity];
-    for (const h of resort.terrain.heights) [low, high] = [Math.min(low, h), Math.max(high, h)];
+    let high = 0;
+    for (const h of resort.terrain.heights) high = Math.max(high, h);
     const write = (h: number) => `${Math.round(h).toLocaleString('en')} m`;
-    this.extremes = `Mountain: ${write(low)} to ${write(high)}`;
+    const home = resort.terrain.height(resort.village.x, resort.village.z);
+    const scale = (kind: 'height' | 'steep', name: string, ...parts: HTMLElement[]) => {
+      const box = el('div', `scale ${kind}`);
+      box.append(...parts);
+      return { pick: button(name, () => (this.colors = kind)), scale: box };
+    };
+    const band = el('i');
+    band.style.background = `linear-gradient(90deg, ${HEIGHT_COLORS.map(({ at, color }) => `#${color.toString(16).padStart(6, '0')} ${at < 0 ? 25 + at * 25 : 25 + at * 75}%`).join(', ')})`;
+    const marks = el('p');
+    marks.append(el('span', 'home', `Village ${write(home)}`), el('span', '', write(high)));
+    const colored = [...COLORS.map(c => el('span', c, `${c[0].toUpperCase()}${c.slice(1)}`)), el('span', 'never', 'Too steep')];
+    this.scales = { height: scale('height', 'Height', band, marks), steep: scale('steep', 'Steepness', ...colored) };
+    const picks = el('div', 'tabs');
+    picks.append(this.scales.height.pick, this.scales.steep.pick);
+    this.legend.append(picks, this.scales.height.scale, this.scales.steep.scale);
     this.travel = new TravelPanel(resort, () => this.open(null), type => this.choose(type));
     this.usage = new UsagePanel(resort, () => this.open(null), slope => {
       this.select({ slope: slope.id });
@@ -283,10 +305,11 @@ export class Hud {
     );
     const corner = el('div', 'corner');
     const heights = small('Heights', icon('heights'), () => {
-      this.steepness = !this.steepness;
+      if (this.heights) this.heights = false;
+      else [this.heights, this.colors] = [true, 'height'];
     });
-    this.toggles.push([heights, () => this.steepness]);
-    corner.append(heights, small('Reset view', icon('view'), actions.resetCamera), this.soundButton, small('Menu', icon('menu'), actions.leave));
+    this.toggles.push([heights, () => this.heights]);
+    corner.append(heights, small('Reset view', icon('view'), actions.resetCamera), this.soundButton, small('How to play', icon('help'), actions.learn), small('Menu', icon('menu'), actions.leave));
     const step = WIDTHS.step;
     this.widthTools.append(button('−', () => tools.widen(-step)), this.widthText, button('+', () => tools.widen(step)));
     this.widthTools.children[0].setAttribute('aria-label', 'Narrower slope');
@@ -376,7 +399,7 @@ export class Hud {
     const side = el('aside', 'side');
     side.append(this.guide, this.invite, this.challenge.chip, this.goals.chip, this.event.chip, this.worries);
     this.node.append(
-      board, corner, side, this.news, this.drawBar, bar,
+      board, corner, side, this.legend, this.news, this.drawBar, bar,
       this.menus.lifts, this.menus.buildings, this.panel.node, this.status.node, this.travel.node, this.usage.node, this.goals.node, this.snow.node, this.event.node, this.skiing.node, this.challenge.node, this.ground, this.tip, this.peek.node, this.popup,
     );
   }
@@ -420,9 +443,18 @@ export class Hud {
     const menu = ({ l: 'lifts', b: 'buildings', m: 'money', r: 'resort', t: 'travel', k: 'skiing' } as const)[key.toLowerCase()];
     if (menu) this.open(menu);
     else if (key.toLowerCase() === 's') this.choose('slope');
+    else if (key.toLowerCase() === 'h') this.actions.learn();
+  }
+
+  /** The help colors on the mountain now, if any. */
+  get help(): 'height' | 'steep' | null {
+    const { active } = this.tools;
+    return this.heights || active === 'slope' || (active !== null && active in LIFTS) ? this.colors : null;
   }
 
   choose(tool: Tool): void {
+    // Lifts go up, and slopes must not be too steep.
+    if (!isBuilding(tool)) this.colors = tool === 'slope' ? 'steep' : 'height';
     this.menu = null;
     this.select(null);
     this.tools.choose(tool);
@@ -533,7 +565,7 @@ export class Hud {
       const above = Math.round(height - level);
       const steep = Math.round(terrain.grade(ground.x, ground.z) * 100);
       const kind = resort.land ? describeGround(resort.land, ground) : '';
-      setText(this.ground, `${kind ? `${kind}, ` : ''}${Math.round(height).toLocaleString('en')} m high, ${Math.abs(above)} m ${above < 0 ? 'below' : 'above'} the village, ${steep}% steep${this.steepness ? `. ${this.extremes}` : ''}`);
+      setText(this.ground, `${kind ? `${kind}, ` : ''}${Math.round(height).toLocaleString('en')} m high, ${Math.abs(above)} m ${above < 0 ? 'below' : 'above'} the village, ${steep}% steep`);
     }
     const stars = resort.stars;
     setText(this.stars, stars === null ? 'New' : stars.toFixed(1));
@@ -596,6 +628,11 @@ export class Hud {
     for (const [use, node] of this.uses) node.setAttribute('aria-pressed', `${tools.use === use}`);
     setIcon(this.soundIcon, this.sound.muted ? 'silent' : 'sound');
     this.soundButton.title = this.sound.muted ? 'Turn sound on' : 'Turn sound off';
+    this.legend.hidden = !this.help;
+    for (const kind of ['height', 'steep'] as const) {
+      this.scales[kind].pick.setAttribute('aria-pressed', `${this.colors === kind}`);
+      this.scales[kind].scale.hidden = this.colors !== kind;
+    }
     this.building.hidden = !tools.active || tools.active === 'slope';
     if (tools.active && tools.active !== 'slope') {
       setPhoto(this.buildingPic, tools.active);
@@ -852,8 +889,6 @@ export class Hud {
     this.diary.replaceChildren(...diary.map(({ text, feel }) => el('li', feel > 0 ? 'good' : feel < 0 ? 'bad' : '', text)));
   }
 
-  /** The highest and lowest places on the whole map. */
-  private readonly extremes: string;
 
   private height(p: Point): string {
     return `${Math.round(this.resort.terrain.height(p.x, p.z)).toLocaleString('en')} m`;

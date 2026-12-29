@@ -6,6 +6,10 @@ snow, transport and saved resort. Summer comes later
 
 ## How to play
 
+The game has its own guide for new players: **New here?** on the start screen, and the question mark or H while playing.
+
+- While you build a lift, the mountain is colored by its height above the village (blue is lower, red is high up), and arrows show
+  up to three good ways out of the village, with the climb and the color of a slope back. The view starts with the mountain ahead.
 - Pick a lift and click its two ends. The first one has to start inside the orange line around the village.
 - Pick **Slope** and click your way down from the top of a lift. Its steepest part gives it a color: green, blue, red or
   black. Purple is too steep. Going around makes it easier.
@@ -73,7 +77,7 @@ snow, transport and saved resort. Summer comes later
 - **Travel** shows how guests get here: parking, buses, a railway and flights. Each has room for only so many.
 - The yellow box shows the next goal and its reward. Click it for all of them.
 - The box at the bottom left shows the altitude at the mouse. **Heights** adds height lines (every 20 m, bold every 100 m)
-  and steepness colors.
+  and colors for height or steepness.
 - Point at a building, lift or slope to see what it is. Click a lift, slope, building or guest to learn more, or to remove what you built for half its price.
 
 There are two modes. **Bluebird Day** is relaxed: lots of money, cheaper building, and you can't lose. **Mountain Boss** is a

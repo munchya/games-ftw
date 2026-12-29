@@ -11,7 +11,7 @@ import { paintGround } from './paint';
 import { clump, spruce, type Stem, Thicket, TRUNK } from './thicket';
 import { TownView } from './town';
 import { grained } from './grain';
-import { dispose, FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS } from './world';
+import { BELOW, dispose, FORBIDDEN, HEIGHT_COLORS, merged, painted, SCALE, SLOPE_COLORS } from './world';
 
 const SNOW = new THREE.Color(0xfbfdff);
 const SHADE = new THREE.Color(0xdce8f8);
@@ -139,6 +139,8 @@ export class MountainView {
   private readonly ground: THREE.BufferGeometry;
   private readonly natural: THREE.BufferAttribute;
   private readonly steepness: THREE.BufferAttribute;
+  /** Colors for the height above the village, made when they are first needed. */
+  private levels: { home: number; colors: THREE.BufferAttribute } | null = null;
   /** The forest in squares, so that only what is close by needs detailed trees, and nothing is drawn behind the camera. */
   private readonly woods: { mesh: THREE.InstancedMesh; spots: Spot[]; middle: THREE.Vector3 }[] = [];
   private readonly near = fir();
@@ -232,7 +234,7 @@ export class MountainView {
         '#include <color_fragment>',
         `#include <color_fragment>
         vec3 onMap = texture2D(mask, vMap).rgb;
-        diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(paint, vMap).rgb, onMap.r);
+        diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(paint, vMap).rgb, onMap.r * mix(1.0, max(onMap.b, 0.22), lines));
         float stripe = step(0.5, fract((vMap.x + vMap.y) * 110.0));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.1, 0.45), warn * smoothstep(0.35, 0.6, onMap.g) * (0.16 + 0.3 * stripe));
         float fine = 1.0 - min(abs(fract(vUp / 20.0 - 0.5) - 0.5) / fwidth(vUp / 20.0), 1.0);
@@ -563,7 +565,25 @@ export class MountainView {
     this.lines.value = on ? 1 : 0;
   }
 
-  showSteepness(on: boolean): void {
-    this.ground.setAttribute('color', on ? this.steepness : this.natural);
+  /** Colors that help while planning: how steep the ground is, or how high above the village at `home` meters. */
+  showColors(help: 'steep' | 'height' | null, home: number): void {
+    this.ground.setAttribute('color', help === 'steep' ? this.steepness : help === 'height' ? this.heightColors(home) : this.natural);
+  }
+
+  private heightColors(home: number): THREE.BufferAttribute {
+    if (this.levels?.home === home) return this.levels.colors;
+    const { heights } = this.terrain;
+    const top = heights.reduce((most, h) => Math.max(most, h), home + 1);
+    const colors = new Float32Array(heights.length * 3);
+    const [tone, next] = [new THREE.Color(), new THREE.Color()];
+    heights.forEach((h, i) => {
+      const at = h < home ? Math.max(-1, (h - home) / BELOW) : (h - home) / (top - home);
+      const k = Math.max(1, HEIGHT_COLORS.findIndex(c => c.at >= at));
+      const [a, b] = [HEIGHT_COLORS[k - 1], HEIGHT_COLORS[k]];
+      tone.set(a.color).lerp(next.set(b.color), (at - a.at) / (b.at - a.at));
+      colors.set([tone.r, tone.g, tone.b], i * 3);
+    });
+    this.levels = { home, colors: new THREE.BufferAttribute(colors, 3) };
+    return this.levels.colors;
   }
 }

@@ -16,6 +16,8 @@ export function startScreen(
   start: (mode: ModeName) => void,
   /** Straight to the window with races and snow parks. */
   ski: () => void,
+  /** Opens the guide for new players. */
+  learn: () => void,
   challenges: { won: Partial<Record<ChallengeId, number>>; saved: ReadonlySet<ChallengeId>; go(id: ChallengeId, again: boolean): void },
 ): HTMLElement {
   const shade = el('div', 'shade start');
@@ -44,7 +46,11 @@ export function startScreen(
       box.append(race);
     }
     box.append(el('h2', '', `Or start again on ${mountain.name}`));
-  } else box.append(el('h2', '', 'How do you want to play?'));
+  } else {
+    const guide = button('', learn, 'mode learn');
+    guide.append(photo('guide-ways'), el('strong', '', 'New here?'), el('span', '', 'See how to build your first resort'));
+    box.append(guide, el('h2', '', 'How do you want to play?'));
+  }
   const modes = el('div', 'modes');
   const picks = (Object.keys(MODES) as ModeName[]).map(name => {
     const { name: title, hint, money } = MODES[name];
@@ -78,7 +84,7 @@ export function startScreen(
     if (own) card.append(button('Start over', () => challenges.go(id, true), 'quiet'));
     list.append(card);
   }
-  box.append(modes, el('h2', '', 'Or take on a challenge'), list, button('All games', () => location.assign('../'), 'quiet'), el('small', 'credit', mountain.credit));
+  box.append(modes, el('h2', '', 'Or take on a challenge'), list, ...(saved ? [button('How to play', learn, 'quiet')] : []), button('All games', () => location.assign('../'), 'quiet'), el('small', 'credit', mountain.credit));
   return shade;
 }
 

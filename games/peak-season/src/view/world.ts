@@ -10,6 +10,17 @@ export const SLOPE_COLORS = { green: 0x35a853, blue: 0x2f7de1, red: 0xe0402f, bl
 /** Shown where a slope would be too steep to allow. */
 export const FORBIDDEN = 0xb026c9;
 
+/** The mountain by height: 0 is the village, 1 the highest place, and -1 is `BELOW` meters under the village. */
+export const HEIGHT_COLORS = [
+  { at: -1, color: 0x3f7f9c },
+  { at: -0.08, color: 0xa9d3dc },
+  { at: 0, color: 0xf6f3e4 },
+  { at: 0.3, color: 0xffd873 },
+  { at: 0.65, color: 0xf58a2c },
+  { at: 1, color: 0xb0301c },
+];
+export const BELOW = 250;
+
 /** People are drawn this many times larger when the camera is so far away that details can't be seen. */
 export const FAR = 1.6;
 

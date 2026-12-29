@@ -25,8 +25,10 @@ import { WIDTHS } from './data/slopes';
 import { type Push, Start } from './sim/start';
 import { Company } from './sim/company';
 import { decodeHeights, distance, type Point, Terrain } from './sim/terrain';
+import type { Way } from './sim/ways';
 import { Hud, type Selected } from './ui/hud';
 import { challengeScreen, closedScreen, reviewScreen, startScreen } from './ui/screens';
+import { guideScreen } from './ui/guide';
 import { CHALLENGE_IDS, CHALLENGES, type ChallengeId } from './data/challenges';
 import { aimsOf, mountainFor, setUp } from './sim/challenge';
 import { type Hovered, peekAt, villageThing } from './ui/peek';
@@ -84,6 +86,8 @@ const NEAR_LIFT = 350;
 /** Seconds a ride up usually takes, and seconds from the finish to the podium. */
 const UP = 30;
 const CEREMONY = 1.3;
+/** The part of the day with the clearest light. */
+const NOON = 0.45;
 
 /** A race of the player: `wait` counts down to the start, and `par` is a clean run by the computer. */
 interface Contest {
@@ -130,6 +134,7 @@ class Session {
   private readonly groomers: GroomerViews;
   private readonly travel: TravelView;
   private readonly weather: WeatherView;
+  private readonly wayNodes: HTMLElement[] = [];
   /** Names on the map: the highest and lowest places and the village. */
   private readonly places: { node: HTMLElement; at: Vector3 }[];
   private readonly hazards: HazardView;
@@ -174,6 +179,7 @@ class Session {
     leave: () => void,
     /** Shows the review of the last winter. */
     private readonly reviewLast: () => void,
+    private readonly learn: () => void,
   ) {
     const { terrain } = resort;
     this.weather = new WeatherView(terrain);
@@ -210,6 +216,7 @@ class Session {
       show: ({ x, z }) => stage.follow(new Vector3(x * SCALE, resort.terrain.height(x, z) * SCALE, z * SCALE), 1, false),
       leave,
       look: () => this.reviewLast(),
+      learn: () => this.learn(),
       ride: (slope, gear, race, level) => this.startRide(slope, gear, race, level),
       liked: this.liked,
       like: liked => {
@@ -217,9 +224,9 @@ class Session {
         writeGear(storage, liked);
       },
     });
-    for (const thing of [this.powder.group, this.trail.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview]) mark(thing, 'soft');
+    for (const thing of [this.powder.group, this.trail.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview, this.tools.arrows]) mark(thing, 'soft');
     this.solids = new Solids(terrain, () => [this.group, mountain.houses]);
-    this.group.add(this.hazards.group, this.powder.group, this.trail.group, this.events.group, this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview);
+    this.group.add(this.hazards.group, this.powder.group, this.trail.group, this.events.group, this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview, this.tools.arrows);
     stage.scene.add(this.group);
     this.places = this.name(terrain);
     this.hud.node.prepend(...this.places.map(p => p.node));
@@ -648,7 +655,12 @@ class Session {
     });
     const spot = (i: number): Point => ({ x: (i % side) * cell, z: Math.floor(i / side) * cell });
     const label = (text: string, p: Point, kind = '') => ({ node: el('div', `place ${kind}`, text), at: this.world(p, 25) });
-    const tall = (text: string, p: Point) => label(`${text} ${Math.round(terrain.height(p.x, p.z)).toLocaleString('en')} m`, p);
+    const home = terrain.height(village.x, village.z);
+    const tall = (text: string, p: Point) => {
+      const h = terrain.height(p.x, p.z);
+      const more = Math.round(h - home);
+      return label(`${text} ${Math.round(h).toLocaleString('en')} m${more ? ` (${more > 0 ? '+' : '−'}${Math.abs(more)})` : ''}`, p);
+    };
     const peaks = (land?.map.peaks ?? []).map(([name, x, z]) => ({ name, x, z })).sort((a, b) => terrain.height(b.x, b.z) - terrain.height(a.x, a.z));
     return [
       tall('Village', village),
@@ -677,7 +689,7 @@ class Session {
     this.events.end();
     this.powder.clear();
     // Models of buildings are shared between sessions, so only what belongs to this one goes.
-    for (const part of [this.lifts.group, this.slopes.group, this.tools.preview]) dispose(part);
+    for (const part of [this.lifts.group, this.slopes.group, this.tools.preview, this.tools.arrows]) dispose(part);
   }
 
   private world({ x, z }: Point, above = 0): Vector3 {
@@ -800,11 +812,11 @@ class Session {
     tools.update();
     root.classList.toggle('building', tools.active !== null);
     const lining = tools.active === 'slope';
-    // Steepness colors help most while choosing where a slope goes.
-    mountain.showSteepness(hud.steepness || lining);
-    const heights = hud.steepness || lining || (tools.active !== null && tools.active in LIFTS);
+    const { help } = hud;
+    mountain.showColors(riding ? null : help, resort.terrain.height(resort.village.x, resort.village.z));
+    const heights = help !== null;
     mountain.showLines(heights);
-    mountain.showBlocked(hud.steepness || tools.active !== null);
+    mountain.showBlocked(heights || tools.active !== null);
     mountain.showSnow(resort.weather);
     const far = stage.camera.position.distanceTo(stage.controls.target);
     // Drawn larger from far away, so the crowds stay visible.
@@ -825,7 +837,8 @@ class Session {
     cap.value.x += (smooth(0.5, 9, resort.weather.fresh) - cap.value.x) * melt;
     cap.value.y += (1 - smooth(16, 42, resort.weather.snow) - cap.value.y) * melt;
     this.trail.age(resort.weather.fresh, night.active && night.dark > 0.9);
-    const day = daylight(dayPart(resort.business, night.hour));
+    // Pink mornings and golden evenings would color the help colors, too.
+    const day = daylight(heights && !riding ? NOON : dayPart(resort.business, night.hour));
     stage.setLight(day, { dark, gray: weather.gray, thick: Math.max(0, weather.falling - 0.15) * 0.9, fog: Math.min(0.88, weather.fog + day.dawn * 0.7), time: clock });
     const sunny = (1 - weather.gray * 0.8) * (1 - dark);
     root.style.setProperty('--dawn', (day.dawn * sunny).toFixed(3));
@@ -867,6 +880,7 @@ class Session {
     const peek = hovered && !('id' in hovered && hovered.id === open) ? peekAt(resort, hovered, this.out) : null;
     hud.update(now, at && stage.toScreen(at), cursor, cursor && this.pointed, peek);
     const taken: Pixel[] = [];
+    this.showWays(taken);
     // The goal and complaints stand in this corner.
     const covered = (x: number, y: number) => x < 330 && y < 270;
     for (const { node, at: place } of this.places) {
@@ -876,6 +890,41 @@ class Session {
       if (!node.hidden) node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
     }
     this.listen(far);
+  }
+
+  /** The end of an arrow, or the last part of it that can be seen. */
+  private nearEnd({ from, to }: Way): Vector3 {
+    let at = this.world(to, 14);
+    for (let f = 1; f >= 0.2; f -= 0.05) {
+      at = this.world({ x: from.x + (to.x - from.x) * f, z: from.z + (to.z - from.z) * f }, 14);
+      const { x, y } = this.stage.toScreen(at);
+      const wide = root.clientWidth > 700;
+      if (x > 105 && x < root.clientWidth - 105 && y > (wide ? 110 : 250) && y < root.clientHeight - 180 && !(wide && x < 390 && y < 310)) break;
+    }
+    return at;
+  }
+
+  /** What waits at the end of each arrow. When a slope gets drawn, the tops of lifts are marked instead. */
+  private showWays(taken: Pixel[]): void {
+    const { tools, stage, resort, wayNodes } = this;
+    const signs =
+      tools.active === 'slope' && !tools.drawing
+        ? resort.lifts.map(l => ({ text: `▲ Top of ${l.name}`, at: this.world(l.top, 22) }))
+        : tools.ways.map(w => ({ text: `↑ ${Math.round(w.rise / 10) * 10} m up, ${w.color} slope back`, at: this.nearEnd(w) }));
+    while (wayNodes.length < signs.length) {
+      const node = el('div', 'place way');
+      wayNodes.push(node);
+      this.hud.node.prepend(node);
+    }
+    wayNodes.forEach((node, i) => {
+      const sign = signs[i];
+      const { x, y } = sign ? stage.toScreen(sign.at) : { x: -1, y: -1 };
+      node.hidden = !sign || x < 0 || y < 60 || x > root.clientWidth || y > root.clientHeight - 70;
+      if (node.hidden) return;
+      taken.push({ x, y });
+      if (node.textContent !== sign.text) node.textContent = sign.text;
+      node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    });
   }
 
   /** Keeps the guest the player follows in the middle. */
@@ -1010,7 +1059,7 @@ function start(stage: Stage, first: Place): void {
     session?.end();
     // Older resorts have their village somewhere else.
     stage.show(place.terrain, resort.village);
-    session = new Session(resort, stage, view, sound, menu, () => resort.winters.length && review());
+    session = new Session(resort, stage, view, sound, menu, () => resort.winters.length && review(), () => pauseFor(guideScreen));
     session.playing = playing;
     // What was over before it was saved has been seen.
     judged = resort.challenge?.stars != null;
@@ -1044,6 +1093,15 @@ function start(stage: Stage, first: Place): void {
       }, () => {
         open(load(saved)!);
         session!.hud.open('skiing');
+      }, () => {
+        // On top of the start screen, which stays as it is.
+        const below = overlay!;
+        below.inert = true;
+        const guide = guideScreen(() => {
+          guide.remove();
+          below.inert = false;
+        });
+        root.append(guide);
       }, { won: readWon(storage), saved: new Set(CHALLENGE_IDS.filter(id => readSave(storage, `challenge-${id}`))), go: (id, again) => void challenge(id, again) }),
     );
   };

@@ -6,9 +6,11 @@ import type { VillageArea } from '../sim/area';
 import type { Work } from '../sim/land';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
+import { type Way, waysUp } from '../sim/ways';
 import { LiftModel } from '../view/lifts';
 import { borderOnGround, ringOnGround, slopePreview } from '../view/slopes';
 import { houseModel } from '../view/village';
+import { wayArrow } from '../view/ways';
 import { dispose, FORBIDDEN, SCALE, toy } from '../view/world';
 import { euros } from './dom';
 import { fitLift, snap, stationAt } from './snap';
@@ -32,6 +34,10 @@ const tooShort = (problem: string | null) => problem?.startsWith('Too short') ??
 export class Tools {
   active: Tool | null = null;
   readonly preview = new Group();
+  /** Arrows to good places for a lift, while one is being built. */
+  readonly arrows = new Group();
+  ways: readonly Way[] = [];
+  private waysFor = '';
   hint: Hint | null = null;
   /** Meters across the next slope. */
   width = SLOPE_WIDTH;
@@ -131,6 +137,7 @@ export class Tools {
 
   /** Redraws the preview if something changed since the last frame. */
   update(): void {
+    this.point();
     if (!this.stale) return;
     this.stale = false;
     for (const child of [...this.preview.children]) dispose(child, this.edge?.mesh.geometry);
@@ -138,6 +145,18 @@ export class Tools {
     if (!this.active) return;
     if (isBuilding(this.active)) this.showBuilding(this.active);
     else this.showLine(this.active);
+  }
+
+  /** The arrows only change with the tool and with what stands on the mountain. */
+  private point(): void {
+    const { active, resort } = this;
+    const lift = active && active in LIFTS ? (active as LiftType) : null;
+    const key = lift ? `${lift}|${resort.version}` : '';
+    if (key === this.waysFor) return;
+    this.waysFor = key;
+    for (const child of [...this.arrows.children]) dispose(child);
+    this.ways = lift ? waysUp(resort, lift) : [];
+    for (const way of this.ways) this.arrows.add(...wayArrow(resort.terrain, way));
   }
 
   private border(): Mesh {
@@ -175,15 +194,16 @@ export class Tools {
     for (const p of shown) this.preview.add(this.dot(p, 0x1d2b4a));
     if (!spot) return;
     const height = terrain.height(spot.at.x, spot.at.z);
-    if (tool === 'slope') this.preview.add(this.downhill(spot.at));
+    if (tool === 'slope' || !start) this.preview.add(this.fall(spot.at, tool === 'slope' ? 1 : -1));
     const last = shown[shown.length - 1];
     const change = last ? Math.round(height - terrain.height(last.x, last.z)) : 0;
-    const here = ` Here ${Math.round(height).toLocaleString('en')} m${change ? `, ${Math.abs(change)} m ${change > 0 ? 'higher' : 'lower'} than the last point` : ''}.`;
+    const above = Math.round(height - terrain.height(resort.village.x, resort.village.z));
+    const here = ` Here ${Math.round(height).toLocaleString('en')} m${!last && Math.abs(above) > 4 ? `, ${Math.abs(above)} m ${above > 0 ? 'above' : 'below'} the village` : ''}${change ? `, ${Math.abs(change)} m ${change > 0 ? 'higher' : 'lower'} than the last point` : ''}.`;
     const inside = !spot.to && resort.area.has(spot.at);
     const joins = spot.to ? ` Joins ${spot.to}.` : inside ? ' Inside the village.' : '';
 
     if (this.points.length === 0) {
-      const first = tool === 'slope' ? `Click where the ${USES[this.use].name.toLowerCase()} starts, at the top.` : 'Click one end of the lift.';
+      const first = tool === 'slope' ? `Click where the ${USES[this.use].name.toLowerCase()} starts, at the top.` : this.ways.length ? 'Click where the lift starts. The arrows show good ways up.' : 'Click one end of the lift.';
       this.hint = { text: first + joins + here, bad: false };
       return;
     }
@@ -213,14 +233,14 @@ export class Tools {
       : { text: `${meters(plan.length)}, climbs ${meters(plan.rise)}, ${LIFTS[tool].capacity} people an hour, ${euros(resort.liftCost(plan))}${also(plan.work)}.${joins}`, bad: false };
   }
 
-  /** An arrow on the ground pointing the way a ball would roll. */
-  private downhill({ x, z }: Point): ArrowHelper {
+  /** An arrow on the ground pointing the way a ball would roll, or with `way` -1 straight up the mountain. */
+  private fall({ x, z }: Point, down: 1 | -1): ArrowHelper {
     const { terrain } = this.resort;
     const d = 25;
     const [fallX, fallZ] = [terrain.height(x - d, z) - terrain.height(x + d, z), terrain.height(x, z - d) - terrain.height(x, z + d)];
     const flat = Math.hypot(fallX, fallZ) || 1;
     const grade = flat / (2 * d);
-    const way = new Vector3(fallX / flat, -grade, fallZ / flat).normalize();
+    const way = new Vector3(fallX / flat, -grade, fallZ / flat).normalize().multiplyScalar(down);
     const arrow = new ArrowHelper(way, new Vector3(x * SCALE, (terrain.height(x, z) + 7) * SCALE, z * SCALE), 0.5 + Math.min(0.9, grade * 2), 0x1d2b4a, 0.28, 0.2);
     return arrow;
   }
