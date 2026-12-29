@@ -7,11 +7,12 @@ import type { Terrain } from '../sim/terrain';
 import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
 import type { Company } from '../sim/company';
 import type { LiftViews } from './lifts';
-import { clothesFor, type Riders } from './riders';
+import { clothesFor, type Riders, type Stance } from './riders';
 import { ABOVE, parkSpots } from './slopes';
 import { SCALE } from './world';
 import { RIDE } from '../data/ride';
 import { rampAt } from '../sim/ride';
+import { fallPose, type FallKind, pickFall } from './falls';
 import { mark } from './solids';
 
 /** How high a jump in the snow park is, and how long, in meters. */
@@ -92,6 +93,9 @@ export class SkierViews {
   private readonly spray: Puff[] = [];
   private readonly last = new Map<number, { x: number; z: number; turn: number }>();
   private time = 0;
+  /** How those in the snow close by fell, and everyone's last fall. */
+  private readonly falls = new Map<number, { kind: FallKind; side: number }>();
+  private readonly fell = new Map<number, FallKind>();
   /** Where each guest was drawn, for clicking on them. */
   readonly drawn = new Map<number, THREE.Vector3>();
 
@@ -287,7 +291,7 @@ export class SkierViews {
       const across = Math.cos(phase) * ((wide * Math.PI * 2) / long) * fade;
       let angle = Math.atan2(fx - fz * across, fz + fx * across);
       let lean = -Math.sin(phase) * turns.lean * (board ? 1.1 : 1) * fade;
-      let [air, roll] = [0, 0];
+      let air = 0;
       if (k >= 0 && !rail && guest.kind !== 'beginner') {
         const past = at - spots[k] - 7;
         up = past < 0 ? rampAt({ x: 0, z: 0, dx: 0, dz: 1 }, { x: 0, z: past + 7 - 0.3 }) : 6 * (1 - past / JUMP.long) + Math.sin((past / JUMP.long) * Math.PI) * 4;
@@ -296,15 +300,24 @@ export class SkierViews {
           if (guest.kind === 'expert') angle += (past / JUMP.long) * Math.PI * 2 * Math.sign(guest.lane || 1);
         }
       }
+      const position = new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close + 0.04 + up, z);
+      const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(up > 0.3 ? 0 : this.pitch(x, z, angle), angle, 0, 'YXZ'));
+      let lying: Partial<Stance> = {};
       if (guest.fallen) {
-        const since = FALL.seconds - guest.fallen;
-        const lying = Math.min(1, since / 0.12) * Math.min(1, guest.fallen / 0.3);
-        roll = (own < 0 ? -1 : 1) * lying * 1.4;
-        angle += roll;
-        up += lying * 0.25;
-      }
-      const position = new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close + 0.04 + up, z).multiplyScalar(SCALE);
-      const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(up > 0.3 ? 0 : this.pitch(x, z, angle), angle, roll, 'YXZ'));
+        // Everyone falls in their own way, and differently the next time.
+        let fall = this.falls.get(id);
+        if (!fall) this.falls.set(id, (fall = { kind: pickFall(use === 'park' ? 'landing' : 'person', guest.kind === 'beginner' ? 6 : 20, board || sledge, Math.random(), this.fell.get(id) ?? null), side: own < 0 ? -1 : 1 }));
+        this.fell.set(id, fall.kind);
+        const part = Math.min(1, Math.max(0, 1 - guest.fallen / FALL.seconds));
+        const [east, south] = [(terrain.height(x + 1, z) - terrain.height(x - 1, z)) / 2, (terrain.height(x, z + 1) - terrain.height(x, z - 1)) / 2];
+        const pose = fallPose(fall.kind, part, fall.side, angle, new THREE.Vector3(-east, 1, -south).normalize(), LIFE / SCALE);
+        const much = Math.min(1, part / 0.06, (1 - part) / 0.08);
+        turn.slerp(pose.turn, much);
+        position.addScaledVector(pose.offset, much);
+        lying = pose.stance;
+        if (part < 0.4 && !sledge) close.spray(x, z, own, -own, 14);
+      } else this.falls.delete(id);
+      position.multiplyScalar(SCALE);
       if (away < JOINTED) close.people.push({ id: guest.id, x, z });
       if (sledge || away > JOINTED) {
         matrix.compose(position, turn, new THREE.Vector3(size, size, size));
@@ -312,7 +325,7 @@ export class SkierViews {
         continue;
       }
       matrix.compose(position, turn, new THREE.Vector3(LIFE, LIFE, LIFE));
-      close.riders.add(matrix, { gear: board ? 'board' : 'skis', low: guest.kind === 'expert' ? 0.35 : guest.kind === 'regular' ? 0.18 : 0.06, lean, wedge: guest.kind === 'beginner' && !board ? 0.8 : 0, air, time: close.clock + own * 9 }, clothesFor(id));
+      close.riders.add(matrix, { gear: board ? 'board' : 'skis', low: guest.kind === 'expert' ? 0.35 : guest.kind === 'regular' ? 0.18 : 0.06, lean, wedge: guest.kind === 'beginner' && !board ? 0.8 : 0, air, time: close.clock + own * 9, ...lying }, clothesFor(id));
       const hard = Math.abs(Math.sin(phase)) * turns.lean;
       if (hard > 0.12 && guest.speed > 4 && !air && !guest.fallen) close.spray(x, z, -Math.sign(lean) * fz, Math.sign(lean) * fx, guest.speed * hard * 2);
     }

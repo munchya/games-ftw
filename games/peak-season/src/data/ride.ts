@@ -23,7 +23,9 @@ export const RIDE = {
   crash: 4,
   /** Meters per second away from what was hit. */
   back: 5,
-  fall: 2.1,
+  fall: 2.6,
+  /** The last seconds of a fall, in which they get up and turn to where they go on. */
+  rise: 0.5,
   /** Seconds after a fall in which nobody else can be hit, and a soft bump is not the next fall. */
   safe: 3,
   /** The shape of a jump in a snow park, in meters: along the way, and how high it is there. Its edge is the last point. */

@@ -56,7 +56,7 @@ snow, transport and saved resort. Summer comes later
   one is disqualified. After "Go!", press ↑ (or W, Space, or tap) to push off through the bar, which starts the clock. Push again
   each time the bar turns yellow: a steady rhythm is much faster than hammering the key. After that, hold ↑ to tuck.
 - Everything solid stops you: snow guns, nets, poles, lifts, houses, cars and people. A light touch only turns the skis along it. In a snow
-  park you can go over the jumps and slide along the boxes and rails, but not through their sides. The best times are saved with the resort. When a ski race comes to the resort, it can be joined.
+  park you can go over the jumps and slide along the boxes and rails, but not through their sides. There are eight ways to fall, from sitting down to a somersault with lost skis, depending on the speed and what was hit. The best times are saved with the resort. When a ski race comes to the resort, it can be joined.
 - Click a guest to read about their day, and **Follow** to go along with them.
 - **Travel** shows how guests get here: parking, buses, a railway and flights. Each has room for only so many.
 - The yellow box shows the next goal and its reward. Click it for all of them.

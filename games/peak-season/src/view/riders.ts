@@ -23,6 +23,13 @@ export interface Stance {
   poling?: number;
   /** A clock for small movements. */
   time?: number;
+  /** 0 to 1: arms and legs thrown about in a fall, and how far that fall is. */
+  flail?: number;
+  fall?: number;
+  /** Where the feet are instead of below the body, and which way the skis point there. */
+  legs?: { set: number; at: THREE.Vector3; turn: THREE.Quaternion };
+  /** Skis that came off, by foot: left, right. */
+  lost?: readonly boolean[];
 }
 
 export interface Clothes {
@@ -271,7 +278,7 @@ export class Riders {
   }
 
   /** `root` puts them into the world; it also turns meters into units. */
-  add(root: THREE.Matrix4, { gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0 }: Stance, clothes: Clothes): void {
+  add(root: THREE.Matrix4, { gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, flail = 0, fall = 0, legs, lost }: Stance, clothes: Clothes): void {
     if (this.people >= this.most) return;
     this.people++;
     this.root.copy(root);
@@ -307,9 +314,19 @@ export class Riders {
       const edge = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 1.05);
       const yaw = new THREE.Quaternion().setFromAxisAngle(UP, onBoard ? Math.PI / 2 - s * 0.16 : -s * wedge * 0.3);
       const stand = edge.clone().multiply(yaw);
+      if (legs) {
+        foot.lerp(legs.at.clone().add(onBoard ? foot : vec(s * 0.15, 0, 0)), legs.set);
+        stand.slerp(legs.turn.clone().multiply(yaw), legs.set);
+      }
+      // Each leg goes its own way.
+      const wild = (n: number) => Math.sin(fall * (23 + n * 5) + s * (1.3 + n) + n * 2.1) * flail;
+      if (flail > 0 && !onBoard) {
+        foot.add(vec(s * (0.08 * flail + wild(1) * 0.08), Math.abs(wild(2)) * 0.13, wild(3) * 0.2));
+        stand.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(wild(4) * 0.35, wild(5) * 0.5, wild(6) * 0.3)));
+      }
       this.put('boot', foot, stand, clothes.boot);
       if (onBoard) this.put('strapped', foot, stand, PLAIN);
-      else {
+      else if (!lost?.[i]) {
         this.print('ski', foot, stand, clothes.ski, (clothes.long ?? 1.72) / SKI);
         this.put('binding', foot, stand, PLAIN);
       }
@@ -326,6 +343,7 @@ export class Riders {
         // Arms out for balance.
         ? on(s * (0.52 + air * 0.12), 0.24 + s * lean * 0.18 + wave + air * 0.18, 0.16 + low * 0.1)
         : on(s * (0.42 - low * 0.33 + air * 0.2), 0.2 + low * 0.18 + wave + air * 0.12 - s * lean * 0.06, 0.4 + low * 0.08 - air * 0.12);
+      if (flail > 0) hand.lerp(on(s * (0.5 + wild(7) * 0.18), 0.42 + wild(8) * 0.4, 0.12 + wild(9) * 0.4), flail);
       if (poling > 0) hand.lerp(on(s * (0.25 + stroke * 0.12), 0.34 - stroke * 0.5, 0.5 - stroke * 0.78), poling);
       const elbow = between(shoulder, hand, ARM, FOREARM, vec(s * 0.7, -0.8, -0.35).applyQuaternion(body));
       this.limb(shoulder, elbow, 0.08, jacket);
@@ -337,10 +355,15 @@ export class Riders {
       // Poles trail behind, and lie under the arms in a tuck.
       const down = vec(s * (0.16 - low * 0.06), -0.78 + low * 0.66, -0.55 - low * 0.5).normalize();
       // The tips stay in the snow while the body moves past them.
+      if (flail > 0) down.lerp(vec(s * 0.8 + wild(10) * 0.5, -0.45 + wild(11) * 0.6, wild(12) * 0.8).normalize(), flail * 0.8).normalize();
       if (poling > 0) down.lerp(vec(s * 0.1, -1 + stroke * 0.5, 0.3 - stroke * 1.15).normalize(), poling).normalize();
       this.put('pole', hand, this.turn.setFromUnitVectors(UP, down.negate()), clothes.pole);
     });
-    if (onBoard) this.print('board', vec(0, 0, 0), tilt, clothes.board);
+    if (onBoard) {
+      const [a, b] = feet;
+      const flat = legs ? tilt.clone().slerp(legs.turn, legs.set) : tilt;
+      this.print('board', a.clone().add(b).multiplyScalar(0.5).add(vec(0, -0.02, 0).applyQuaternion(flat)), flat, clothes.board);
+    }
     this.knob(on(0, -0.075, 0.015), 0.128, trousers);
     this.put('torso', hip, body, jacket);
     if (clothes.bib === undefined) this.print('logo', hip, body, LABELS.jackets + clothes.maker);
@@ -352,6 +375,13 @@ export class Riders {
     this.put('helmet', head, look, clothes.helmet);
     this.print('strap', head, look, LABELS.goggles + clothes.goggles);
     this.print('crest', head, look, LABELS.helmets + clothes.shell);
+  }
+
+  /** A ski that came off, with its binding. */
+  ski(root: THREE.Matrix4, clothes: Clothes): void {
+    this.root.copy(root);
+    this.print('ski', vec(0, 0, 0), new THREE.Quaternion(), clothes.ski, (clothes.long ?? 1.72) / SKI);
+    this.put('binding', vec(0, 0, 0), new THREE.Quaternion(), PLAIN);
   }
 
   end(): void {

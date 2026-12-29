@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SURFACES } from '../src/data/ride';
+import { RIDE, SURFACES } from '../src/data/ride';
 import { finished, type Input, rampAt, Ride, type RideWorld, rideWorld, startOf, type Surface } from '../src/sim/ride';
 import type { Terrain } from '../src/sim/terrain';
 import { Resort } from '../src/sim/resort';
@@ -85,6 +85,19 @@ describe('skiing yourself', () => {
     go(ride, 10);
     expect(ride.falls).toBe(1);
     expect(ride.z).toBeGreaterThan(720);
+  });
+
+  it('knows what it crashed into and how fast, and stands up again', () => {
+    const wall = { x: 2500, z: 620, r: 1 };
+    const ride = top(world(ramp(0.25), { obstacle: p => (Math.hypot(p.x - wall.x, p.z - wall.z) < wall.r ? wall : null) }));
+    for (let i = 0; i < 1800 && !ride.falls; i++) ride.step(STILL, 1 / 60);
+    expect(ride.falls).toBe(1);
+    expect(ride.crash.reason).toBe('thing');
+    expect(ride.crash.speed).toBeGreaterThan(4);
+    // The wall is straight down the hill.
+    expect(Math.abs(ride.crash.toward!)).toBeLessThan(0.3);
+    go(ride, RIDE.fall + 0.1);
+    expect(ride.fallen).toBeLessThanOrEqual(0);
   });
 
   it('falls when it runs into another skier, and says who it was', () => {

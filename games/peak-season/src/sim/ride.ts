@@ -124,6 +124,10 @@ export class Ride {
   /** Seconds until back on the feet. */
   fallen = 0;
   falls = 0;
+  /** What the last fall was like: why, how fast they were, and the direction from what they hit, if it was a thing. */
+  crash: { reason: 'thing' | 'person' | 'landing'; speed: number; toward: number | null } = { reason: 'landing', speed: 0, toward: null };
+  /** Which way they will go on. */
+  private next: number | null = null;
   safe = 0;
   /** Seconds, meters per second and meters down since the start. */
   time = 0;
@@ -203,10 +207,15 @@ export class Ride {
       this.edge *= slow;
       this.skid = this.speed * 0.5;
       this.move(seconds, false);
+      if (this.fallen < RIDE.rise) {
+        this.next ??= this.wayOut(gx, gz);
+        const off = Math.atan2(Math.sin(this.next - this.heading), Math.cos(this.next - this.heading));
+        this.heading += off * Math.min(1, seconds / Math.max(seconds, this.fallen));
+      }
       if (this.fallen <= 0) {
         this.fallen = this.vx = this.vz = this.skid = 0;
         this.safe = RIDE.safe;
-        this.heading = this.wayOut(gx, gz);
+        this.next = null;
       }
       return;
     }
@@ -307,7 +316,7 @@ export class Ride {
     }
     if (hit.person !== undefined ? speed > RIDE.crash : into > (this.safe > 0 ? RIDE.crash * 2.5 : RIDE.crash)) {
       if (hit.person !== undefined) this.met = hit.person;
-      this.tumble(0);
+      this.tumble(0, hit.person === undefined ? 'thing' : 'person', Math.atan2(-nx, -nz));
       // Thrown back a little, which leaves room to get past it.
       [this.vx, this.vz] = [nx * RIDE.back, nz * RIDE.back];
       return;
@@ -371,7 +380,7 @@ export class Ride {
         this.y = level;
         this.vy = rising;
         this.thump = Math.max(this.thump, hard);
-        if (this.fallen <= 0 && (hard > RIDE.land || askew)) this.tumble(0.6);
+        if (this.fallen <= 0 && (hard > RIDE.land || askew)) this.tumble(0.6, 'landing');
       }
     } else {
       const rising = (level - before) / seconds;
@@ -397,7 +406,9 @@ export class Ride {
     this.y += 0.05;
   }
 
-  private tumble(keep: number): void {
+  private tumble(keep: number, reason: Ride['crash']['reason'], toward: number | null = null): void {
+    this.crash = { reason, speed: this.speed, toward };
+    this.next = null;
     this.fallen = RIDE.fall;
     this.falls++;
     this.air = this.tucked = this.braking = false;
