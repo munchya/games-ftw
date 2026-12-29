@@ -20,18 +20,20 @@ const LOOKS: Record<Sky, { gray: number; falling: number; wind: number; fog: num
   warm: { gray: 0.25, falling: 0, wind: 0.2, fog: 0.75, shade: 0.7, cover: 0.52 },
 };
 
-/** A soft round dot. */
-export function dot(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 32;
-  const c = canvas.getContext('2d')!;
-  const shade = c.createRadialGradient(16, 16, 1, 16, 16, 15);
-  shade.addColorStop(0, '#ffffffff');
-  shade.addColorStop(0.5, '#ffffffcc');
-  shade.addColorStop(1, '#ffffff00');
-  c.fillStyle = shade;
-  c.fillRect(0, 0, 32, 32);
-  return new THREE.CanvasTexture(canvas);
+/** A soft round dot. Its pixels are counted out here: some browsers add colored noise to everything drawn on a canvas, to protect privacy. */
+export function dot(): THREE.DataTexture {
+  const side = 32;
+  const pixels = new Uint8Array(side * side * 4).fill(255);
+  for (let i = 0; i < side * side; i++) {
+    const away = Math.hypot((i % side) + 0.5 - side / 2, Math.floor(i / side) + 0.5 - side / 2) / (side / 2 - 1);
+    pixels[i * 4 + 3] = 255 * (away < 0.5 ? 1 - away * 0.4 : Math.max(0, 0.8 * (1 - (away - 0.5) * 2)));
+  }
+  const texture = new THREE.DataTexture(pixels, side, side);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 /** The highest places, not too close to each other. */

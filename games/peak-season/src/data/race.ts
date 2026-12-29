@@ -16,7 +16,7 @@ export interface RaceSpec {
   skis: { turn: number; drag: number; edging: number; length: number };
 }
 
-/** Sizes of gates follow the rules of the International Ski Federation; there is more room between them, because players have no poles to push with. */
+/** Sizes of gates follow the rules of the International Ski Federation; there is more room between them, to leave time to react. */
 export const RACES: Record<RaceKind, RaceSpec> = {
   slalom: {
     name: 'Slalom', hint: 'Short, quick turns around single poles', least: 280, most: 720, gap: [17, 21], width: 6, aside: [2.2, 3.2],
@@ -31,6 +31,26 @@ export const RACE_KINDS = Object.keys(RACES) as RaceKind[];
 
 /** Seconds from the first beep to the start. */
 export const COUNTDOWN = 3;
+/** Pushing off with both poles. Times are in seconds, pushes in meters per second. */
+export const START = {
+  /** How long the push phase lasts, and how much of a push is the pull on the poles before the arms come back. */
+  seconds: 2.6,
+  drive: 0.18,
+  /** The arms need this long until the next push, and it is perfect for a while after that. */
+  beat: 0.42,
+  window: 0.2,
+  good: 1.6,
+  late: 1.2,
+  /** How long a racer may wait after the signal. */
+  patience: 8,
+  /** The platform reaches this many meters behind and in front of the racer, and its ramp ends this far down. */
+  back: 3.4,
+  front: 0.9,
+  ramp: 11,
+  /** Meters from the middle to where the platform begins to slope, and to where it ends. */
+  half: 2.3,
+  foot: 4.6,
+};
 /** Meters from the middle to the poles at the finish. */
 export const FINISH = { slalom: 5.5, downhill: 8 };
 /** Meters from the feet to a pole that the body still brushes. */

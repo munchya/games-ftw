@@ -17,7 +17,8 @@ import { RIDE } from './data/ride';
 import { BOARDS, SKIS } from './data/brands';
 import { COUNTDOWN, type RaceKind, RACES } from './data/race';
 import { raceKind, raceSlope } from './sim/events';
-import { clean, courseOn, gridOf, Race, standings } from './sim/race';
+import { clean, courseOn, gridOf, Race, standings, startHill } from './sim/race';
+import { type Push, Start } from './sim/start';
 import { Company } from './sim/company';
 import { decodeHeights, distance, type Point, Terrain } from './sim/terrain';
 import { Hud, type Selected } from './ui/hud';
@@ -70,6 +71,7 @@ interface Contest {
   race: Race;
   view: CourseView;
   wait: number;
+  start: Start;
   par: number | null;
 }
 
@@ -212,16 +214,17 @@ class Session {
       const other = close.people.find(o => distance(o, p) < RIDE.person);
       return other ? { x: other.x, z: other.z, r: RIDE.person + 0.3, person: other.id } : null;
     };
-    const world = rideWorld(resort, p => someone(p) ?? mountain.obstacle(p), kickers);
     const course = kind ? courseOn(slope, kind, towers) : null;
+    const plain = rideWorld(resort, p => someone(p) ?? mountain.obstacle(p), kickers);
+    const hill = course && startHill(course, resort.terrain);
+    const world = hill ? { ...plain, ramp: (p: Point) => Math.max(plain.ramp(p), hill(p)) } : plain;
     const ride = new Ride(world, ...(course ? gridOf(course) : startOf(slope)), skis);
     let contest: Contest | null = null;
     if (course && kind) {
       const key = `${id}${kind}${resort.version}`;
       if (!this.pars.has(key)) this.pars.set(key, clean(course, world));
-      contest = { race: new Race(course, ride), view: new CourseView(resort.terrain, course, true), wait: COUNTDOWN, par: this.pars.get(key)! };
+      contest = { race: new Race(course, ride), view: new CourseView(resort.terrain, course, true), wait: COUNTDOWN, start: new Start(ride), par: this.pars.get(key)! };
       this.group.add(contest.view.group);
-      ride.halt();
       this.sound.cue('beep');
     }
     this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest };
@@ -288,12 +291,21 @@ class Session {
     if (contest && contest.wait > 0) {
       const before = Math.ceil(contest.wait);
       contest.wait -= seconds;
-      if (contest.wait <= 0) {
-        ride.push();
-        sound.cue('go');
-      } else if (Math.ceil(contest.wait) < before) sound.cue('beep');
+      if (contest.wait <= 0) sound.cue('go');
+      else if (Math.ceil(contest.wait) < before) sound.cue('beep');
     }
-    const waiting = contest !== null && contest.wait > 0;
+    // Pushing before the signal does nothing.
+    const wants = panel.takePush();
+    let push: Push | null = null;
+    if (contest && contest.wait <= 0) {
+      push = wants ? contest.start.push() : null;
+      if (push) sound.cue('pole');
+      contest.start.step(seconds);
+      if (contest.start.left) contest.view.house.leave();
+    }
+    contest?.view.house.show(contest.wait);
+    panel.start(contest?.start ?? null, contest?.wait ?? 0, push);
+    const waiting = contest !== null && !contest.start.left;
     // Small steps, so nobody passes through a tree between two pictures.
     const steps = Math.max(1, Math.ceil(seconds * 120));
     for (let i = 0; i < steps && !waiting; i++) {
@@ -318,7 +330,10 @@ class Session {
     close.clock += seconds;
     close.people.length = 0;
     close.spray = (x, z, outX, outZ, strong) => view.other(x, z, outX, outZ, strong, seconds);
-    view.update(ride, seconds, dark, () => this.skiers.update(resort, this.lifts, close.clock, CLOSE, close));
+    view.update(ride, seconds, dark, () => {
+      this.skiers.update(resort, this.lifts, close.clock, CLOSE, close);
+      for (const { matrix, stance, clothes } of contest?.view.house.people ?? []) view.riders.add(matrix, { ...stance, time: close.clock }, clothes);
+    });
     this.stage.ride(view.camera(ride, seconds));
     if (contest) riding.done = contest.race.done;
     else if (slope && !riding.done && finished(slope, ride)) {

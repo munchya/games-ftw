@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { RACES } from '../src/data/race';
-import { clean, clockText, courseOn, gridOf, pilot, Race, raceable, spotOn, standings } from '../src/sim/race';
+import { RACES, START } from '../src/data/race';
+import { clean, clockText, courseOn, gridOf, pilot, Race, raceable, spotOn, standings, startHill } from '../src/sim/race';
+import { type Push, Start } from '../src/sim/start';
 import { Ride, type RideWorld, rideWorld } from '../src/sim/ride';
 import { Resort } from '../src/sim/resort';
 import { ramp } from './helpers';
@@ -149,4 +150,71 @@ test('best times are saved, and forgotten when the slope gets another width', ()
   expect(again.slopes[0].best).toEqual({ slalom: { time: 51.2, splits: [17, 34] } });
   expect(again.setWidth(again.slopes[0].id, again.slopes[0].width - 6)).toBeNull();
   expect(again.slopes[0].best).toBeUndefined();
+});
+
+test('the computer also gets down where a tower pushes the gates to one side', () => {
+  const at = slope.length - 120;
+  for (const aside of [-5, -3, 3, 5]) {
+    const tower = spotOn(slope.path, at, aside);
+    const course = courseOn(slope, 'slalom', [tower]);
+    expect(clean(course, rideWorld(resort, () => null))).not.toBeNull();
+  }
+});
+
+describe('the start', () => {
+  const course = courseOn(slope, 'slalom');
+  const hill = startHill(course, resort.terrain);
+  const raised: RideWorld = { ...world, ramp: p => Math.max(world.ramp(p), hill(p)) };
+  const FRAME = 1 / 120;
+  /** Leaves at once and pushes again every `gap` seconds. */
+  const go = (gap: number, seconds: number = START.seconds) => {
+    const ride = new Ride(raised, ...gridOf(course));
+    const start = new Start(ride);
+    const pushes: (Push | null)[] = [start.push()];
+    for (let t = 0, last = 0; t < seconds; t += FRAME) {
+      if (t - last >= gap) {
+        pushes.push(start.push());
+        last = t;
+      }
+      start.step(FRAME);
+      ride.step({ steer: 0, tuck: false, brake: false, jump: false }, FRAME);
+    }
+    return { ride, start, pushes };
+  };
+
+  test('good rhythm is faster than pushing slowly, and that is faster than hammering the key', () => {
+    const [good, slow, hammer, once] = [START.beat + 0.03, 0.85, 0.1, 99].map(gap => go(gap, 2.5));
+    expect(new Set(good.pushes)).toEqual(new Set(['good']));
+    expect(slow.pushes[1]).toBe('late');
+    expect(hammer.pushes[1]).toBe('early');
+    expect(good.ride.speed).toBeGreaterThan(slow.ride.speed + 1);
+    expect(slow.ride.speed).toBeGreaterThan(hammer.ride.speed + 1);
+    expect(hammer.ride.speed - once.ride.speed).toBeLessThan(1);
+  });
+
+  test('poles only help at the start', () => {
+    const { start, ride } = go(START.beat + 0.03, START.seconds + 0.2);
+    const { speed } = ride;
+    expect(start.over).toBe(true);
+    expect(start.push()).toBeNull();
+    expect(ride.speed).toBe(speed);
+  });
+
+  test('the racer stands still until the first push, but not forever', () => {
+    const ride = new Ride(raised, ...gridOf(course));
+    const start = new Start(ride);
+    for (let t = 0; t < START.patience - 0.5; t += FRAME) start.step(FRAME);
+    expect([start.left, start.time, ride.speed]).toEqual([false, 0, 0]);
+    for (let t = 0; t < 1; t += FRAME) start.step(FRAME);
+    expect(start.left).toBe(true);
+  });
+
+  test('it is a level platform of snow with a ramp down to the slope', () => {
+    const at = (ahead: number) => spotOn(course.path, course.start + ahead, 0);
+    const level = (ahead: number) => resort.terrain.height(at(ahead).x, at(ahead).z) + hill(at(ahead));
+    expect(level(-2)).toBeCloseTo(level(0), 1);
+    expect(hill(at(0))).toBeGreaterThan(0.1);
+    expect(hill(at(START.ramp + 1))).toBe(0);
+    expect(hill(spotOn(course.path, course.start, START.foot + 1))).toBe(0);
+  });
 });

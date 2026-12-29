@@ -1,6 +1,7 @@
-import { RACES } from '../data/race';
+import { RACES, START } from '../data/race';
 import { type Best, clockText, type Placed, type Race } from '../sim/race';
 import type { Input, Ride } from '../sim/ride';
+import type { Push, Start } from '../sim/start';
 import { button, el, setText } from './dom';
 
 type Action = 'left' | 'right' | 'tuck' | 'brake' | 'jump';
@@ -13,6 +14,10 @@ const HELP = 9;
 const REST = 1.2;
 /** Seconds that the difference to the best run stays. */
 const SPLIT = 2.6;
+
+const PRAISE: Record<Push, string> = { good: 'Good push!', early: 'Too early', late: 'A bit late' };
+/** The meter shows this many seconds. */
+const METER = 0.8;
 
 /** What happened in a race that is over. */
 export interface Result {
@@ -52,7 +57,14 @@ export class RidePanel {
   private readonly split = el('em');
   private readonly big = el('div', 'race-count');
   private readonly wrong = el('p', 'race-wrong');
-  private touch = false;
+  /** Shows when to push off again. */
+  private readonly meter = el('div', 'push');
+  private readonly fill = el('i');
+  private readonly praise = el('strong');
+  private readonly jumpPad: HTMLButtonElement;
+  private starting = false;
+  private pushed = false;
+  private touch = matchMedia('(pointer: coarse)').matches;
   private steered = 0;
   private jumped = false;
 
@@ -82,11 +94,21 @@ export class RidePanel {
       for (const end of ['pointerup', 'pointercancel', 'pointerleave']) pad.addEventListener(end, hold(false));
       this.pads.append(pad);
     }
-    this.node.append(meter, stop, this.clock, this.help, this.big, this.wrong, this.pads, this.card);
+    this.jumpPad = this.pads.lastElementChild as HTMLButtonElement;
+    const zone = el('b');
+    zone.style.left = `${(START.beat / METER) * 100}%`;
+    zone.style.width = `${(START.window / METER) * 100}%`;
+    const bar = el('div', 'push-bar');
+    bar.append(zone, this.fill);
+    this.meter.append(this.praise, bar);
+    this.meter.hidden = true;
+    this.node.append(meter, stop, this.meter, this.clock, this.help, this.big, this.wrong, this.pads, this.card);
   }
 
   private press(action: Action): void {
-    if (action === 'jump' && !this.held.has('jump')) this.jumped = true;
+    if (this.starting) {
+      if ((action === 'jump' || action === 'tuck') && !this.held.has(action)) this.pushed = true;
+    } else if (action === 'jump' && !this.held.has('jump')) this.jumped = true;
     this.held.add(action);
   }
 
@@ -109,6 +131,7 @@ export class RidePanel {
   /** Holding the left or right half of the picture steers. */
   pointer(id: number, side: 'left' | 'right' | null, touch: boolean): void {
     if (touch) this.touch = true;
+    if (side && !this.fingers.has(id) && this.starting) this.pushed = true;
     if (side) this.fingers.set(id, side);
     else this.fingers.delete(id);
   }
@@ -128,7 +151,36 @@ export class RidePanel {
     return { steer, tuck: this.held.has('tuck') || (this.touch && this.steered > REST), brake: this.held.has('brake'), jump };
   }
 
+  /** Whether the player pushed since the last question. */
+  takePush(): boolean {
+    const { pushed } = this;
+    this.pushed = false;
+    return pushed;
+  }
+
+  /** The first seconds of a race: `wait` counts down to the signal, `how` is the push just made. */
+  start(start: Start | null, wait: number, how: Push | null): void {
+    this.starting = start !== null && !start.over;
+    this.meter.hidden = !this.starting || !this.card.hidden;
+    setText(this.jumpPad, this.starting ? 'Push' : 'Jump');
+    if (!start || !this.starting) return;
+    const key = this.touch ? 'Tap' : 'Press ↑';
+    if (!start.left) {
+      this.fill.style.width = '0';
+      this.praise.className = '';
+      setText(this.praise, wait > 0 ? 'Poles over the bar' : `${key} to push off!`);
+      return;
+    }
+    this.fill.style.width = `${Math.min(1, start.since / METER) * 100}%`;
+    this.meter.classList.toggle('now', start.ready);
+    if (how) {
+      setText(this.praise, PRAISE[how]);
+      this.praise.className = how;
+    }
+  }
+
   restart(): void {
+    this.pushed = false;
     this.card.hidden = true;
   }
 
@@ -143,7 +195,7 @@ export class RidePanel {
     const compare = !done && missed === null && best && k >= 0 && time - splits[k] < SPLIT ? splits[k] - best.splits[k] : null;
     setText(this.split, compare === null ? '' : gap(compare));
     this.split.classList.toggle('behind', (compare ?? 0) > 0);
-    const text = wait > 0 ? `${Math.ceil(wait)}` : time < 0.9 && !done ? 'Go!' : '';
+    const text = wait > 0 ? `${Math.ceil(wait)}` : time < 0.6 && !done ? 'Go!' : '';
     this.big.hidden = !text;
     setText(this.big, text);
     this.wrong.hidden = missed === null || done;
@@ -187,7 +239,7 @@ export class RidePanel {
     this.node.classList.toggle('touch', this.touch);
     setText(this.speed, `${Math.round(ride.speed * 3.6)}`);
     setText(this.more, `${this.name}${left !== null && this.card.hidden ? `, ${Math.max(0, Math.round(left / 10) * 10)} m to go` : ''}`);
-    setText(this.help, this.touch ? 'Hold the left or right side to turn. Let go to speed up.' : '← → turn   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
-    this.help.hidden = ride.time > HELP || !this.card.hidden;
+    setText(this.help, this.starting ? (this.touch ? 'After “Go!”, tap to push off with your poles. Tap again each time the bar turns yellow.' : 'After “Go!”, press ↑ to push off with your poles. Press again each time the bar turns yellow.') : this.touch ? 'Hold the left or right side to turn. Let go to speed up.' : '← → turn   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
+    this.help.hidden = (!this.starting && ride.time > HELP) || !this.card.hidden;
   }
 }

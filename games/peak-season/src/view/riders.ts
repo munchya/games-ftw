@@ -18,6 +18,9 @@ export interface Stance {
   wedge?: number;
   /** 0 to 1: arms out and knees pulled up, in the air. */
   air?: number;
+  /** Pushing with both poles: how far the arms are back, 0 to 1, and how much of this pose they are in. */
+  stroke?: number;
+  poling?: number;
   /** A clock for small movements. */
   time?: number;
 }
@@ -268,7 +271,7 @@ export class Riders {
   }
 
   /** `root` puts them into the world; it also turns meters into units. */
-  add(root: THREE.Matrix4, { gear, low, lean, wedge = 0, air = 0, time = 0 }: Stance, clothes: Clothes): void {
+  add(root: THREE.Matrix4, { gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0 }: Stance, clothes: Clothes): void {
     if (this.people >= this.most) return;
     this.people++;
     this.root.copy(root);
@@ -323,6 +326,7 @@ export class Riders {
         // Arms out for balance.
         ? on(s * (0.52 + air * 0.12), 0.24 + s * lean * 0.18 + wave + air * 0.18, 0.16 + low * 0.1)
         : on(s * (0.42 - low * 0.33 + air * 0.2), 0.2 + low * 0.18 + wave + air * 0.12 - s * lean * 0.06, 0.4 + low * 0.08 - air * 0.12);
+      if (poling > 0) hand.lerp(on(s * (0.25 + stroke * 0.12), 0.34 - stroke * 0.5, 0.5 - stroke * 0.78), poling);
       const elbow = between(shoulder, hand, ARM, FOREARM, vec(s * 0.7, -0.8, -0.35).applyQuaternion(body));
       this.limb(shoulder, elbow, 0.08, jacket);
       this.limb(elbow, hand, 0.066, jacket);
@@ -332,6 +336,8 @@ export class Riders {
       if (onBoard) return;
       // Poles trail behind, and lie under the arms in a tuck.
       const down = vec(s * (0.16 - low * 0.06), -0.78 + low * 0.66, -0.55 - low * 0.5).normalize();
+      // The tips stay in the snow while the body moves past them.
+      if (poling > 0) down.lerp(vec(s * 0.1, -1 + stroke * 0.5, 0.3 - stroke * 1.15).normalize(), poling).normalize();
       this.put('pole', hand, this.turn.setFromUnitVectors(UP, down.negate()), clothes.pole);
     });
     if (onBoard) this.print('board', vec(0, 0, 0), tilt, clothes.board);

@@ -53,7 +53,8 @@ snow, transport and saved resort. Summer comes later
 - Each winter brings invitations: a New Year's concert, a ski race and a TV visit. Say yes and have everything ready in time to
   earn money and become famous for a few weeks.
 - Click a slope and choose **Slalom** or **Downhill** to race on it. The painted line shows the way through the gates; whoever misses
-  one is disqualified. The best times are saved with the resort. When a ski race comes to the resort, it can be joined.
+  one is disqualified. After "Go!", press ↑ (or W, Space, or tap) to push off through the bar, which starts the clock. Push again
+  each time the bar turns yellow: a steady rhythm is much faster than hammering the key. After that, hold ↑ to tuck. The best times are saved with the resort. When a ski race comes to the resort, it can be joined.
 - Click a guest to read about their day, and **Follow** to go along with them.
 - **Travel** shows how guests get here: parking, buses, a railway and flights. Each has room for only so many.
 - The yellow box shows the next goal and its reward. Click it for all of them.

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { START } from '../data/race';
 import { type Course, spotOn } from '../sim/race';
 import type { Terrain } from '../sim/terrain';
 import { banner } from './prints';
 import { ABOVE } from './slopes';
+import { StartHouse } from './starthouse';
 import { onGround } from './strips';
-import { ball, bone, box, dispose, merged, SCALE, toy } from './world';
+import { ball, bone, box, dispose, merged, SCALE, soft, toy } from './world';
 
 const RED = 0xe02a30;
 const BLUE = 0x1f5fd8;
@@ -37,6 +39,7 @@ interface Pole {
 export class CourseView {
   readonly group = new THREE.Group();
   private readonly poles: Pole[][] = [];
+  readonly house: StartHouse;
   private readonly own: { dispose(): void }[] = [];
 
   /** `close` is for someone who skis there; otherwise it is made to be seen from above. */
@@ -47,7 +50,9 @@ export class CourseView {
   ) {
     this.stand();
     this.paint();
-    this.arches();
+    this.arch();
+    this.house = new StartHouse(terrain, course, close);
+    this.group.add(this.house.group);
   }
 
   private point(at: number, aside: number, above = 0): THREE.Vector3 {
@@ -97,6 +102,7 @@ export class CourseView {
   }
 
   update(seconds: number): void {
+    this.house.update(seconds);
     for (const gate of this.poles) {
       for (const pole of gate) {
         if (pole.hit >= SWING) continue;
@@ -122,7 +128,7 @@ export class CourseView {
     const above = close ? 0.03 : 0.6;
     const down = course.kind === 'downhill';
     /** A band along the course around `aside`, soft at both sides. */
-    const band = (aside: (at: number) => number, half: number, alpha: number, tone: THREE.Color, from = course.start + 3, to = course.finish) => {
+    const band = (aside: (at: number) => number, half: number, alpha: number, tone: THREE.Color, from = course.start + (close ? START.ramp : 3), to = course.finish) => {
       const step = close ? (down ? 2 : 0.8) : 8;
       const rows = Math.ceil((to - from) / step);
       for (let i = 0; i <= rows; i++) {
@@ -178,22 +184,20 @@ export class CourseView {
     this.group.add(mesh);
   }
 
-  private arches(): void {
+  private arch(): void {
     const { course, close } = this;
     const finish = course.gates[course.gates.length - 1];
     const scale = close ? 1 : 2.6;
-    for (const { at, half, high, text, ground } of [
-      { at: course.start + 2.2, half: 3, high: 3.1, text: 'START', ground: '#1b3f94' },
-      { at: course.finish, half: finish.to + 0.4, high: 4.4, text: 'FINISH', ground: '#cf2338' },
-    ]) {
+    {
+      const { at, half, high, text, ground } = { at: course.finish, half: finish.to + 0.4, high: 4.4, text: 'FINISH', ground: '#cf2338' };
       const one = new THREE.Group();
       const wide = (half * 2) / scale;
       const tall = wide / 8;
       const posts = merged(
-        ...[-1, 1].flatMap(x => [bone([(x * half) / scale, -0.4, 0], [(x * half) / scale, high + tall, 0], 0.07, 0.06, 0xd9dee7, 12), box(0.5, 0.35, 0.5, (x * half) / scale, 0.1, 0, 0x24324f)]),
+        ...[-1, 1].flatMap(x => [bone([(x * half) / scale, -1.4, 0], [(x * half) / scale, high + tall, 0], 0.07, 0.06, 0xd9dee7, 12), soft(0.42, 1.9, 0.42, (x * half) / scale, 0.55, 0, 0x24324f)]),
         ...[high, high + tall].map(y => bone([-half / scale, y, 0], [half / scale, y, 0], 0.045, 0.045, 0xd9dee7, 8)),
         // The eyes of the clock.
-        ...[-1, 1].map(x => box(0.09, 0.22, 0.09, (x * (half - 0.5)) / scale, 0.42, 0, 0xf2c200)),
+        ...[-1, 1].flatMap(x => [box(0.09, 0.22, 0.09, (x * (half - 0.5)) / scale, 0.42, 0, 0xf2c200), bone([(x * (half - 0.5)) / scale, -1.2, 0], [(x * (half - 0.5)) / scale, 0.32, 0], 0.02, 0.02, 0xd9dee7, 8)]),
       );
       const frame = new THREE.Mesh(posts, toy);
       frame.castShadow = true;
@@ -216,6 +220,7 @@ export class CourseView {
   }
 
   end(): void {
+    this.house.end();
     dispose(this.group);
     for (const thing of this.own) thing.dispose();
   }

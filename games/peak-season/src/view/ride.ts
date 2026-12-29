@@ -94,6 +94,9 @@ export class RideView {
   private low = 0;
   private lean = 0;
   private air = 0;
+  /** How far the arms are in the pose for pushing, and how far back they are. */
+  private poling = 0;
+  private stroke = 0;
   private yaw = 0;
   private side = 1;
   private readonly eye = new THREE.Vector3();
@@ -134,8 +137,10 @@ export class RideView {
     if (Math.abs(ride.edge) > 0.15) this.side = -Math.sign(ride.edge);
     const near = (rate: number) => 1 - Math.exp(-seconds * rate);
     this.yaw += ((ride.braking ? this.side * 1.05 : 0) - this.yaw) * near(9);
-    this.low += ((ride.tucked ? 1 : ride.braking ? 0.42 : 0.16 + Math.abs(ride.edge) * 0.2 + ride.ground.bumps * 0.15) - this.low) * near(7);
+    this.low += ((ride.tucked ? 1 : ride.stroke !== null ? 0.12 + ride.stroke * 0.5 : ride.braking ? 0.42 : 0.16 + Math.abs(ride.edge) * 0.2 + ride.ground.bumps * 0.15) - this.low) * near(7);
     this.air += ((ride.air && ride.y - terrain.height(x, z) - ride.ramp > 0.35 ? 1 : 0) - this.air) * near(8);
+    this.poling += ((ride.stroke === null || ride.air || ride.fallen > 0 ? 0 : 1) - this.poling) * near(8);
+    this.stroke += ((ride.stroke ?? 0) - this.stroke) * near(30);
     this.lean += (ride.edge * Math.min(1, speed / 15) * 0.8 + (ride.braking ? this.side * 0.34 : 0) - this.lean) * near(14);
     const angle = heading + this.yaw;
     const d = 3;
@@ -160,7 +165,7 @@ export class RideView {
     this.sledge.begin(CLOSE);
     this.riders.begin();
     if (this.gear === 'sledge') this.sledge.add(matrix, JACKET, 1);
-    else this.riders.add(matrix, { gear: this.gear, low: this.low, lean: ride.fallen > 0 ? 0 : this.lean, air: Math.max(this.air, ride.fallen > 0 ? 0.8 : 0), time: ride.time }, this.clothes);
+    else this.riders.add(matrix, { gear: this.gear, low: this.low, lean: ride.fallen > 0 ? 0 : this.lean, air: Math.max(this.air, ride.fallen > 0 ? 0.8 : 0), time: ride.time, stroke: this.stroke, poling: this.poling < 0.02 ? 0 : this.poling }, this.clothes);
     others();
     this.sledge.end();
     this.riders.end();

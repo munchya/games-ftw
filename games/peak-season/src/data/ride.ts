@@ -8,7 +8,7 @@ export const RIDE = {
   /** Everyone starts with a good push. */
   start: 12,
   /** Skating over flat ground: how hard, and up to which speed, on their own and when the player wants to go faster. */
-  push: { force: 7, until: 12, faster: 18 },
+  push: { force: 7, until: 12, faster: 18, gentle: 2 },
   /** Radians per second at walking pace, and how much less at 30 m/s. */
   turn: { slow: 2.1, fast: 1.15 },
   /** Seconds until the skis are fully on their edges. */

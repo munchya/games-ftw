@@ -1,10 +1,11 @@
 import { seeded } from '../../../shared/random';
-import { BRUSH, FINISH, RACES, type RaceKind, RIVALS } from '../data/race';
+import { BRUSH, FINISH, RACES, type RaceKind, RIVALS, START } from '../data/race';
 import { closest } from './network';
 import { type Input, Ride, type RideWorld } from './ride';
 import type { SlopeState } from './resort';
 import { along, type PathPoint } from './slope';
-import type { Point } from './terrain';
+import { Start } from './start';
+import type { Point, Terrain } from './terrain';
 
 /** A place on a slope: the unit vectors downhill (f) and to the right (r) of someone who skis there. */
 export interface Frame extends Point {
@@ -127,6 +128,29 @@ export function spotOn(path: PathPoint[], at: number, aside: number): Frame {
 /** Where a racer waits, and which way they look. */
 export const gridOf = ({ path, start, line }: Course): [Point, Point] => [along(path, start), spotOn(path, start + 9, line(start + 9))];
 
+const ease = (from: number, to: number, v: number): number => {
+  const f = Math.min(1, Math.max(0, (v - from) / (to - from)));
+  return f * f * (3 - 2 * f);
+};
+/** How high the snow of the start is piled up at a spot: a level platform, with a steep ramp down to the slope. */
+export function startHill({ path, start, line }: Course, terrain: Terrain): (p: Point) => number {
+  const f = frame(path, start);
+  const toward = spotOn(path, start + 9, line(start + 9));
+  const run = Math.hypot(toward.x - f.x, toward.z - f.z);
+  const [fx, fz] = [(toward.x - f.x) / run, (toward.z - f.z) / run];
+  const { back, front, ramp, half, foot } = START;
+  // Level with the slope behind it, so it is the higher the steeper the slope is.
+  const level = Math.max(terrain.height(f.x, f.z) + 0.8, terrain.height(f.x - fx * back, f.z - fz * back) + 0.15);
+  const edge = level - terrain.height(f.x + fx * front, f.z + fz * front);
+  return p => {
+    const [dx, dz] = [p.x - f.x, p.z - f.z];
+    const [ahead, aside] = [dx * fx + dz * fz, Math.abs(dx * fz - dz * fx)];
+    if (ahead < -back - 4 || ahead > ramp || aside > foot) return 0;
+    const high = ahead > front ? edge * (1 - ease(front, ramp, ahead)) : Math.max(0, level - terrain.height(p.x, p.z)) * ease(-back - 4, -back, ahead);
+    return high * (1 - ease(half, foot, aside));
+  };
+}
+
 export interface Best {
   time: number;
   splits: number[];
@@ -190,13 +214,18 @@ export class Race {
   }
 }
 
+/** Meters between two gates of a slalom. */
+const GAP = (RACES.slalom.gap[0] + RACES.slalom.gap[1]) / 2;
+
 /** Steers down a course the way a good racer would. `pace` is the speed they don't want to exceed, in meters per second. */
 export function pilot(ride: Ride, { path, line, finish, kind }: Course, pace: number): Input {
   const { speed } = ride;
   const { at } = closest(path, ride);
   const ahead = Math.min(finish + 20, at + (kind === 'slalom' ? 2 + speed * 0.28 : 6 + speed * 0.62));
-  // Looking ahead cuts corners, so between poles they aim a little wider.
-  const goal = spotOn(path, ahead, line(ahead) * (kind === 'slalom' ? 1.4 : 1));
+  // Looking ahead cuts corners, so between poles they aim a little wider. The gates may all stand to one side, away from a tower.
+  const here = line(ahead);
+  const middle = (line(ahead - GAP) + 2 * here + line(ahead + GAP)) / 4;
+  const goal = spotOn(path, ahead, kind === 'slalom' ? here + (here - middle) * 0.4 : here);
   const want = Math.atan2(goal.x - ride.x, goal.z - ride.z);
   const going = speed > 3 ? Math.atan2(ride.vx, ride.vz) : ride.heading;
   const off = Math.atan2(Math.sin(want - going), Math.cos(want - going));
@@ -210,7 +239,10 @@ export function clean(course: Course, world: RideWorld): number | null {
   for (const pace of PACES[course.kind]) {
     const ride = new Ride(world, ...gridOf(course), RACES[course.kind].skis);
     const race = new Race(course, ride);
+    const go = new Start(ride);
     while (!race.done && race.missed === null && ride.time < 600) {
+      if (go.ready) go.push();
+      go.step(step);
       ride.step(pilot(ride, course, pace), step);
       race.step(ride, step);
     }

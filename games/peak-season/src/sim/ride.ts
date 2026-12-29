@@ -139,6 +139,10 @@ export class Ride {
   ramp = 0;
   /** Where someone who hit something slides to, clear of it, and which way they get up. */
   private clear: (Point & { heading: number | null }) | null = null;
+  /** Right after a start only the poles give speed. */
+  gentle = false;
+  /** Pushing with both poles: 0 is arms in front, 1 is all the way back. Null while nobody pushes. */
+  stroke: number | null = null;
   /** The hardest landing since somebody last asked, for sounds and spray. */
   thump = 0;
   /** The guest they ran into last, until somebody has asked. */
@@ -151,7 +155,8 @@ export class Ride {
     private readonly tune: Tune = { turn: 1, drag: 1, edging: 1 },
   ) {
     [this.x, this.z] = [start.x, start.z];
-    this.y = world.terrain.height(start.x, start.z);
+    this.ramp = world.ramp(start);
+    this.y = world.terrain.height(start.x, start.z) + this.ramp;
     this.heading = Math.atan2(toward.x - start.x, toward.z - start.z);
     this.ground = world.surface(start);
     this.push();
@@ -164,6 +169,12 @@ export class Ride {
   /** Waiting for the start of a race. */
   halt(): void {
     this.vx = this.vz = 0;
+  }
+
+  /** A push forward, in meters per second. */
+  shove(by: number): void {
+    this.vx += Math.sin(this.heading) * by;
+    this.vz += Math.cos(this.heading) * by;
   }
 
   get speed(): number {
@@ -232,7 +243,7 @@ export class Ride {
       const against = surface.friction * RIDE.gravity + (this.tucked ? RIDE.drag.tuck : RIDE.drag.up) * this.tune.drag * ahead * ahead + (input.brake ? RIDE.brake : 0);
       ahead = Math.sign(ahead) * Math.max(0, Math.abs(ahead) - against * seconds);
       // Pushing gets everyone over flat parts.
-      if (!input.brake && ahead < (input.tuck ? RIDE.push.faster : RIDE.push.until)) ahead += RIDE.push.force * seconds;
+      if (!input.brake && ahead < (input.tuck ? RIDE.push.faster : RIDE.push.until)) ahead += (this.gentle ? RIDE.push.gentle : RIDE.push.force) * seconds;
       this.vx = fx * ahead + fz * aside;
       this.vz = fz * ahead - fx * aside;
     } else this.skid = 0;

@@ -1811,6 +1811,59 @@ details dd {
   transform: translateX(-50%);
 }
 
+@media (max-width: 640px) {
+  /* Below the line that explains the keys. */
+  .race-count {
+    top: 150px;
+    font-size: 6rem;
+  }
+}
+
+/* When to push off again */
+.push {
+  position: absolute;
+  bottom: 13%;
+  left: 50%;
+  width: min(19rem, calc(100% - 3rem));
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 1px 5px #0a2b2acc, 0 0 2px #0a2b2a;
+  transform: translateX(-50%);
+}
+
+.push strong {
+  font: 750 1.7rem/1.3 var(--sign);
+}
+
+.push .good {
+  color: var(--lamp);
+}
+
+.push-bar {
+  position: relative;
+  height: 16px;
+  overflow: hidden;
+  border: 3px solid var(--spruce);
+  border-radius: 6px;
+  background: var(--spruce);
+}
+
+.push-bar b {
+  position: absolute;
+  inset-block: 0;
+  background: #8a7431;
+}
+
+.push-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #8fbab5;
+}
+
+.push.now .push-bar i {
+  background: var(--lamp);
+}
+
 .race-wrong {
   position: absolute;
   top: 74px;

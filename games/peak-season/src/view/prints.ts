@@ -135,3 +135,24 @@ export const banner = (text: string, ground: string, letters: string): THREE.Tex
     }
     write(c, text, 512, 68, 104, 640, letters);
   });
+
+/** The clock at a start, which can be written on again and again. */
+export function clockFace(): { map: THREE.CanvasTexture; write(text: string, go: boolean): void } {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [256, 128];
+  const c = canvas.getContext('2d')!;
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  let shown = '';
+  return {
+    map,
+    write(text, go) {
+      if (text === shown) return;
+      shown = text;
+      c.fillStyle = '#0c0f16';
+      c.fillRect(0, 0, 256, 128);
+      write(c, text, 128, 70, 112, 230, go ? '#4be36a' : '#ff5a3c', '900');
+      map.needsUpdate = true;
+    },
+  };
+}
