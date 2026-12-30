@@ -9,6 +9,7 @@ import { car, lamp, MEETING, PROPS } from './houses';
 import { flicker, glowing, ICE_LOW, iceHeight, type NightlifeView, pool, stallsOf, tilt } from './nightlife';
 import { People } from './people';
 import type { VillageView } from './village';
+import { snowbank } from './snowbank';
 import { dispose, SCALE, toy } from './world';
 import { mark } from './solids';
 
@@ -98,6 +99,11 @@ export class TownlifeView {
     const stalls = markets.flatMap(m => stallsOf(m).map(at => ({ at: gather(at, this.gathered), turn: m.turn })));
     for (const style of [0, 1, 2]) many(MEETING.stall(style), stalls.filter((_, i) => i % 3 === style), 1.25);
     many(MEETING.rink(ICE.x * SCALE, ICE.z * SCALE), rinks.map(m => ({ ...m, height: iceHeight(terrain, m) })), 1, toy, close ? ICE_LOW : 1);
+    for (const rink of rinks) {
+      const bank = new THREE.Mesh(snowbank(terrain, rink, iceHeight(terrain, rink)), toy);
+      bank.castShadow = bank.receiveShadow = true;
+      this.things.add(bank);
+    }
     many(MEETING.table(), [...tables, ...markets].flatMap(m => m.tables.map(at => ({ at: gather(at, this.gathered) }))));
     many(MEETING.stool(), tables.flatMap(m => m.seats.map(at => ({ at: gather(at, this.gathered) }))));
     many(PROPS.snowman(), all('snowman'), 1.2);

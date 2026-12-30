@@ -8,6 +8,7 @@ import { gather, isClose, REAL, type Spot, spotsOf } from './closeup';
 import { MEETING } from './houses';
 import { People } from './people';
 import type { VillageView } from './village';
+import { snowbank } from './snowbank';
 import { dispose, SCALE, toy } from './world';
 import { mark } from './solids';
 
@@ -126,6 +127,7 @@ export class NightlifeView {
       }
       if (what === 'rink') {
         stand(MEETING.rink(ICE.x * SCALE, ICE.z * SCALE), at, turn, iceHeight(terrain, place)).scale.set(1, close ? ICE_LOW : 1, 1);
+        stand(snowbank(terrain, place, iceHeight(terrain, place)), { x: 0, z: 0 }, 0, 0);
       }
       if (what === 'market') {
         stallsOf(place).forEach((p, i) => stand(MEETING.stall(i * 2), gather(p, this.gathered), turn).scale.setScalar(1.25 * real));
