@@ -170,7 +170,7 @@ export class EventView {
     });
     this.people.end();
     if (this.light.intensity > 0 || (this.spots.length > 1 && events.now !== 'tv')) {
-      this.light.intensity = dark * 2.2 * (this.skier ? LAMPS.fire : 1);
+      this.light.intensity = dark * 2.2 * (this.skier ? LAMPS.stage : 1);
       this.light.color.setHSL((time * 0.22) % 1, 0.9, 0.6);
     }
 

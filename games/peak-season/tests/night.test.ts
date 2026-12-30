@@ -93,3 +93,30 @@ test('garages bring more groomers, and removing a slope at night is fine', () =>
   resort.remove(resort.slopes[0].id);
   expect(night.groomers).toHaveLength(0);
 });
+
+test('nobody races at night, and the evening waits until a race is over', () => {
+  const resort = open();
+  const night = new Night(resort);
+  expect(night.day).toBe(true);
+  night.held = true;
+  // Far longer than until the first night.
+  for (let i = 0; i < (WEEK * (NIGHT.every + 1)) / STEP; i++) {
+    if (!night.step(STEP)) resort.step();
+    if (!night.day || night.groomers.length > 0) throw new Error('It got dark during a race');
+  }
+  // Time and money stand still, but guests go on skiing.
+  const { weeks, elapsed, money } = resort.business;
+  const { time } = resort;
+  expect(weeks).toBe(NIGHT.every - 1);
+  expect(night.step(STEP)).toBe(true);
+  expect(resort.time).toBeGreaterThan(time);
+  expect(resort.business).toMatchObject({ weeks, elapsed, money });
+  expect(resort.guests.length).toBeGreaterThan(0);
+  night.held = false;
+  while (!night.closing) if (!night.step(STEP)) resort.step();
+  expect(night.day).toBe(false);
+  while (!night.active) if (!night.step(STEP)) resort.step();
+  expect(night.day).toBe(false);
+  while (night.active) night.step(STEP);
+  expect(night.day).toBe(true);
+});

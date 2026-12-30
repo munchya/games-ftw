@@ -24,7 +24,7 @@ export type Hovered = { id: number } | { at: Point; radius: number; what: 'squar
 
 const MEETINGS: Partial<Record<Meeting['what'], [string, string]>> = {
   rink: ['Ice rink', 'Locals and guests skate here.'],
-  fire: ['Bonfire', 'People warm up here and talk.'],
+  stand: ['Drinks hut', 'Hot chocolate and mulled wine.'],
   market: ['Small market', 'Hot drinks and something to eat.'],
   snowman: ['Snowman', 'Children from the houses nearby built it.'],
   tag: ['Playground', 'Children play tag in the snow.'],

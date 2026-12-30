@@ -10,7 +10,7 @@ import { WEEKS_IN_WINTER } from './data/money';
 import { FILES } from './data/files';
 import { MAP_SIDE, type Mountain, type MountainId, MOUNTAINS } from './data/mountains';
 import { describeGround, Land, type MapFile, pointsOf } from './sim/land';
-import { closest } from './sim/network';
+import { closest, slopeAt } from './sim/network';
 import { parkThings } from './sim/park';
 import { Night } from './sim/night';
 import { Resort, type Saved, type SlopeState, STEP, villageOf } from './sim/resort';
@@ -76,6 +76,8 @@ const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 
 /** How near a click has to be, in pixels. */
 const CLICK_REACH = 16;
+/** The same for people, lifts and other slopes when a slope is under the pointer. */
+const SLOPE_REACH = 10;
 /** What a record of the player does. */
 const TALK = 'Everybody talks about it: more guests will come for two weeks.';
 /** Seconds between two saves. */
@@ -264,7 +266,8 @@ class Session {
   startRide(id: number, gear: Gear, kind?: RaceKind, level: LevelName = [...LEVEL_NAMES].reverse().find(l => this.resort.unlocked(l))!): void {
     const { resort, mountain, hud, loop } = this;
     const slope = resort.runOf(id);
-    if (!slope || slope.closed > 0) return;
+    // Groomers are out at night.
+    if (!slope || slope.closed > 0 || (kind && !this.night.day)) return;
     const trail = slope.use === 'trail';
     const before = this.riding?.before ?? { speed: loop.speed, paused: loop.paused };
     const panel = this.riding?.panel ?? new RidePanel(slope.name, { again: () => this.riding?.again(), end: () => this.endRide(), skip: () => this.arrive() });
@@ -272,6 +275,7 @@ class Session {
     const view = new RideView(resort.terrain, gear, this.wears(gear, skis ? { bib: 0, long: skis.length } : {}));
     this.riding?.view.end();
     this.endContest();
+    this.night.held = kind !== undefined;
     this.events.skier = { slope: id, racing: kind !== undefined };
     this.trail.pause();
     this.tools.choose(null);
@@ -281,7 +285,7 @@ class Session {
     root.append(panel.node);
     this.group.add(mark(view.group, 'soft'));
     mountain.resize(TREES);
-    this.slopes.closeUp(true, resort.slopes);
+    this.slopes.closeUp(true, resort.slopes, kind ? id : null);
     this.trails.closeUp(true, resort.trails, resort.slopes);
     this.closeUp(true);
     this.trail.closeUp(true);
@@ -357,6 +361,7 @@ class Session {
     for (const ghost of contest.ghosts) ghost.end();
     contest.podium?.end();
     this.riding!.contest = null;
+    this.night.held = false;
   }
 
   /** Where this resort is saved. */
@@ -790,6 +795,10 @@ class Session {
       const d = Math.hypot(s.x - x, s.y - y) + bonus;
       if (d < away) [best, away] = [selected, d];
     };
+    // Anywhere on a slope or trail counts, so people and cables above it have to be hit well.
+    const ground = stage.groundAt(x, y);
+    const slope = ground && slopeAt(resort.groomed, ground);
+    if (slope) [best, away] = [{ slope: slope.id }, SLOPE_REACH];
     if (guests) for (const [id, at] of this.skiers.drawn) consider(at, { guest: id });
     for (const b of resort.buildings) {
       const middle = this.world(b.at, 14);
@@ -808,7 +817,7 @@ class Session {
       consider(this.world(lift.bottom, 10), { lift: lift.id }, -6);
       consider(this.world(lift.top, 10), { lift: lift.id }, -6);
     }
-    for (const slope of resort.groomed) for (const p of slope.path) consider(this.world(p), { slope: slope.id }, 6);
+    if (!slope) for (const slope of resort.groomed) for (const p of slope.path) consider(this.world(p), { slope: slope.id }, 6);
     return best;
   }
 

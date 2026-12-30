@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { MountainId } from '../src/data/mountains';
 import { SLOPE_WIDTH } from '../src/data/slopes';
+import { CHURCH, OLD_HOUSE } from '../src/data/footprints';
 import { TRAIL } from '../src/data/trail';
+import { awayFromBox, boxAt, boxOf } from '../src/sim/footprint';
 import { GOALS } from '../src/sim/goals';
 import { tonight } from '../src/sim/grooming';
 import { workAlong } from '../src/sim/land';
@@ -273,7 +275,10 @@ describe('trails of a resort', () => {
 
   it('keep their place', () => {
     const resort = withTrail();
-    expect(resort.planBuilding('rental', { x: 2160, z: 3005 }).problem).toBe('A trail is in the way');
+    // Buildings look for a place in the row beside them, or refuse.
+    const spots = resort.trails[0].path.map(({ x, z }) => resort.planBuilding('rental', { x, z }));
+    expect(spots.some(s => s.problem === 'A trail is in the way')).toBe(true);
+    for (const { problem, ...b } of spots) if (!problem) for (const p of resort.trails[0].path) expect(awayFromBox(boxOf(b), p)).toBeGreaterThan(TRAIL.width / 2);
     // A slope may cross them, but not take their place.
     const down = (list: [number, number][]) => resort.planSlope(points(list)).problem;
     expect(down([[2300, 2900], [2310, 3300]])).toBeNull();
@@ -308,5 +313,23 @@ describe('trails of a resort', () => {
     resort.trails[0].cups = { 'slalom-village': { rank: 1, winter: 1, paid: 1 } };
     expect(resort.medals).toEqual([1, 0, 0]);
     expect(resort.unlocked('national')).toBe(true);
+  });
+});
+
+describe('trails and the old village', () => {
+  it.each(mountains)('no house, church or hut on %s stands on a trail', id => {
+    const place = real(id);
+    const resort = new Resort(place.terrain, place.mountain.village, 5, 'bluebird', place);
+    resort.business.money = 1e9;
+    expect(resort.addTrail(points(LOOPS[id])).problem).toBeNull();
+    const [trail] = resort.trails;
+    const { layout, standing } = resort;
+    expect(layout.lots.filter(l => standing.has(l)).length).toBeGreaterThan(5);
+    const boxes = [...layout.lots.map(l => ({ l, size: OLD_HOUSE })), { l: layout.church, size: CHURCH }].filter(({ l }) => standing.has(l)).map(({ l, size }) => boxAt(size, l.at, l.turn));
+    for (let at = 0; at < trail.length; at += 1) {
+      const p = along(trail.path, at);
+      for (const box of boxes) expect(awayFromBox(box, p)).toBeGreaterThan(trail.width / 2);
+      for (const t of layout.things) if (standing.has(t)) expect(distance(t.at, p)).toBeGreaterThan(trail.width / 2 + t.room - 1);
+    }
   });
 });

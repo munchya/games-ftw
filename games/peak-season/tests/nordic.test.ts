@@ -234,4 +234,4 @@ describe('cross-country skiers', () => {
   });
 });
 
-const BEFORE = [11895537.232412636, null, 36, 36];
+const BEFORE = [11895537.232412636, null, 38, 38];

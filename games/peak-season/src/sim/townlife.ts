@@ -1,9 +1,11 @@
 import { seeded } from '../../../shared/random';
 import type { Land } from './land';
-import { climb, fireAt, FLAT, FLAT_ICE, marketAt, measured, type Meeting, type Pose, ring, rinkAt, ROOM, type Seat, seated, unbuilt, type Walk, walking } from './nightlife';
+import { climb, FLAT, FLAT_ICE, marketAt, measured, type Meeting, type Pose, ring, rinkAt, ROOM, type Seat, seated, standAt, unbuilt, type Walk, walking } from './nightlife';
 import type { Resort } from './resort';
 import { along, type PathPoint } from './slope';
-import { streetsFor } from './streets';
+import type { Layout } from './layout';
+import type { Walks } from './walks';
+import { footpathsFor, streetsFor } from './streets';
 import { distance, type Point, type Terrain } from './terrain';
 
 /** Houses that belong together, with the places where their people meet. */
@@ -15,13 +17,15 @@ export interface Quarter {
 
 /** Meters from the middle of a quarter to its last house. */
 const QUARTER = 190;
-/** Houses a quarter needs for a fire, a market or an ice rink of its own. */
+/** Houses a quarter needs for a hut, a market or an ice rink of its own. */
 const LARGE = 14;
 /** Locals for each house, and the most that are ever drawn. */
 const LOCALS = { each: 0.45, most: 760, square: 26 };
-/** How often people choose a fire, a market or a rink over a spot next to a house. */
+/** How often people choose a hut, a market or a rink over a spot next to a house. */
 const POPULAR = 0.6;
 const CARS = { each: 1 / 45, least: 4, most: 28, speed: 40 };
+/** Shorter ways than this go around the houses, longer ones along the streets. */
+const ON_FOOT = 260;
 /** Meters people walk to a place in a straight line, and to the ones around the square. */
 const REACH = { place: 330, square: 420 };
 const SPEED = 12;
@@ -61,7 +65,7 @@ function split(land: Land, terrain: Terrain): Quarter[] {
     for (const h of houses) left.delete(h);
     const at = { x: houses.reduce((sum, h) => sum + h.x, 0) / houses.length, z: houses.reduce((sum, h) => sum + h.z, 0) / houses.length };
     const places: Meeting[] = [];
-    const large = ['market', 'fire', 'rink'] as const;
+    const large = ['market', 'stand', 'rink'] as const;
     for (let k = 0; houses.length >= LARGE && k < large.length && places.length === 0; k++) {
       const what = large[(quarters.length + k) % large.length];
       const room = ROOM[what];
@@ -70,7 +74,7 @@ function split(land: Land, terrain: Terrain): Quarter[] {
           const p = { x: at.x + Math.sin(i / 2.546) * away, z: at.z + Math.cos(i / 2.546) * away };
           if (!free(p, room) || climb(terrain, p, room) > (what === 'rink' ? FLAT_ICE * 0.7 : FLAT)) continue;
           const turn = Math.atan2(at.x - p.x, at.z - p.z);
-          places.push(what === 'fire' ? fireAt(p) : what === 'market' ? marketAt(p, turn) : rinkAt(p, turn));
+          places.push(what === 'stand' ? standAt(p, turn) : what === 'market' ? marketAt(p, turn) : rinkAt(p, turn));
           used.push({ at: p, room });
         }
       }
@@ -173,6 +177,8 @@ export class Townlife {
   private time = 0;
   private readonly random = seeded(83);
   private readonly taken = new Set<Seat>();
+  /** Ways around the houses, once there is a resort. */
+  private walks: Walks | null = null;
   /** The old houses around the square. */
   private central: Quarter | null = null;
   /** For each quarter the places its people go to. */
@@ -186,6 +192,7 @@ export class Townlife {
     private readonly village: Point,
     /** The old houses around the square, which are not on the map. */
     cottages: Point[] = [],
+    private readonly layout: Layout = { streets: [], lots: [], church: { at: village, turn: 0 }, things: [] },
   ) {
     const { quarters, lamps } = townOf(land, terrain);
     this.quarters = quarters;
@@ -228,6 +235,7 @@ export class Townlife {
 
   /** Follows what was built. `square` are the places around the village square, with everything else that stands there. */
   sync(resort: Resort, square: Meeting[], standing: { at: Point; room: number }[]): void {
+    this.walks = resort.walks;
     const clear = unbuilt(resort);
     const used = [...standing, ...square.flatMap(m => (m.what === 'dinner' ? m.tables.map(at => ({ at, room: 6 })) : [{ at: m.at, room: roomOf(m) }]))];
     const free = (p: Point, room: number) => distance(p, resort.village) > 42 + room && clear(p, room) && used.every(u => distance(u.at, p) >= u.room + room);
@@ -289,9 +297,10 @@ export class Townlife {
 
   private way(from: Point, to: Point, side: number): Point[] | null {
     const direct = distance(from, to);
+    if (this.walks && direct < ON_FOOT) return this.walks.route(from, to);
     if (direct < 60 && this.straight(from, to)) return [from, to];
     const limit = direct * 2.5 + 150;
-    const street = streetsFor(this.land).route(from, to, limit);
+    const street = footpathsFor(this.land, this.layout).route(from, to, limit);
     if (!street || street[street.length - 1].at > limit) return direct < 250 && this.straight(from, to) ? [from, to] : null;
     // Beside the street, so buses and cars have room.
     const beside = street.map((p, i) => {
@@ -299,7 +308,9 @@ export class Townlife {
       const run = distance(a, b) || 1;
       return { x: p.x - ((b.z - a.z) / run) * side, z: p.z + ((b.x - a.x) / run) * side };
     });
-    return [from, ...beside, to];
+    const { walks } = this;
+    if (!walks) return [from, ...beside, to];
+    return [...walks.route(from, beside[0]), ...beside.slice(1, -1), ...walks.route(beside[beside.length - 1], to)];
   }
 
   /** Sets off to a place, or to a house. Returns false if there is no way. */

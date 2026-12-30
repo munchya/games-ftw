@@ -33,12 +33,15 @@ import { type Land, pointsOf, type Work } from './land';
 import { liftClash, type LiftPlan, planLift } from './lift';
 import { buildNetwork, closest, type Edge, type Lift, type Network, type Routes, routesWithout, type Slope } from './network';
 import { above, type PowderLine, powderLines, slideFrom } from './powder';
+import { type Layout, layoutOf, type Lot, standingOf } from './layout';
+import { boxOf, overlap } from './footprint';
 import { findRoad, wayOut } from './road';
 import { along, type PathPoint, planSlope, type SlopePlan, smoothPath } from './slope';
 import { type Memory, remember } from './stories';
 import { distance, type Point, type Terrain } from './terrain';
 import { streetsFor } from './streets';
 import { planTrail, runsAlong, type TrailPlan } from './trail';
+import { Walks } from './walks';
 import { type SavedWeather, Weather } from './weather';
 
 export const STEP = 1 / 60;
@@ -200,6 +203,8 @@ export interface Saved {
   lifts: { id?: number; name: string; price: number; type: LiftType; bottom: Point; top: Point; carried: number; age?: number; broken?: number | null; crew?: boolean }[];
   /** Whether slopes already have their newer, larger widths. */
   wide?: boolean;
+  /** Whether buildings already stand in line with their streets. */
+  lined?: boolean;
   slopes: { id?: number; name: string; price: number; points: Point[]; width?: number; wear?: number[]; cannons?: boolean; made?: number; use?: BuiltUse; closed?: number; runs?: number[]; best?: SlopeState['best']; cups?: Cups; show?: SlopeState['show'] }[];
   /** Missing in saves from before there were cross-country trails. */
   trails?: { id: number; name: string; price: number; points: Point[]; wear: number[]; runs: number[]; best?: SlopeState['best']; cups?: Cups }[];
@@ -276,6 +281,9 @@ export const villageOf = (mountain: Mountain, { village }: Pick<Saved, 'village'
   village && Number.isFinite(village.x) && Number.isFinite(village.z) ? village : mountain.id === 'kopaonik' ? OLD_VILLAGE : mountain.village;
 
 /** A trip by ski bus: on foot to the street, along it, and on foot to the door. */
+/** Meters that a building of an older save may move to stand in line. */
+const LINE_UP = 45;
+
 interface Trip {
   to: Point;
   /** Null if no street leads there. */
@@ -284,6 +292,16 @@ interface Trip {
   at: number;
   /** Where the guest was last, to notice a trip that was given up. */
   spot: Point;
+}
+/** A way on foot. */
+interface Stroll {
+  to: Point;
+  way: Point[];
+  /** The point of it that comes next. */
+  next: number;
+  spot: Point;
+  /** What it leads around: new buildings need another way. */
+  walks: Walks;
 }
 
 export class Resort {
@@ -371,6 +389,8 @@ export class Resort {
   /** How good the place of each building is, by its id. */
   private spots = new Map<number, Spot>();
   private readonly trips = new WeakMap<Guest, Trip>();
+  private readonly strolls = new WeakMap<Guest, Stroll>();
+  private around: { version: number; standing: Set<Lot>; walks: Walks | null } | null = null;
   private readonly random: () => number;
   private readonly complaints = new Map<string, { complaint: Complaint; weight: number }>();
   private nextId = 1;
@@ -657,8 +677,25 @@ export class Resort {
     this.rail = smoothPath(this.railPoints);
   }
 
+  /** The streets and old houses of the village. */
+  get layout(): Layout {
+    return layoutOf(this.terrain, this.village, this.road, this.land);
+  }
+
+  /** What is left of the old village. */
+  get standing(): ReadonlySet<Lot> {
+    if (this.around?.version !== this.version) this.around = { version: this.version, standing: standingOf(this.layout, this), walks: null };
+    return this.around!.standing;
+  }
+
+  /** Ways on foot around all houses. */
+  get walks(): Walks {
+    const { standing } = this;
+    return (this.around!.walks ??= new Walks({ village: this.village, land: this.land, road: this.road, layout: this.layout, standing, groomed: this.groomed, buildings: this.buildings }));
+  }
+
   planBuilding(type: BuildingType, at: Point): BuildingPlan {
-    const plan = planBuilding(this.terrain, type, at, this);
+    const plan = planBuilding(this.terrain, type, at, this, this.nextStyle(type));
     if (type === 'station' && this.buildings.some(b => b.type === type)) plan.problem ??= 'One station is enough';
     const group = this.groups.lockedBy(type);
     if (group) plan.problem = `You can build this once ${GROUPS[group].name.toLowerCase()} come`;
@@ -997,6 +1034,26 @@ export class Resort {
     }
   }
 
+  /** Turns the village buildings of older saves to their street, and moves them a few steps into line with the others where there is room. */
+  private lineUp(): void {
+    const { village, buildings } = this;
+    const order = buildings.filter(b => BUILDINGS[b.type].where === 'village' && b.type !== 'station').sort((a, b) => distance(a.at, village) - distance(b.at, village));
+    for (const b of order) {
+      this.version++;
+      const others = buildings.filter(o => o !== b);
+      const plan = planBuilding(this.terrain, b.type, b.at, { ...this.surroundings, buildings: others }, b.style);
+      const box = boxOf({ ...b, turn: plan.turn });
+      if (!plan.problem && distance(plan.at, b.at) <= LINE_UP) [b.at, b.turn] = [plan.at, plan.turn];
+      else if (!others.some(o => overlap(box, boxOf(o), 1))) b.turn = plan.turn;
+    }
+    if (order.length > 0) this.changed();
+  }
+
+  private get surroundings(): Parameters<typeof planBuilding>[3] {
+    const { village, area, mountain, land, lifts, slopes, trails, buildings, network, road, layout, standing, rail } = this;
+    return { village, area, mountain, land, lifts, slopes, trails, buildings, network, road, layout, standing, rail };
+  }
+
   /** Returns the problem, or null once it is done. */
   setWidth(id: number, width: number): string | null {
     const slope = this.slopes.find(s => s.id === id);
@@ -1077,10 +1134,10 @@ export class Resort {
     const plan = this.planBuilding(type, at);
     const price = this.buildingCost(type, plan.work);
     if (!plan.problem && this.business.buy(price)) {
-      const building: BuildingState = { id: this.nextId++, name: BUILDINGS[type].name, type, at, turn: plan.turn, style: this.nextStyle(type), price, guests: 0 };
+      const building: BuildingState = { id: this.nextId++, name: BUILDINGS[type].name, type, at: { ...plan.at }, turn: plan.turn, style: this.nextStyle(type), price, guests: 0 };
       if (type === 'station') {
         building.opens = this.business.weeks + TRAIN.buildWeeks;
-        this.layRail(this.findRail(at).filter((_, i, all) => i % 6 === 0 || i === all.length - 1));
+        this.layRail(this.findRail(plan.at).filter((_, i, all) => i % 6 === 0 || i === all.length - 1));
       }
       this.buildings.push(building);
       this.changed();
@@ -1315,7 +1372,7 @@ export class Resort {
   }
 
   /** Whether the evening before a night has come. */
-  private get lastCall(): boolean {
+  get lastCall(): boolean {
     const { weeks, elapsed } = this.business;
     const left = (NIGHT.every - (weeks % NIGHT.every)) * WEEK - elapsed;
     return left < NIGHT.lastCall && this.groomed.length > 0;
@@ -1346,7 +1403,7 @@ export class Resort {
     this.countGuests();
   }
 
-  /** Guests on their way home. Money and weather wait. Returns false once everyone is down. */
+  /** Guests on their way home, or while the evening waits for a race. Money and weather wait. Returns false once everyone is down. */
   stepClosing(): boolean {
     this.time += STEP;
     this.closedFor += STEP;
@@ -1951,16 +2008,28 @@ export class Resort {
 
   /** Moves a guest on foot; true once they are there. */
   private stroll(guest: Guest, to: Point, short = false): boolean {
-    const left = distance(guest.at, to);
     // Where no street leads, a bus nobody sees helps out.
-    if (!short && left > CROWD.bus.from && this.area.has(guest.at)) guest.bus = true;
+    if (!short && distance(guest.at, to) > CROWD.bus.from && this.area.has(guest.at)) guest.bus = true;
     const hurry = this.closing ? NIGHT.hurry[guest.bus ? 'bus' : 'walk'] : 1;
-    const stride = (guest.bus ? CROWD.bus.speed : CROWD.walk) * hurry * STEP * CROWD.timeScale;
-    if (left > stride) {
-      guest.at = { x: guest.at.x + ((to.x - guest.at.x) * stride) / left, z: guest.at.z + ((to.z - guest.at.z) * stride) / left };
-      return false;
+    let stride = (guest.bus ? CROWD.bus.speed : CROWD.walk) * hurry * STEP * CROWD.timeScale;
+    let stroll = this.strolls.get(guest);
+    if (!stroll || stroll.walks !== this.walks || distance(stroll.to, to) > 0.5 || distance(stroll.spot, guest.at) > 0.5) {
+      const way = guest.bus ? [guest.at, to] : this.walks.beside(this.walks.route(guest.at, to), guest.lane);
+      this.strolls.set(guest, (stroll = { to: { ...to }, way, next: 1, spot: guest.at, walks: this.walks }));
+    }
+    for (; stroll.next < stroll.way.length; stroll.next++) {
+      const goal = stroll.way[stroll.next];
+      const left = distance(guest.at, goal);
+      if (left > stride) {
+        guest.at = { x: guest.at.x + ((goal.x - guest.at.x) * stride) / left, z: guest.at.z + ((goal.z - guest.at.z) * stride) / left };
+        stroll.spot = guest.at;
+        return false;
+      }
+      guest.at = { ...goal };
+      stride -= left;
     }
     guest.at = { ...to };
+    this.strolls.delete(guest);
     guest.bus = false;
     return true;
   }
@@ -2270,6 +2339,7 @@ export class Resort {
     return {
       version: 1,
       wide: true,
+      lined: true,
       mode: modeName,
       business: { money, loan, rescue, prices: { ...prices }, campaign, weeks, last },
       mood: this.mood,
@@ -2378,6 +2448,7 @@ export class Resort {
     if (!saved.wide) resort.widen();
     resort.groups.restore(saved.groups);
     resort.changed();
+    if (!saved.lined) resort.lineUp();
     if (saved.live) resort.resume(structuredClone(saved.live));
     resort.season = resumeSeason(saved.season, resort, saved.live !== undefined);
     const { seasonStart, live: _, ...now } = saved;

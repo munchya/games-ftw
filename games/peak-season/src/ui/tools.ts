@@ -199,22 +199,23 @@ export class Tools {
     const { where, radius, name } = BUILDINGS[type];
     if (where === 'village') this.preview.add(this.border());
     if (!hover) return;
-    const { problem, turn, work } = resort.planBuilding(type, hover);
+    // Near a street it moves into the row.
+    const { problem, at, turn, work } = resort.planBuilding(type, hover);
     const model = new Mesh(houseModel(type, resort.nextStyle(type)).clone(), problem ? new MeshBasicMaterial({ color: FORBIDDEN, transparent: true, opacity: 0.6 }) : toy);
-    model.position.set(hover.x * SCALE, terrain.height(hover.x, hover.z) * SCALE, hover.z * SCALE);
+    model.position.set(at.x * SCALE, terrain.height(at.x, at.z) * SCALE, at.z * SCALE);
     model.rotation.y = turn;
     this.preview.add(model);
     if (problem) {
-      this.preview.add(ringOnGround(terrain, hover, radius, FORBIDDEN));
+      this.preview.add(ringOnGround(terrain, at, radius, FORBIDDEN));
       this.hint = { text: problem, bad: true };
       return;
     }
-    const { spot, nearby } = resort.spotAt(type, hover);
-    this.ring(hover, radius, spot && spot.by < 0 ? POOR : GOOD, spot && spot.by !== 0 ? 5 : 1);
+    const { spot, nearby } = resort.spotAt(type, at);
+    this.ring(at, radius, spot && spot.by < 0 ? POOR : GOOD, spot && spot.by !== 0 ? 5 : 1);
     const notes = spot ? [{ text: spot.by === 0 ? 'Ordinary spot' : `${spotName(spot.by)}: earns ${percent(spot.by)}`, good: spot.by >= 0 }, ...spot.reasons.map(r => ({ text: `${r.text} ${percent(r.by)}`, good: r.by > 0 }))] : [];
-    for (const { id, at, by } of nearby) {
+    for (const { id, at: next, by } of nearby) {
       const other = resort.buildings.find(b => b.id === id)!;
-      this.ring(at, BUILDINGS[other.type].radius, by < 0 ? POOR : GOOD, 5);
+      this.ring(next, BUILDINGS[other.type].radius, by < 0 ? POOR : GOOD, 5);
       notes.push({ text: `The ${other.name.toLowerCase()} next door then earns ${percent(by)}`, good: by > 0 });
     }
     this.hint = { text: `${name}, ${euros(resort.buildingCost(type, work))}${also(work)}. Click to build.`, bad: false, notes };

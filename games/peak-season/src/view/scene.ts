@@ -213,11 +213,11 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       mist.y = lying * (1 - dark * 0.5);
       mist.z = time * 0.12;
       // Low light only grazes the snow, so it has to be stronger to look as bright.
-      sun.intensity = (riding ? 1.45 : 1) * ((3.1 + 1.1 * Math.max(rosy, golden) - 1.7 * gray) * (1 - 0.45 * thick) * (1 - dark) + (riding ? 0.62 : 0.35) * dark);
+      sun.intensity = (riding ? 1.45 : 1) * ((3.1 + 1.1 * Math.max(rosy, golden) - 1.7 * gray) * (1 - 0.45 * thick) * (1 - dark) + (riding ? 0.62 : 0.6) * dark);
       sun.color.copy(sunlight).lerp(pink, rosy * 0.75).lerp(gold, golden * 0.85).lerp(moonlight, Math.max(dark, gray * 0.4));
       sky.color.copy(blueSky).lerp(pinkSky, rosy).lerp(goldSky, golden).lerp(blueSky, dark);
       // The picture of the sky gives nearly all other light; this only fills in a little, and more on the map.
-      sky.intensity = (riding ? 0.05 : 0.8) * (1.5 + 0.35 * gray) * (1 - 0.35 * thick) * (1 + 0.12 * Math.max(rosy, golden)) * (1 - dark) + (riding ? 0.85 : 0.32) * dark;
+      sky.intensity = (riding ? 0.05 : 0.8) * (1.5 + 0.35 * gray) * (1 - 0.35 * thick) * (1 + 0.12 * Math.max(rosy, golden)) * (1 - dark) + (riding ? 0.85 : 0.5) * dark;
       // Snow throws the light back up.
       const bright = 0.35 + 0.65 * Math.max(0, from.y);
       const ground = sun.color.clone().lerp(sky.color, 0.6).multiplyScalar(bright * (1 - dark) + 0.03 * dark);

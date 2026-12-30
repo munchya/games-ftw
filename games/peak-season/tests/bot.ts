@@ -44,8 +44,9 @@ export function findSpot(resort: Resort, type: BuildingType, keepFree: Point[] =
     for (let away = 60; away < 480; away += 25) {
       for (let k = 0; k < 24; k++) {
         const at = { x: c.x + Math.cos((k / 12) * Math.PI) * away, z: c.z + Math.sin((k / 12) * Math.PI) * away };
-        const { problem } = resort.planBuilding(type, at);
-        if ((!problem || problem === 'Not enough money') && !keepFree.some(p => distance(p, at) < 65)) return at;
+        // Near a street it stands in the row there.
+        const { problem, at: stands } = resort.planBuilding(type, at);
+        if ((!problem || problem === 'Not enough money') && !keepFree.some(p => distance(p, stands) < 65)) return at;
       }
     }
   }

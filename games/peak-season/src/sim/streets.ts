@@ -1,4 +1,5 @@
 import { type Land, pointsOf } from './land';
+import type { Layout } from './layout';
 import type { PathPoint } from './slope';
 import { distance, type Point } from './terrain';
 
@@ -10,7 +11,7 @@ const [MEET, LOOSE] = [12, 26];
 const REACH = 250;
 
 /** The same way with points at even distances, as `along` needs them. */
-function even(path: PathPoint[]): PathPoint[] {
+export function evenly(path: PathPoint[]): PathPoint[] {
   const length = path[path.length - 1].at;
   const pieces = Math.max(1, Math.round(length / 8));
   let k = 0;
@@ -30,7 +31,7 @@ export class Streets {
   /** For a destination: the next point on the way there from everywhere, or -1. */
   private readonly ways = new Map<number, Int32Array>();
 
-  constructor({ map }: Land) {
+  constructor({ map }: Land, more: Point[][] = []) {
     const cells = new Map<string, number[]>();
     const key = (p: Point, dx = 0, dz = 0) => `${Math.floor(p.x / LOOSE) + dx},${Math.floor(p.z / LOOSE) + dz}`;
     const link = (a: number, b: number) => {
@@ -38,7 +39,7 @@ export class Streets {
       this.links[a].push({ to: b, far });
       this.links[b].push({ to: a, far });
     };
-    for (const line of [map.road, ...map.main, ...map.small].map(pointsOf)) {
+    for (const line of [...[map.road, ...map.main, ...map.small].map(pointsOf), ...more]) {
       const own: number[] = [];
       line.forEach((b, k) => {
         const a = line[Math.max(0, k - 1)];
@@ -105,7 +106,7 @@ export class Streets {
       const far = distance(last, this.points[i]);
       if (far > 0.1) path.push({ ...this.points[i], at: last.at + far });
     }
-    return path.length > 1 && path[path.length - 1].at < distance(from, to) * 4 ? even(path) : null;
+    return path.length > 1 && path[path.length - 1].at < distance(from, to) * 4 ? evenly(path) : null;
   }
 }
 
@@ -114,5 +115,13 @@ const known = new WeakMap<Land, Streets>();
 export function streetsFor(land: Land): Streets {
   let streets = known.get(land);
   if (!streets) known.set(land, (streets = new Streets(land)));
+  return streets;
+}
+
+const walked = new WeakMap<Layout, Streets>();
+/** The same with the streets around the square, where only people on foot go. */
+export function footpathsFor(land: Land, layout: Layout): Streets {
+  let streets = walked.get(layout);
+  if (!streets) walked.set(layout, (streets = new Streets(land, layout.streets.map(s => s.path))));
   return streets;
 }

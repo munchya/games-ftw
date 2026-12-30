@@ -428,7 +428,9 @@ export class MountainView {
         });
         return { points: Array.from({ length: count + 1 }, (_, i) => step(i)), width: 26 };
       }),
-      { points: [resort.village], width: 75 },
+      { points: [resort.village], width: 62 },
+      ...resort.layout.streets.map(s => ({ points: s.path as { x: number; z: number }[], width: s.half + 14 })),
+      { points: [...resort.layout.lots, resort.layout.church].map(l => l.at), width: 24 },
       { points: meeting, width: 32 },
       { points: town, width: 22 },
       { points: event, width: 30 },

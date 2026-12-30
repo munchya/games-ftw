@@ -1,4 +1,4 @@
-import { LEVEL_NAMES, type LevelName, LEVELS, MEDALS, RACE_KINDS, type RaceKind, RACES, TRAIL_KINDS } from '../data/race';
+import { LEVEL_NAMES, type LevelName, LEVELS, MEDALS, NO_RACES, RACE_KINDS, type RaceKind, RACES, TRAIL_KINDS } from '../data/race';
 import { clockText, raceable } from '../sim/race';
 import { SHOW } from '../data/tricks';
 import { medalPoints } from '../sim/tricks';
@@ -35,6 +35,8 @@ export interface SkiActions {
   drawTrail(): void;
   /** The list of cross-country skis. */
   skis: ReturnType<typeof gearChoice>;
+  /** Whether there can be races now. */
+  readonly day: boolean;
   /** Opens the window of a slope. */
   show(slope: number): void;
   /** How much is drawn while skiing. */
@@ -96,7 +98,7 @@ export class SkiPanel {
     for (const [name, node] of this.tabs) node.setAttribute('aria-pressed', `${name === tab}`);
     const open = LEVEL_NAMES.filter(l => resort.unlocked(l));
     const level = this.level && open.includes(this.level) ? this.level : open[open.length - 1];
-    const key = JSON.stringify([tab, level, open, resort.groomed.map(s => [s.id, s.name, s.closed > 0, s.use, s.length, s.best, s.cups, s.show]), resort.business.winter]);
+    const key = JSON.stringify([tab, level, open, this.actions.day, resort.groomed.map(s => [s.id, s.name, s.closed > 0, s.use, s.length, s.best, s.cups, s.show]), resort.business.winter]);
     if (key === this.shown) return;
     this.shown = key;
     const runs: SlopeState[] = tab === 'trail' ? resort.trails : resort.slopes;
@@ -114,9 +116,10 @@ export class SkiPanel {
     const slopes = runs.filter(s => (tab === 'race' ? RACE_KINDS.some(k => raceable(s, k)) : tab === 'park' ? s.use === 'park' : true));
     const { prizes, hint } = LEVELS[level];
     const money = (all: number[]) => all.map(p => euros(Math.round((p * resort.mountain.wealth) / 1000) * 1000)).join(', ');
-    setText(this.lead, tab === 'trail' ? (runs.length === 0 ? 'No cross-country trail yet. Draw a loop that starts and ends near the village.' : `Sprint: 1.2 km at most, all out. Distance: 3 km or more, so save some energy. ${hint} Prizes: ${money(prizes)}.`)
+    setText(this.lead, tab === 'trail' ? (runs.length === 0 ? 'No cross-country trail yet. Draw a loop that starts and ends near the village.' : !this.actions.day ? NO_RACES : `Sprint: 1.2 km at most, all out. Distance: 3 km or more, so save some energy. ${hint} Prizes: ${money(prizes)}.`)
       : resort.slopes.length === 0 ? 'You need a lift and a slope before you can ski here.'
       : slopes.length === 0 ? (tab === 'race' ? 'A slalom needs a slope of at least 280 m, a downhill 600 m.' : 'No snow park yet. Pick one of your slopes and turn it into one.')
+      : tab === 'race' && !this.actions.day ? NO_RACES
       : tab === 'race' ? `${hint} Prizes: ${money(prizes)}.`
       : tab === 'park' ? `Spin, flip and grab off the jumps, and slide on the rails. Different tricks in a row make a combo. Prizes: ${money(SHOW.prizes)}. Gold makes your park famous until the winter ends.`
       : 'No clock. You will see what your guests see, and get tips for the slope.');
@@ -159,8 +162,8 @@ export class SkiPanel {
       const cup = slope.cups?.[cupKey(kind, level)];
       go.append(el('b', '', RACES[kind].name), el('small', '', best ? clockText(best.time) : 'No time yet'));
       if (cup) go.append(medalMark(cup.rank));
-      go.title = RACES[kind].hint;
-      go.disabled = slope.closed > 0;
+      go.title = this.actions.day ? RACES[kind].hint : NO_RACES;
+      go.disabled = slope.closed > 0 || !this.actions.day;
       return go;
     });
   }

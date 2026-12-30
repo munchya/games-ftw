@@ -36,6 +36,8 @@ export class Night {
   private passed = NIGHT.seconds;
   private teams: Job[][] = [];
   private speed = 0;
+  /** Whether there is a race of the player: the evening waits until it is over. */
+  held = false;
 
   constructor(private readonly resort: Resort) {}
 
@@ -53,6 +55,11 @@ export class Night {
     return this.resort.closing && !this.active;
   }
 
+  /** Whether there can be races: lifts and slopes are open, and no groomer is out. */
+  get day(): boolean {
+    return !this.active && !this.closing;
+  }
+
   /** 0 by day, 1 in the middle of the night. */
   get dark(): number {
     if (this.closing) return EVENING * ease(clamp(this.resort.closedFor / NIGHT.lastCall));
@@ -64,6 +71,10 @@ export class Night {
   /** Returns true while it is night and the resort should wait. */
   step(seconds: number): boolean {
     const { resort } = this;
+    if (this.held && this.day && resort.lastCall && !resort.business.closed) {
+      resort.stepClosing();
+      return true;
+    }
     if (!this.active) {
       if (this.evening === null) {
         if (!resort.nightDue || resort.business.closed) return false;

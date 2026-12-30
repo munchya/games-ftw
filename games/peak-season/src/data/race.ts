@@ -59,6 +59,9 @@ export const TRAIL_KINDS = ['sprint', 'distance'] as const;
 /** A distance race has as many laps as it takes to ski this many meters. */
 export const DISTANCE = 3000;
 
+/** Why nobody can race right now. */
+export const NO_RACES = 'No races at night, the groomers are out. They start again in the morning.';
+
 /** Seconds from the first beep to the start. */
 export const COUNTDOWN = 3;
 /** Pushing off with both poles. Times are in seconds, pushes in meters per second. */

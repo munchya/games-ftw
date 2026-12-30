@@ -7,7 +7,7 @@ import { distance, type Point } from '../sim/terrain';
  */
 export const REAL = { house: 0.5, thing: 0.3, car: 0.6, stool: 0.2 };
 /** Lamps that make a village glow on the map would blind someone standing below them: how much of the lamps and of their light on the snow is left. */
-export const LAMPS = { light: 0.12, fire: 0.3, pool: 0.4 };
+export const LAMPS = { light: 0.12, stage: 0.3, pool: 0.9 };
 /** How much slower the village is there, because nobody walks as fast as on the map. */
 export const CALM = 0.2;
 /** Whether things are drawn for someone on skis, by the size of people. */
@@ -20,8 +20,8 @@ export interface Spot {
 }
 /** The spots of a place where people meet. The ice is as large as in real life. */
 export function spotsOf({ what, at, tables }: Meeting): Spot[] {
-  if (what === 'fire') return [{ at, reach: 11 }];
   if (what === 'market') return [{ at, reach: 18 }];
+  if (what === 'stand') return [{ at, reach: 12 }];
   if (what === 'snowman') return [{ at, reach: 6 }];
   return tables.map(table => ({ at: table, reach: 6 }));
 }

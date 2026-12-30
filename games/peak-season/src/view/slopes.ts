@@ -5,6 +5,7 @@ import { closest } from '../sim/network';
 import type { Resort, SlopeState } from '../sim/resort';
 import { parkSpots, parkThings } from '../sim/park';
 import { along, type PathPoint } from '../sim/slope';
+import { edgeOf, markersOf, RACE_ROOM, standsClear } from '../sim/markers';
 import type { Point, Terrain } from '../sim/terrain';
 import { grained } from './grain';
 import { jump, SHARED, slides } from './park';
@@ -277,6 +278,8 @@ const LOOK_EVERY = 0.2;
 
 export class SlopeViews {
   readonly group = new THREE.Group();
+  /** The slope with a race of the player on it. */
+  private racing: number | null = null;
   private readonly models = new Map<number, Model>();
   private readonly snow = grained(new THREE.MeshStandardMaterial({ ...onGround, map: corduroy(), roughness: 0.65 }), SLOPE);
   /** The same for snow that is piled up. */
@@ -308,8 +311,7 @@ export class SlopeViews {
     const narrow = slope.use === 'sledge';
     const group = new THREE.Group();
     const mark = new THREE.Color(SLOPE_COLORS[color]);
-    // The edges wander a little, as they do between real trees.
-    const wander = (at: number, side: number) => side * (slope.width / 2 + 3 + (Math.sin(at / 83 + id * side) * 3.5 + Math.sin(at / 31 + id * 2 * side) * 1.6) * (narrow ? 0.2 : 1));
+    const wander = (at: number, side: number) => edgeOf(slope, at, side);
     const white = new THREE.Color(0xffffff).lerp(mark, 0.05);
     const edge = narrow ? 2 : 6;
     const rails = [
@@ -341,16 +343,7 @@ export class SlopeViews {
       group.add(border);
     }
 
-    const spots: THREE.Vector3[] = [];
-    for (let at = 20; at < length - 20; at += close ? CLOSE_GAP : POLE_GAP) {
-      const [p, a, b] = [along(path, at), along(path, at - 10), along(path, at + 10)];
-      const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-      for (const side of [-1, 1]) {
-        const off = wander(at, side) - side * 3;
-        const [x, z] = [p.x + (-(b.z - a.z) / run) * off, p.z + ((b.x - a.x) / run) * off];
-        if (this.clear(slope, { x, z }, at)) spots.push(new THREE.Vector3(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE));
-      }
-    }
+    const spots = markersOf(slope, this.all, close ? CLOSE_GAP : POLE_GAP, this.racing).map(({ x, z }) => new THREE.Vector3(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE));
     if (close) this.fence(group, slope, wander);
     const pole = close
       ? merged(...[[0, 0.074, SLOPE_COLORS[color]], [0.074, 0.1, 0xff7a14]].map(([from, to, hex]) => painted(new THREE.CylinderGeometry(0.0032, 0.0032, to - from, 8).translate(0, (from + to) / 2, 0), hex)), painted(new THREE.SphereGeometry(0.0034, 8, 5).translate(0, 0.1, 0), 0xff7a14))
@@ -443,7 +436,8 @@ export class SlopeViews {
       const spot = (s: number) => {
         const p = along(path, s);
         const w = way(s);
-        const off = wander(s, side) + side * 2.5;
+        const usual = Math.abs(wander(s, side)) + 2.5;
+        const off = side * (slope.id === this.racing ? Math.max(usual, slope.width / 2 + RACE_ROOM + 1) : usual);
         const [x, z] = [p.x - Math.cos(w) * off, p.z + Math.sin(w) * off];
         return new THREE.Vector3(x, terrain.height(x, z), z).multiplyScalar(SCALE);
       };
@@ -467,16 +461,13 @@ export class SlopeViews {
 
   /** Whether something beside a slope would not stand in the middle of another one, or of a later part of the same. */
   private clear(slope: SlopeState, p: Point, at: number): boolean {
-    return this.all.every(other => {
-      const near = closest(other.path, p);
-      return near.away > other.width / 2 + 1.5 || (other === slope && Math.abs(near.at - at) < 40);
-    });
+    return standsClear(slope, this.all, p, at, this.racing);
   }
 
   private keyFor(slope: SlopeState): string {
     // What stands beside it depends on the slopes it meets.
     const met = this.all.filter(o => o !== slope && o.path.some(p => closest(slope.path, p).away < (o.width + slope.width) / 2 + 25));
-    return `${keyOf(slope)}|${this.close}|${met.map(o => `${o.id}:${o.width}`)}`;
+    return `${keyOf(slope)}|${this.close}|${met.map(o => `${o.id}:${o.width}`)}|${[slope, ...met].some(o => o.id === this.racing)}`;
   }
 
   sync(slopes: readonly SlopeState[]): void {
@@ -490,9 +481,14 @@ export class SlopeViews {
     for (const slope of slopes) if (!this.models.has(slope.id)) this.build(slope);
   }
 
-  /** For someone standing on them, slopes need finer snow, more poles, and nets. */
-  closeUp(on: boolean, slopes: readonly SlopeState[]): void {
-    if (this.close === on) return;
+  /** For someone standing on them, slopes need finer snow, more poles, and nets. All of that makes room on the one with a race (`racing`). */
+  closeUp(on: boolean, slopes: readonly SlopeState[], racing: number | null = null): void {
+    const same = this.racing === racing;
+    this.racing = racing;
+    if (this.close === on) {
+      if (!same) this.sync(slopes);
+      return;
+    }
     this.close = on;
     this.snow.map = this.built.map = on ? this.maps.close : this.maps.far;
     this.maps.close.repeat.setScalar(4);
