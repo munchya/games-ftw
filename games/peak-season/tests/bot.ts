@@ -10,7 +10,7 @@ import { real, welcomeAll } from './helpers';
 import { TRAILS } from './trails';
 
 type Spot = [number, number];
-export type Order = ['lift', LiftType, Spot, Spot] | ['slope', ...Spot[]] | ['build', BuildingType, Spot?];
+export type Order = ['lift', LiftType, Spot, Spot] | ['slope', ...Spot[]] | ['trail', ...Spot[]] | ['build', BuildingType, Spot?];
 
 const point = ([x, z]: Spot): Point => ({ x, z });
 
@@ -60,6 +60,7 @@ export function carryOut(resort: Resort, order: Order, later: Order[] = []): boo
     const { a, b } = fitLift(resort, order[1], point(order[2]), point(order[3]));
     problem = resort.addLift(order[1], a.at, b.at).problem;
   }
+  else if (order[0] === 'trail') problem = resort.addTrail((order.slice(1) as Spot[]).map(point)).problem;
   else if (order[0] === 'slope') problem = resort.addSlope((order.slice(1) as Spot[]).map(point)).problem;
   else {
     const at = order[2] ? point(order[2]) : findSpot(resort, order[1], later.flatMap(wayOf));

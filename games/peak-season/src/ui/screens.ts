@@ -23,7 +23,7 @@ export function startScreen(
   const shade = el('div', 'shade start');
   const box = el('section', 'screen');
   shade.append(box);
-  box.append(el('h1', '', 'Peak Season'), el('p', 'lead', 'Build your own ski resort on a real mountain. Then race down its slopes yourself.'));
+  box.append(el('h1', '', 'Peak Season'), el('p', 'lead', 'Build your own ski resort on a real mountain. Then race on its slopes and trails yourself.'));
   const saved = saves[mountain.id];
   const when = ({ business: { weeks } }: Saved) => `Winter ${Math.floor(weeks / WEEKS_IN_WINTER) + 1}, week ${(weeks % WEEKS_IN_WINTER) + 1}`;
   const mountains = el('div', 'mountains');
@@ -40,9 +40,9 @@ export function startScreen(
     const resume = button('', carryOn, 'mode resume');
     resume.append(el('strong', '', `Continue ${mountain.name}`), el('span', '', `${MODES[saved.mode].name}, ${when(saved).toLowerCase()}, ${euros(saved.business.money)}`));
     box.append(resume);
-    if (saved.slopes.length > 0) {
+    if (saved.slopes.length > 0 || saved.trails?.length) {
       const race = button('', ski, 'mode race');
-      race.append(photo('racer'), el('strong', '', 'Ski and race'), el('span', '', 'Slalom, downhill and snow park on your own slopes'));
+      race.append(photo('racer'), el('strong', '', 'Ski and race'), el('span', '', 'Slalom, downhill, snow park and cross-country in your own resort'));
       box.append(race);
     }
     box.append(el('h2', '', `Or start again on ${mountain.name}`));

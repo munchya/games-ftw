@@ -95,7 +95,7 @@ export const GROUPS: Record<GroupId, GroupSpec> = {
       { what: 'building', types: ['rental'], name: 'Ski rental' },
       { what: 'building', types: ['restaurant'], name: 'Restaurant' },
     ],
-    brings: [], size: 20, skill: { beginner: 1, regular: 1.2, expert: 0.8 }, spend: 1, bar: 0, spa: 0,
+    brings: [], size: 7, skill: { beginner: 1, regular: 1.2, expert: 0.8 }, spend: 1, bar: 0, spa: 0,
   },
 };
 

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { profit } from '../src/sim/business';
 import type { MountainId } from '../src/data/mountains';
 import { type Order, play, sensible } from './bot';
+import { LOOPS } from './trails';
 
 const WINTERS = 32;
 const SENSIBLE = sensible('kopaonik');
@@ -53,4 +54,25 @@ test.each<MountainId>(['stmoritz', 'arosa', 'niseko'])('a sensible player also d
   expect(boss.stars!).toBeGreaterThan(2.8);
   expect(profit(boss.business.last!)).toBeGreaterThan(300_000);
   expect(profit(boss.business.last!)).toBeLessThan(1_300_000);
+});
+
+describe.each(Object.keys(LOOPS) as MountainId[])('a cross-country trail on %s', mountain => {
+  const trail: Order = ['trail', ...LOOPS[mountain]];
+  test.each(['boss', 'bluebird'] as const)('pays for itself within a winter or so in %s, but is no resort of its own', mode => {
+    // Without lifts everybody comes for the trail, so all they pay is what it brings.
+    let [earned, back] = [0, 0];
+    const alone = play({ mountain, mode, orders: [trail, ['build', 'rental'], ['build', 'restaurant']], reserve: 0, pass: 1 }, 24, 1, ({ business, trails: [{ price }] }) => {
+      const { passes, rental, food, rooms } = business.last!;
+      earned += passes + rental + food + rooms;
+      if (!back && earned >= price) back = business.weeks;
+    });
+    expect(back).toBeGreaterThanOrEqual(6);
+    expect(back).toBeLessThanOrEqual(20);
+    expect(profit(alone.business.last!)).toBeLessThan(0);
+    expect(alone.trails[0].runs.reduce((sum, laps) => sum + laps, 0)).toBeGreaterThan(4);
+    // The usual start with a lift leaves far more, although it costs more.
+    const lifts = play({ mountain, mode, orders: sensible(mountain).slice(0, 4), reserve: 0, pass: 1 }, 24);
+    expect(lifts.business.money).toBeGreaterThan(alone.business.money);
+    expect(profit(lifts.business.last!)).toBeGreaterThan(100_000);
+  });
 });

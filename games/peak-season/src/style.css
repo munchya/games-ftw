@@ -2787,8 +2787,9 @@ details dd {
     margin: 0 0 0.3rem 0.4rem;
   }
 
+  /* Two rows of three. */
   .pages button {
-    flex: auto;
+    flex: 1 0 30%;
     padding-inline: 0.4rem;
   }
 

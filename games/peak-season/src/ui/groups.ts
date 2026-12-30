@@ -7,7 +7,7 @@ import { icon } from './icons';
 import { type Pic, photo } from './pics';
 import { windowHead } from './window';
 
-export const GROUP_PICS: Record<GroupId, Pic> = { weekend: 'skier', family: 'familyHotel', sport: 'racer', luxury: 'luxuryHotel', star: 'chalets', nordic: 'skier' };
+export const GROUP_PICS: Record<GroupId, Pic> = { weekend: 'skier', family: 'familyHotel', sport: 'racer', luxury: 'luxuryHotel', star: 'chalets', nordic: 'nordic' };
 
 interface Card {
   id: GroupId;

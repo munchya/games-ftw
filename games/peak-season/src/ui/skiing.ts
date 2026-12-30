@@ -58,6 +58,7 @@ export class SkiPanel {
     private readonly actions: SkiActions,
   ) {
     this.node.hidden = true;
+    if (resort.slopes.length === 0 && resort.trails.length > 0) this.tab = 'trail';
     const tabs = el('div', 'tabs');
     for (const tab of Object.keys(TABS) as Tab[]) {
       const node = button(TABS[tab], () => (this.tab = tab));

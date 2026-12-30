@@ -25,7 +25,7 @@ export const TRAIL = {
   square: 45,
   /** Meters each skier needs to feel free. */
   room: 45,
-  costPerMeter: 45,
+  costPerMeter: 55,
   /** How fast skiers wear it out, compared with a slope. */
   wear: 0.5,
 };

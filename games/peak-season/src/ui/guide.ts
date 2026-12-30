@@ -56,6 +56,16 @@ const CHAPTERS: { name: string; body(): HTMLElement[] }[] = [
     ],
   },
   {
+    name: 'Trails',
+    body: () => [
+      tiles('slopes', [
+        ['trail', 'Draw a trail', 'Pick Slope, then Cross-country trail. Click a loop that starts and ends in the village.'],
+        ['nordic', 'Cross-country skiers', 'They come for the trail and need no lift, only ski rental and a restaurant.'],
+      ]),
+      el('p', 'hint', 'Click a trail to ski it yourself, for fun or in a race.'),
+    ],
+  },
+  {
     name: 'Guests',
     body: () => [
       tiles('slopes', [
@@ -89,13 +99,14 @@ const CHAPTERS: { name: string; body(): HTMLElement[] }[] = [
       both.append(
         keys('Map', [['Drag', 'Move'], ['Right-drag', 'Turn'], ['Scroll', 'Zoom'], ['Space', 'Pause'], ['Enter', 'Finish a slope'], ['Esc', 'Cancel']]),
         keys('Skiing', [['← →', 'Turn'], ['↑', 'Faster, push at the start'], ['↓', 'Brake'], ['Space', 'Jump'], ['R', 'Start again'], ['Esc', 'Stop']]),
+        keys('Cross-country', [['← →', 'One leg after the other, in rhythm'], ['↑', 'Both poles, tuck downhill'], ['↓', 'Brake']]),
       );
-      return [both, el('p', 'hint', 'On a phone: two fingers turn the map. When skiing, hold the left or right side to turn.')];
+      return [both, el('p', 'hint', 'On a phone: two fingers turn the map. When skiing, hold the left or right side to turn. On a trail, tap left and right in turn.')];
     },
   },
 ];
 
-/** The game in five pages of pictures, for somebody who has never played. */
+/** The game in six pages of pictures, for somebody who has never played. */
 export function guideScreen(close: () => void): HTMLElement {
   const shade = el('div', 'shade');
   const box = el('section', 'manual');

@@ -817,7 +817,7 @@ export class Hud {
       const guest = gone?.guest ?? resort.guests.find(g => g.id === selected.guest) ?? asleep;
       if (!guest) return this.closePopup();
       title = nameOf(guest.id);
-      pic = boards(guest) ? 'boarder' : 'skier';
+      pic = guest.group === 'nordic' ? 'nordic' : boards(guest) ? 'boarder' : 'skier';
       const mood = guest.mood > 0.75 ? 'delighted' : guest.mood > 0.5 ? 'happy' : guest.mood > 0.3 ? 'so-so' : 'fed up';
       const hotel = resort.buildings.find(b => b.id === guest.hotel);
       facts.push([boards(guest) ? 'Snowboards' : 'Skis', guest.tour ? 'with touring skis' : { beginner: 'as a beginner', regular: 'well', expert: 'like a pro' }[guest.kind]], ['Mood', mood], ['Now', gone ? 'gone home' : asleep ? 'in the village for the night' : doing(guest)]);

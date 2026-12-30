@@ -4,7 +4,7 @@ import type { MountainId } from '../data/mountains';
 import type { SlopeColor, SlopeUse } from '../data/slopes';
 import { el } from './dom';
 
-export type Pic = BuildingType | LiftType | SlopeColor | MountainId | 'park' | 'sledge' | 'skier' | 'boarder' | 'racer' | 'guide-ways' | 'guide-draw';
+export type Pic = BuildingType | LiftType | SlopeColor | MountainId | 'park' | 'sledge' | 'skier' | 'boarder' | 'racer' | 'trail' | 'nordic' | 'guide-ways' | 'guide-draw';
 
 const files = import.meta.glob<string>('../pics/*.webp', { eager: true, query: '?url', import: 'default' });
 
@@ -27,6 +27,4 @@ export function setPhoto(img: HTMLImageElement, pic: Pic): void {
   img.src = picUrl(pic);
 }
 
-/** Until there is a photo of one. */
-export const TRAIL_PIC: Pic = 'green';
-export const slopePic = ({ use, color }: { use: SlopeUse; color: SlopeColor }): Pic => (use === 'park' || use === 'sledge' ? use : use === 'trail' ? TRAIL_PIC : color);
+export const slopePic = ({ use, color }: { use: SlopeUse; color: SlopeColor }): Pic => (use === 'ski' || use === 'powder' ? color : use);
