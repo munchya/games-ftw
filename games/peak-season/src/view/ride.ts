@@ -4,7 +4,7 @@ import type { Ride } from '../sim/ride';
 import type { Terrain } from '../sim/terrain';
 import { Crowd, SLEDGER } from './figures';
 import { FALLS, fallPose, type FallKind, pickFall } from './falls';
-import { type Clothes, Riders, type Stance } from './riders';
+import { type Look, Riders, type Stance } from './riders';
 import { LIFE } from './skiers';
 import { ABOVE } from './slopes';
 import { onGround } from './strips';
@@ -134,7 +134,7 @@ export class RideView {
   constructor(
     private readonly terrain: Terrain,
     private readonly gear: Gear,
-    private readonly clothes: Clothes,
+    private readonly clothes: Look,
   ) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(STREAKS * 6), 3));
@@ -144,7 +144,7 @@ export class RideView {
     this.streaks.frustumCulled = false;
     this.streaks.renderOrder = 7;
     for (const mesh of this.sledge.meshes) mesh.castShadow = true;
-    this.group.add(...this.riders.meshes, ...this.sledge.meshes, this.spray.points, this.streaks);
+    this.group.add(...this.riders.all, ...this.sledge.meshes, this.spray.points, this.streaks);
   }
 
   /** The surface people stand on: groomed snow lies a bit above the ground, and skis sink into powder. */

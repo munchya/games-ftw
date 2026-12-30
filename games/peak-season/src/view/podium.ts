@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { type Course, spotOn } from '../sim/race';
 import type { Terrain } from '../sim/terrain';
-import { type Clothes, type Riders } from './riders';
+import { type Look, type Riders } from './riders';
 import { ABOVE } from './slopes';
 import { box, dispose, merged, SCALE, toy } from './world';
 
@@ -41,7 +41,7 @@ export class Podium {
   private clock = 0;
 
   /** `people` in the order in which they came. */
-  constructor(terrain: Terrain, course: Course, private readonly people: Clothes[]) {
+  constructor(terrain: Terrain, course: Course, private readonly people: Look[]) {
     const spot = spotOn(course.path, course.finish + AFTER, 0);
     this.facing = Math.atan2(spot.fx, spot.fz);
     const [c, s] = [Math.cos(this.facing), Math.sin(this.facing)];

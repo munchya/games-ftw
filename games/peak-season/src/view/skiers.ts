@@ -243,7 +243,7 @@ export class SkierViews {
       if (guest.doing === 'eating' || guest.bus || riding?.lift.type === 'gondola') continue;
       // From close by, nobody sits inside somebody else.
       if (close && seat?.full) continue;
-      if (close && (seat || guest.doing === 'queuing') && !close.riders.full && Math.hypot(position.x / SCALE - close.at.x, position.z / SCALE - close.at.z) < JOINTED) {
+      if (close && (seat || guest.doing === 'queuing') && Math.hypot(position.x / SCALE - close.at.x, position.z / SCALE - close.at.z) < JOINTED) {
         // The same body and size as the player has.
         const place = seat ?? { at: position, turn: angle, sway: 0, sits: false };
         const floor = terrain.height(position.x / SCALE, position.z / SCALE);

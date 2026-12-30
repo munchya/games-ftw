@@ -4,7 +4,7 @@ import { type Course, spotOn, startHill } from '../sim/race';
 import type { Terrain } from '../sim/terrain';
 import { grained } from './grain';
 import { banner, clockFace } from './prints';
-import { type Clothes, clothesFor, type Stance } from './riders';
+import { type Look, clothesFor, type Stance } from './riders';
 import { ABOVE } from './slopes';
 import { bone, box, dispose, merged, SCALE, toy } from './world';
 import { mark } from './solids';
@@ -24,7 +24,7 @@ const SWING = 1.6;
 export interface Person {
   matrix: THREE.Matrix4;
   stance: Stance;
-  clothes: Clothes;
+  clothes: Look;
 }
 
 /** Where a race begins: a house on a platform of snow, a steep ramp, and the bar that starts the clock. */
@@ -92,7 +92,7 @@ export class StartHouse {
 
     this.group.add(this.snow(terrain, hill, spot));
 
-    const person = (ahead: number, left: number, turn: number, id: number, more: Partial<Clothes>, stance: Partial<Stance>) => {
+    const person = (ahead: number, left: number, turn: number, id: number, more: Partial<Look>, stance: Partial<Stance>) => {
       const p = spot(ahead, left);
       const matrix = new THREE.Matrix4().compose(new THREE.Vector3(p.x, ground(p) + 0.03, p.z).multiplyScalar(SCALE), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), facing + turn), new THREE.Vector3().setScalar(SCALE));
       this.people.push({ matrix, stance: { gear: 'skis', low: -0.3, lean: 0, ...stance }, clothes: { ...clothesFor(id), ...more } });

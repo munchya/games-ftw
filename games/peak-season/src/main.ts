@@ -65,7 +65,7 @@ import { CourseView } from './view/course';
 import { clothesFor, player, type Stance } from './view/riders';
 import { Ghost } from './view/ghost';
 import { Podium } from './view/podium';
-import type { Clothes } from './view/riders';
+import type { Look } from './view/riders';
 import type { Choice, Compare } from './ui/ride';
 
 const root = document.querySelector<HTMLElement>('#stage')!;
@@ -116,7 +116,7 @@ interface Contest {
   /** Whether the racer has come to a stop behind it. */
   stopped: boolean;
   /** Who will stand on the podium, once it is there. */
-  winners: Clothes[] | null;
+  winners: Look[] | null;
   podium: Podium | null;
 }
 
