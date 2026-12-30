@@ -4,7 +4,7 @@ import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { carAt, roomOf, Townlife } from '../sim/townlife';
 import type { Hovered } from '../ui/peek';
-import { CALM, gather, isClose, REAL, type Spot, spotsOf } from './closeup';
+import { CALM, gather, isClose, LAMPS, REAL, type Spot, spotsOf } from './closeup';
 import { car, lamp, MEETING, PROPS } from './houses';
 import { flicker, glowing, ICE_LOW, iceHeight, type NightlifeView, pool, stallsOf, tilt } from './nightlife';
 import { People } from './people';
@@ -171,7 +171,7 @@ export class TownlifeView {
     });
     cars.instanceMatrix.needsUpdate = true;
 
-    this.glow.opacity = dark * 0.8;
+    this.glow.opacity = dark * 0.8 * (isClose(size) ? LAMPS.pool : 1);
     this.glow.visible = dark > 0.01;
     this.fires.forEach((at, i) => {
       const { across, tall, turn: spin } = flicker(time, i, dark);

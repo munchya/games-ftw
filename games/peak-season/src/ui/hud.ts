@@ -28,6 +28,7 @@ import { type Gear, gearFor } from '../view/ride';
 import { BOARDS, fullName, SKIS } from '../data/brands';
 import { type LevelName, RACE_KINDS, type RaceKind, RACES } from '../data/race';
 import { ChallengePanel } from './challenge';
+import type { Graphics } from '../view/light';
 import { SkiPanel } from './skiing';
 import { clockText, raceable } from '../sim/race';
 import type { Liked } from './storage';
@@ -58,6 +59,8 @@ interface Actions {
   learn(): void;
   liked: Liked;
   like(liked: Liked): void;
+  /** How much is drawn while skiing. */
+  graphics: Graphics;
 }
 
 const NEWS_SECONDS = 9;
@@ -260,6 +263,8 @@ export class Hud {
       close: () => this.open(null),
       draw: () => this.choose('slope'),
       show: slope => this.select({ slope }),
+      get graphics() { return actions.graphics; },
+      set graphics(next) { actions.graphics = next; },
     });
     this.challenge = new ChallengePanel(resort, () => this.open('challenge'), () => this.open(null));
     this.invite = button('', () => this.open('skiing'), 'goal invite');

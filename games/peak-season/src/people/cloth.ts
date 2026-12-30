@@ -309,7 +309,7 @@ const PAINT = `
 
 export type Rest = Readonly<Record<string, THREE.Vector3>>;
 /** Everything on a person. `people` holds their bones and colors, `size` is how large a meter is in the world. */
-export function clothes(people: THREE.Texture, rest: Rest, { glow = 0, lens = 0.5 } = {}): THREE.MeshStandardMaterial {
+export function clothes(people: THREE.Texture, rest: Rest, { glow = 0, lens = 0.95, walking = false } = {}): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide });
   const uniforms = () => {
     const { labels, bibs, skis, boards } = prints();
@@ -321,7 +321,7 @@ export function clothes(people: THREE.Texture, rest: Rest, { glow = 0, lens = 0.
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms());
     follow(shader, VARY, CHOOSE);
-    shader.fragmentShader = `#define GLOW ${glow.toFixed(2)}\n#define LENS ${lens.toFixed(2)}\n${glow ? '#define WALKING\n' : ''}${VARY}${TOOLS}\n${shader.fragmentShader}`
+    shader.fragmentShader = `#define GLOW ${glow.toFixed(2)}\n#define LENS ${lens.toFixed(2)}\n${walking ? '#define WALKING\n' : ''}${VARY}${TOOLS}\n${shader.fragmentShader}`
       .replace('void main() {', 'void main() {\n  float rough, metal, h;')
       .replace('#include <color_fragment>', `{ ${PAINT} }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(rough, 0.05, 1.);')
@@ -329,7 +329,7 @@ export function clothes(people: THREE.Texture, rest: Rest, { glow = 0, lens = 0.
       // One unit is 100 m, so heights shrink with the rest.
       .replace('#include <normal_fragment_maps>', 'normal = bumped(normal, -vViewPosition, h * 0.01, faceDirection);');
   };
-  material.customProgramCacheKey = () => `people-${glow}-${lens}`;
+  material.customProgramCacheKey = () => `people-${glow}-${lens}-${walking}`;
   return material;
 }
 /** Any other material on the same bodies: for ghosts and shadows. */

@@ -4,7 +4,7 @@ import type { Night } from '../sim/night';
 import { ICE, type Meeting, meetings, type Outing, planNight, poseAt } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import type { Point, Terrain } from '../sim/terrain';
-import { gather, isClose, REAL, type Spot, spotsOf } from './closeup';
+import { gather, isClose, LAMPS, REAL, type Spot, spotsOf } from './closeup';
 import { MEETING } from './houses';
 import { People } from './people';
 import type { VillageView } from './village';
@@ -149,8 +149,9 @@ export class NightlifeView {
   }
 
   update(night: Night, time: number, size: number, dark: number): void {
-    this.glow.opacity = dark;
-    this.fireLight.intensity = this.places[0]?.what === 'fire' ? dark * (0.5 + Math.sin(time * 11) * 0.08 + Math.sin(time * 17.3) * 0.06) : 0;
+    const near_ = isClose(size);
+    this.glow.opacity = dark * (near_ ? LAMPS.pool : 1);
+    this.fireLight.intensity = this.places[0]?.what === 'fire' ? dark * (near_ ? LAMPS.fire : 1) * (0.5 + Math.sin(time * 11) * 0.08 + Math.sin(time * 17.3) * 0.06) : 0;
     this.flames.forEach((mesh, i) => {
       const { across, tall, turn } = flicker(time, i, dark);
       mesh.scale.set(across, tall, across).multiplyScalar(isClose(size) ? REAL.thing : 1);

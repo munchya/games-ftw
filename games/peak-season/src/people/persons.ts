@@ -129,7 +129,7 @@ export class Persons {
     { tint, outfit = 'ski' }: { tint?: number; outfit?: 'ski' | 'winter' } = {},
   ) {
     this.winter = outfit === 'winter';
-    this.glow = this.winter ? 0.42 : 0;
+    this.glow = this.winter ? 0.42 : 0.12;
     this.numbers = new Float32Array(TEXELS * 4 * most);
     this.texture = new THREE.DataTexture(this.numbers, TEXELS, most, THREE.RGBAFormat, THREE.FloatType);
     if (tint !== undefined) this.veil = onBodies(new THREE.MeshLambertMaterial({ color: tint, emissive: tint, emissiveIntensity: 0.45, transparent: true, opacity: 0.5, side: THREE.DoubleSide }), this.texture);
@@ -184,7 +184,7 @@ export class Persons {
   }
   private material(body: BodyName): THREE.Material {
     let material = this.materials.get(body);
-    if (!material) this.materials.set(body, (material = clothes(this.texture, this.bodies.rest(body), { glow: this.glow })));
+    if (!material) this.materials.set(body, (material = clothes(this.texture, this.bodies.rest(body), { glow: this.glow, walking: this.winter })));
     return material;
   }
 

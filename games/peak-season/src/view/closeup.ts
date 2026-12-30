@@ -6,6 +6,8 @@ import { distance, type Point } from '../sim/terrain';
  * it has the size of real life: houses, small things like tables and lamps, and everything with wheels.
  */
 export const REAL = { house: 0.5, thing: 0.3, car: 0.6, stool: 0.2 };
+/** Lamps that make a village glow on the map would blind someone standing below them: how much of the lamps and of their light on the snow is left. */
+export const LAMPS = { light: 0.12, fire: 0.3, pool: 0.4 };
 /** How much slower the village is there, because nobody walks as fast as on the map. */
 export const CALM = 0.2;
 /** Whether things are drawn for someone on skis, by the size of people. */

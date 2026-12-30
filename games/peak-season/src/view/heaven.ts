@@ -69,7 +69,10 @@ void main() {
     color = mix(color, mix(snow, haze, clamp(far, 0.0, 1.0)), in_);
   }
   color = mix(haze, color, smoothstep(-0.02, 0.012, way.y));
-  gl_FragColor = vec4(color, 1.0);
+  // These are colors of a screen; light adds up differently.
+  gl_FragColor = vec4(pow(color, vec3(2.2)) * 1.25, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 /** The sky for someone standing on the mountain: sun, clouds and far ranges. From above, the page's own sky is enough. */
@@ -85,7 +88,6 @@ export class Heaven {
       depthWrite: false,
       depthTest: false,
       fog: false,
-      toneMapped: false,
     });
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 20), material);
     this.mesh.frustumCulled = false;

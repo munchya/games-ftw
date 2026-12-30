@@ -1,6 +1,7 @@
 import { type MountainId, MOUNTAINS } from '../data/mountains';
 import type { Saved } from '../sim/resort';
 import { CHALLENGE_IDS, CHALLENGES, type ChallengeId } from '../data/challenges';
+import type { Graphics } from '../view/light';
 import { isTrack, type Track } from '../sim/track';
 
 export type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -139,5 +140,22 @@ export function writeGear(store: () => Store, liked: Liked): void {
     store().setItem(GEAR, JSON.stringify(liked));
   } catch {
     // Then the next visit starts with the first ones.
+  }
+}
+
+const GRAPHICS = 'peak-season.graphics';
+export function readGraphics(store: () => Store): Graphics {
+  try {
+    const wanted = store().getItem(GRAPHICS);
+    return wanted === 'high' || wanted === 'simple' ? wanted : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+export function writeGraphics(store: () => Store, graphics: Graphics): void {
+  try {
+    store().setItem(GRAPHICS, graphics);
+  } catch {
+    // Then it is automatic again after a reload.
   }
 }

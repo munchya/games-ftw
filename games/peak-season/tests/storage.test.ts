@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { Resort } from '../src/sim/resort';
 import { euros } from '../src/ui/dom';
-import { markPlaying, readGhost, readMountain, readSave, readWon, slotOf, type Store, wasPlaying, writeGhost, writeMountain, writeSave, writeWon } from '../src/ui/storage';
+import { markPlaying, readGhost, readGraphics, readMountain, readSave, readWon, slotOf, type Store, wasPlaying, writeGhost, writeGraphics, writeMountain, writeSave, writeWon } from '../src/ui/storage';
 import { ramp } from './helpers';
 
 function memory(first: string | null = null): () => Store {
@@ -112,4 +112,17 @@ describe('challenges and ghosts', () => {
     expect(readGhost(() => store, 'kopaonik', '0-slalom', 1)).toBeNull();
     expect(readGhost(() => store, 'arosa', '19-slalom', 20)).toBeNull();
   });
+});
+
+test('the graphics setting is remembered, and anything else counts as automatic', () => {
+  const kept = new Map<string, string>();
+  const store = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+  expect(readGraphics(store)).toBe('auto');
+  writeGraphics(store, 'simple');
+  expect(readGraphics(store)).toBe('simple');
+  kept.set([...kept.keys()][0], 'x');
+  expect(readGraphics(store)).toBe('auto');
+  const none = () => { throw new Error('no storage'); };
+  expect(readGraphics(none)).toBe('auto');
+  expect(() => writeGraphics(none, 'high')).not.toThrow();
 });

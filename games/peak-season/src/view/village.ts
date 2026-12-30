@@ -5,7 +5,7 @@ import { closest } from '../sim/network';
 import type { Resort } from '../sim/resort';
 import { along, smoothPath } from '../sim/slope';
 import { distance, type Point, type Terrain } from '../sim/terrain';
-import { isClose, REAL } from './closeup';
+import { isClose, LAMPS, REAL } from './closeup';
 import { car, church, cottage, HOUSES, lamp, nearby, PROPS } from './houses';
 import { grained } from './grain';
 import { mark } from './solids';
@@ -241,7 +241,7 @@ export class VillageView {
 
   /** Cars go up on one side of the road and down on the other. */
   update(time: number, size: number, dark: number): void {
-    this.glow.intensity = dark * 7;
+    this.glow.intensity = dark * 7 * (isClose(size) ? LAMPS.light : 1);
     this.updateSmoke(time);
     const { road } = this.resort;
     const length = road[road.length - 1].at;

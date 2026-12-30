@@ -2817,3 +2817,18 @@ button.stat {
 .tip small.bad {
   color: #b84a00;
 }
+
+.graphics {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgb(0 0 0 / 0.1);
+}
+
+.graphics .choice {
+  gap: 0.35rem;
+  margin: 0;
+}

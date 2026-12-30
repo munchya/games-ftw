@@ -34,7 +34,7 @@ import { guideScreen } from './ui/guide';
 import { CHALLENGE_IDS, CHALLENGES, type ChallengeId } from './data/challenges';
 import { aimsOf, mountainFor, setUp } from './sim/challenge';
 import { type Hovered, peekAt, villageThing } from './ui/peek';
-import { markPlaying, readGear, readGhost, readMountain, readSave, slotOf, writeGhost, readWon, wasPlaying, writeGear, writeMountain, writeSave, writeWon } from './ui/storage';
+import { markPlaying, readGear, readGhost, readGraphics, readMountain, readSave, readWon, slotOf, wasPlaying, writeGear, writeGhost, writeGraphics, writeMountain, writeSave, writeWon } from './ui/storage';
 import { el } from './ui/dom';
 import { Sound } from './ui/sound';
 import { Tools } from './ui/tools';
@@ -227,6 +227,11 @@ class Session {
       look: () => this.reviewLast(),
       learn: () => this.learn(),
       ride: (slope, gear, race, level) => this.startRide(slope, gear, race, level),
+      get graphics() { return stage.graphics; },
+      set graphics(next) {
+        stage.graphics = next;
+        writeGraphics(storage, next);
+      },
       liked: this.liked,
       like: liked => {
         this.liked = { ...liked };
@@ -1328,7 +1333,7 @@ async function open(): Promise<void> {
   const [place] = await Promise.all([fetchPlace(readMountain(storage)), loadBodies()]);
   let stage: Stage;
   try {
-    stage = createStage(canvas, place.terrain, place.mountain.village);
+    stage = createStage(canvas, place.terrain, place.mountain.village, readGraphics(storage));
   } catch (error) {
     console.error(error);
     say('This game needs 3D graphics (WebGL), which this browser has turned off.');

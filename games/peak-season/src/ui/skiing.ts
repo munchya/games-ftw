@@ -3,6 +3,7 @@ import { clockText, raceable } from '../sim/race';
 import { SHOW } from '../data/tricks';
 import { medalPoints } from '../sim/tricks';
 import { cupKey, PARK_CUP, type Resort, type SlopeState } from '../sim/resort';
+import type { Graphics } from '../view/light';
 import { type Gear, gearFor } from '../view/ride';
 import { button, el, euros, setText } from './dom';
 import { photo, slopePic } from './pics';
@@ -10,6 +11,11 @@ import { windowHead } from './window';
 
 const TABS = { race: 'Race', park: 'Snow park', free: 'Just ski' } as const;
 type Tab = keyof typeof TABS;
+const GRAPHICS: Record<Graphics, [name: string, hint: string]> = {
+  auto: ['Automatic', 'As beautiful as this device can show it smoothly'],
+  high: ['High', 'Soft shade and glow, even if it gets slower'],
+  simple: ['Simple', 'For slower devices, and to save battery'],
+};
 const GEAR: Record<Gear, string> = { skis: 'Ski', board: 'Snowboard', sledge: 'Sledge' };
 
 export const medalMark = (rank: number): HTMLElement => {
@@ -26,6 +32,8 @@ export interface SkiActions {
   draw(): void;
   /** Opens the window of a slope. */
   show(slope: number): void;
+  /** How much is drawn while skiing. */
+  graphics: Graphics;
 }
 
 /** Everything the player can do on their own skis, in one place. */
@@ -50,7 +58,26 @@ export class SkiPanel {
       this.tabs.set(tab, node);
       tabs.append(node);
     }
-    this.node.append(windowHead('Ski it yourself', 'racer', actions.close), tabs, this.levels, this.lead, this.list);
+    this.node.append(windowHead('Ski it yourself', 'racer', actions.close), tabs, this.levels, this.lead, this.list, this.picture());
+  }
+
+  /** The setting for the picture while skiing. */
+  private picture(): HTMLElement {
+    const row = el('div', 'graphics');
+    const pick = el('div', 'choice');
+    const nodes = Object.entries(GRAPHICS).map(([name, [text, hint]]) => {
+      const node = button(text, () => {
+        this.actions.graphics = name as Graphics;
+        show();
+      });
+      node.title = hint;
+      return [name, node] as const;
+    });
+    const show = () => nodes.forEach(([name, node]) => node.setAttribute('aria-pressed', `${name === this.actions.graphics}`));
+    show();
+    pick.append(...nodes.map(([, node]) => node));
+    row.append(el('span', '', 'Graphics while skiing'), pick);
+    return row;
   }
 
   update(): void {

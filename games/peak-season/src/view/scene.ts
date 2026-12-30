@@ -5,6 +5,7 @@ import { uphill } from '../sim/ways';
 import { hitGround } from './picking';
 import { near } from './grain';
 import { Heaven } from './heaven';
+import { type Graphics, Pace, Picture, SkyLight } from './light';
 import { type Daylight, mist } from './sky';
 import { SCALE } from './world';
 
@@ -33,12 +34,14 @@ export interface Stage {
   /** The ground under a spot on the screen, in pixels from the top left. */
   groundAt(x: number, y: number): Point | null;
   toScreen(p: THREE.Vector3): { x: number; y: number };
+  /** How much is drawn while skiing. */
+  graphics: Graphics;
   /** One unit to the right, as the camera sees it. */
   sideways(): THREE.Vector3;
 }
 
 /** Throws if the browser cannot create a WebGL context. */
-export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Point): Stage {
+export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Point, graphics: Graphics = 'auto'): Stage {
   let [terrain, village] = [first, home];
   // Transparent, so the page's sky shows behind the mountain.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -80,24 +83,30 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
     if (o instanceof THREE.PointLight) o.visible = on;
   });
   let lit = true;
-  /** Fewer pixels when pictures take too long, down to one for each point of the screen. */
   const sharpest = Math.min(window.devicePixelRatio, 2);
-  let sharp = sharpest;
-  let slow = 0;
+  /** Phones and tablets get the simple picture unless somebody wants more. */
+  const small = window.matchMedia('(pointer: coarse)').matches;
+  let simple = false;
+  let pace = new Pace(1, false);
   let drawn = 0;
-  const pace = () => {
-    const now = performance.now();
+  /** From the start, with what the player chose. */
+  const begin = () => {
+    simple = graphics === 'simple' || (graphics === 'auto' && small);
+    pace = new Pace(Math.min(sharpest, simple ? 1.25 : 1.5), graphics === 'auto');
+    renderer.setPixelRatio(pace.sharp);
     // The first pictures always take longer.
-    if (now < drawn) return;
-    const took = now - drawn;
-    drawn = now;
-    if (took > 200) return;
-    slow = Math.max(0, slow + (took > 21 ? 1 : -0.5));
-    if (slow < 25 || sharp <= 1) return;
-    slow = 0;
-    sharp = Math.max(1, sharp - 0.25);
-    renderer.setPixelRatio(sharp);
+    drawn = performance.now() + 1500;
   };
+  const keepPace = () => {
+    const now = performance.now();
+    if (now < drawn) return;
+    const next = pace.step(now - drawn);
+    drawn = now;
+    if (next === 'fewer pixels') renderer.setPixelRatio(pace.sharp);
+    if (next === 'simple') simple = true;
+  };
+  const skylight = new SkyLight(renderer);
+  let picture: Picture | null = null;
   const heaven = new Heaven();
   scene.add(heaven.mesh);
   let riding: { away: THREE.Vector3 } | null = null;
@@ -197,15 +206,24 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       mist.y = lying * (1 - dark * 0.5);
       mist.z = time * 0.12;
       // Low light only grazes the snow, so it has to be stronger to look as bright.
-      sun.intensity = (3.1 + 1.1 * Math.max(rosy, golden) - 1.7 * gray) * (1 - 0.45 * thick) * (1 - dark) + 0.35 * dark;
+      sun.intensity = (riding ? 1.45 : 1) * ((3.1 + 1.1 * Math.max(rosy, golden) - 1.7 * gray) * (1 - 0.45 * thick) * (1 - dark) + (riding ? 0.62 : 0.35) * dark);
       sun.color.copy(sunlight).lerp(pink, rosy * 0.75).lerp(gold, golden * 0.85).lerp(moonlight, Math.max(dark, gray * 0.4));
       sky.color.copy(blueSky).lerp(pinkSky, rosy).lerp(goldSky, golden).lerp(blueSky, dark);
-      sky.intensity = (1.5 + 0.35 * gray) * (1 - 0.35 * thick) * (1 + 0.12 * Math.max(rosy, golden)) * (1 - dark) + 0.38 * dark;
+      // The picture of the sky gives nearly all other light; this only fills in a little, and more on the map.
+      sky.intensity = (riding ? 0.05 : 0.8) * (1.5 + 0.35 * gray) * (1 - 0.35 * thick) * (1 + 0.12 * Math.max(rosy, golden)) * (1 - dark) + (riding ? 0.85 : 0.32) * dark;
+      // Snow throws the light back up.
+      const bright = 0.35 + 0.65 * Math.max(0, from.y);
+      const ground = sun.color.clone().lerp(sky.color, 0.6).multiplyScalar(bright * (1 - dark) + 0.03 * dark);
+      // On the map colors mean something, so they stay as clear as they are painted.
+      renderer.toneMapping = riding ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
+      renderer.toneMappingExposure = riding ? 0.62 : 1;
+      scene.environmentIntensity = riding ? 0.8 : 0.22;
       const fog = scene.fog as THREE.Fog;
       fog.color.copy(haze).lerp(pinkHaze, rosy).lerp(goldHaze, golden).lerp(cloud, gray).lerp(nightHaze, dark);
       // The view closes in, but what is being looked at stays visible.
       const away = camera.position.distanceTo(controls.target);
       heaven.light({ sun: from, dawn: rosy, dusk: golden }, { dark, gray, time }, fog.color);
+      scene.environment = skylight.now(heaven, { x: from.x, y: from.y, z: from.z, dawn: rosy, dusk: golden, gray, dark }, ground);
       near.value.w = riding ? 1 - dark * 0.35 : 0;
       if (riding) {
         if (lit !== dark > 0.02) lamps((lit = dark > 0.02));
@@ -235,7 +253,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
         heaven.mesh.visible = false;
         near.value.w = 0;
         lamps((lit = true));
-        if (sharp !== sharpest) renderer.setPixelRatio((sharp = sharpest));
+        renderer.setPixelRatio(sharpest);
         shade(54, -0.0006, 0.05, 170);
         light();
         controls.enabled = true;
@@ -251,9 +269,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
         controls.enabled = false;
         camera.near = 0.006;
         heaven.mesh.visible = true;
-        drawn = performance.now() + 1500;
-        slow = 0;
-        if (sharpest > 1.5) renderer.setPixelRatio((sharp = 1.5));
+        begin();
         shade(CLOSE_SHADOWS, -0.00025, 0.0016, 40);
       }
       controls.target.copy(view.aim);
@@ -270,9 +286,17 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       if (!riding) {
         controls.update();
         keepOnMap();
-      } else pace();
+      } else keepPace();
       camera.updateMatrixWorld();
-      renderer.render(scene, camera);
+      if (!riding || simple) renderer.render(scene, camera);
+      else (picture ??= new Picture(renderer, scene, camera)).render(size.width, size.height, pace.sharp);
+    },
+    get graphics() {
+      return graphics;
+    },
+    set graphics(next) {
+      graphics = next;
+      if (riding) begin();
     },
     groundAt(x, y) {
       raycaster.setFromCamera(new THREE.Vector2((x / size.width) * 2 - 1, 1 - (y / size.height) * 2), camera);
