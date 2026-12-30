@@ -13,7 +13,7 @@ import { ABOVE } from './slopes';
 import { grained, sunlight } from './grain';
 import { HIGH, TRACKS, trackPictures } from './snow';
 import { onGround } from './strips';
-import { Steady } from './steady';
+import { standBehind, Steady } from './steady';
 import { dot } from './weather';
 import { dispose, SCALE } from './world';
 
@@ -413,7 +413,7 @@ export class RideView {
     this.spray.add(x + spread() * 0.6, y, z + spread() * 0.6, -outX * 2.5 + spread() * 2, 0.8 + Math.random() * 1.6, -outZ * 2.5 + spread() * 2, Math.random() < 0.3);
   }
 
-  /** Behind the skier and a bit above, looking where they go. Close to the ground, because that is where speed can be felt. */
+  /** Behind the skier and a bit above, looking where they go: high enough to see the course over their head. */
   camera(ride: Ride, seconds: number): { eye: THREE.Vector3; aim: THREE.Vector3; roll: number; wide: number } {
     const { terrain } = this;
     const { speed } = ride;
@@ -424,20 +424,20 @@ export class RideView {
     const [fx, fz] = [Math.sin(this.way), Math.cos(this.way)];
     const fast = Math.min(1, speed / 38);
     this.wideShot += ((ride.stunt && ride.air ? 1 : 0) - this.wideShot) * (1 - Math.exp(-seconds * 4));
-    // A deep turn presses them down and pushes them on: the eye comes closer and lower, and the picture gets wider and tips.
+    // A deep turn presses them down and pushes them on: the eye comes closer and a little lower, and the picture gets wider and tips.
     this.press += (ride.cut * Math.min(1, 0.35 + ride.strain * 1.1) - this.press) * (1 - Math.exp(-seconds * 5));
     const { press } = this;
-    const back = 5.6 - fast * 0.7 + this.wideShot * 1.6 - press * 0.9;
+    const { back, above, clear, ahead } = standBehind(speed, press, this.wideShot);
     const from = { x: ride.x - fx * back, z: ride.z - fz * back };
     const lift = this.lift(ride);
     // Never inside the hill, not even with a ridge between the camera and the skier.
-    const over = Math.max(...[0, 0.35, 0.7].map(f => terrain.height(from.x + fx * back * f, from.z + fz * back * f) + lift + 1.25 - f));
+    const over = Math.max(...[0, 0.35, 0.7].map(f => terrain.height(from.x + fx * back * f, from.z + fz * back * f) + lift + clear - (f / 0.7) * (clear - 0.55)));
     const feet = ride.y + lift;
-    const view = this.steady.step({ y: feet, vy: ride.vy, above: Math.max(2.45 - fast * 0.4 - press * 0.5, over - feet) }, seconds);
+    const view = this.steady.step({ y: feet, vy: ride.vy, above: Math.max(above, over - feet) }, seconds);
     this.eye.set(from.x, view.eye, from.z).multiplyScalar(SCALE);
     // It looks a little into the turn, so the skier moves across the picture instead of the world around them.
     const into = ((this.carve?.lean ?? 0) / 0.8) * 1.2;
-    this.aim.set(ride.x + fx * 7 - fz * into, feet + 1.15 - view.down, ride.z + fz * 7 + fx * into).multiplyScalar(SCALE);
+    this.aim.set(ride.x + fx * ahead - fz * into, feet + 1.15 - view.down, ride.z + fz * ahead + fx * into).multiplyScalar(SCALE);
     // The faster, the wider the view, and the more the wind shakes it.
     this.wide += (60 + fast ** 1.15 * 36 + press * 11 - this.wide) * (this.started ? 1 - Math.exp(-seconds * 3) : 1);
     this.started = true;

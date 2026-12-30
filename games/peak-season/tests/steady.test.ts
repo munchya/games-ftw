@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Steady } from '../src/view/steady';
+import { standBehind, Steady } from '../src/view/steady';
 
 /** Skis for some seconds over ground that suddenly gets steeper, and says where the skier is in the picture: meters below the eye. */
 function shown(times: number[]): number[] {
@@ -32,5 +32,24 @@ describe('The view of someone skiing', () => {
     const eyes = Array.from({ length: 120 }, (_, i) => steady.step({ y: 0, vy: 0, above: i < 60 ? 2.4 : 3.4 }, 1 / 60).eye);
     for (let i = 1; i < eyes.length; i++) expect(eyes[i] - eyes[i - 1]).toBeLessThan(0.16);
     expect(eyes.at(-1)).toBeGreaterThan(3.3);
+  });
+});
+
+describe('Where the view of someone skiing is from', () => {
+  /** Meters ahead of a standing skier where the snow shows again over their head. */
+  const hidden = (grade: number, speed: number, press: number) => {
+    const { back, above, clear } = standBehind(speed, press, 0);
+    const eye = Math.max(above - back * grade, clear);
+    const head = 1.75;
+    return eye > head ? (head * back) / (eye - head) : Infinity;
+  };
+  it('shows the course over their head, on gentle and steep slopes, and in hard turns too', () => {
+    for (const grade of [0.1, 0.25, 0.45, 0.7]) for (const speed of [12, 22, 38]) for (const press of [0, 1]) expect(hidden(grade, speed, press)).toBeLessThan(12);
+  });
+  it('stays under the roof of the start house until they are off', () => {
+    expect(standBehind(0, 0, 0).above).toBeLessThan(2.5);
+  });
+  it('comes closer in a hard turn', () => {
+    expect(standBehind(25, 1, 0).back).toBeLessThan(standBehind(25, 0, 0).back);
   });
 });

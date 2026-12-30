@@ -12,3 +12,20 @@ export class Steady {
     return { eye: y + this.above, down: this.down };
   }
 }
+
+/** Where the eye stands behind someone skiing, in meters. */
+export interface Stand {
+  back: number;
+  /** Over their feet, at least. */
+  above: number;
+  /** Over the snow it stands on, at least. The hill rises behind them, so this is what counts on a steep one. */
+  clear: number;
+  /** How far ahead of them it looks. */
+  ahead: number;
+}
+
+/** Low and close while they wait at the start, then high enough to see the course over their head. `press` is how hard a turn presses and `show` how much there is to see in the air, 0 to 1. */
+export function standBehind(speed: number, press: number, show: number): Stand {
+  const off = Math.min(1, speed / 10);
+  return { back: 5.6 - off * 0.6 + show * 1.6 - press * 0.5, above: 2.45 + off * 0.6 - press * 0.15, clear: 1.25 + off * 1.45 - press * 0.15, ahead: 7 + off * 3.5 };
+}
