@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { type MountainId, MOUNTAINS } from '../src/data/mountains';
 import { NIGHT } from '../src/data/weather';
+import { awayFromBox } from '../src/sim/footprint';
 import { Night } from '../src/sim/night';
 import { meetings, planNight, poseAt } from '../src/sim/nightlife';
 import { STEP } from '../src/sim/resort';
@@ -11,7 +12,7 @@ test.each(Object.keys(MOUNTAINS) as MountainId[])('people meet in the village of
   const resort = play({ mountain, mode: 'bluebird', orders: sensible(mountain), reserve: 0, pass: 1 }, 7);
   const night = new Night(resort);
   while (!night.active) if (!night.step(STEP)) resort.step();
-  const places = meetings(resort, []);
+  const places = meetings(resort, [...resort.standing].map(o => ({ at: o.at, room: 'room' in o ? (o.room as number) : 19 })));
   const { houses } = resort.land!;
   // A market, a hut with drinks and ice, none of them on a road, a house or each other.
   expect(places.map(p => p.what)).toEqual(expect.arrayContaining(['market', 'stand', 'rink', 'chat']));
@@ -42,6 +43,16 @@ test.each(Object.keys(MOUNTAINS) as MountainId[])('people meet in the village of
       last = now;
     }
   }
+  // Nobody walks through a house: only out of their own door, and in at one.
+  const through: string[] = [];
+  for (const { walks } of outings) {
+    for (const { path } of walks) {
+      const [a, b] = [path[0], path[path.length - 1]];
+      const others = resort.walks.boxes.filter(o => awayFromBox(o, a) > 0 && awayFromBox(o, b) > 0);
+      for (let i = 1; i < path.length; i++) for (let f = 0; f < 1; f += 0.1) if (others.some(o => awayFromBox(o, { x: path[i - 1].x + (path[i].x - path[i - 1].x) * f, z: path[i - 1].z + (path[i].z - path[i - 1].z) * f }) === 0)) through.push([a, b, path[i]].map(p => `${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join(' > '));
+    }
+  }
+  expect([...new Set(through)]).toEqual([]);
   const doing = new Set<string>();
   for (let t = 0; t < NIGHT.seconds; t += 0.5) {
     const poses = outings.flatMap(o => poseAt(o, t) ?? []);

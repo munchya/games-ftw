@@ -5,7 +5,6 @@ import { NIGHT } from '../data/weather';
 import { closest } from './network';
 import type { BuildingState, Guest, Resort } from './resort';
 import { beside } from './layout';
-import { footpathsFor } from './streets';
 import { distance, type Point, type Terrain } from './terrain';
 
 /** Where someone stands, sits or skates. */
@@ -93,7 +92,7 @@ export function meetings(resort: Resort, taken: { at: Point; room: number }[]): 
   const find = (room: number, flat = FLAT): Point | null => {
     let best: Point | null = null;
     let least = Infinity;
-    for (let away = 0; away <= 170 && away < least; away += 8) {
+    for (let away = 0; away <= 250 && away < least; away += 8) {
       for (let k = 0; k < (away ? 20 : 1); k++) {
         const a = (k / 20) * Math.PI * 2;
         const p = { x: village.x + Math.sin(a) * away, z: village.z + Math.cos(a) * away };
@@ -126,9 +125,11 @@ export function meetings(resort: Resort, taken: { at: Point; room: number }[]): 
   for (const b of buildings) {
     if ((b.opens ?? 0) > resort.business.weeks) continue;
     if (b.type === 'restaurant' || b.type === 'fine') {
-      // Tables outside, on the side with the most room, and the warm room behind the door.
+      // Tables outside, in front or beside it where there is most room, and the warm room behind the door.
       const sides = [0, 1, -1, 2].map(side => [-13, 0, 13].map(x => turned(b.at, b.turn + (side * Math.PI) / 2, x, BUILDINGS.restaurant.radius + 7)).filter(t => free(t, 6, b.id) && climb(terrain, t, 6) < FLAT));
-      const tables = sides.reduce((most, side) => (side.length > most.length ? side : most));
+      const [front, right, left, back] = sides;
+      const tables = [front, right, left].reduce((most, side) => (side.length > most.length ? side : most));
+      if (tables.length === 0) tables.push(...back);
       for (const at of tables) used.push({ at, room: 6 });
       const inside = Array.from({ length: BUILDINGS.restaurant.room! }, () => ({ ...b.at, face: 0, inside: true }));
       found.push({ what: 'dinner', at: b.at, turn: b.turn, tables, seats: [...tables.flatMap((t, i) => ring(t, 4.6, 3, true, i)), ...inside], building: b.id });
@@ -196,7 +197,7 @@ export function seated(seat: Seat, time: number): Seat {
 
 /** Plans the night for the guests who sleep here and some locals. The same night always goes the same way. */
 export function planNight(resort: Resort, places: Meeting[], sleepers: readonly Guest[], houses: Point[]): Outing[] {
-  const { village, land, buildings } = resort;
+  const { village, buildings } = resort;
   const random = seeded(resort.business.weeks * 977 + 5);
   const near = houses.filter(h => distance(h, village) > 30 && distance(h, village) < REACH);
   const pick = <T,>(list: T[]): T => list[Math.floor(random() * list.length)];
@@ -214,14 +215,9 @@ export function planNight(resort: Resort, places: Meeting[], sleepers: readonly 
     const k = Math.floor(random() * (i + 1));
     [people[i], people[k]] = [people[k], people[i]];
   }
-  const streets = land && footpathsFor(land, resort.layout);
-  const way = (from: Point, to: Point): Point[] => {
-    const direct = distance(from, to);
-    const street = direct > 60 ? streets?.route(from, to) : null;
-    if (!street) return [from, to];
-    const points = [from, ...street, to];
-    return measured(points)[points.length - 1].at < direct * 1.8 ? points : [from, to];
-  };
+  const { walks: ways } = resort;
+  // Everyone who goes from one hotel to the same place shares most of the way.
+  const spot = (seat: Seat, stop?: { meeting: Meeting }): Point => (stop && (stop.meeting.what !== 'dinner' || seat.inside) ? stop.meeting.at : seat);
   const rounds = [new Set<Seat>(), new Set<Seat>()];
   const outings: Outing[] = [];
   for (const { id, kind, home, table } of people) {
@@ -253,7 +249,13 @@ export function planNight(resort: Resort, places: Meeting[], sleepers: readonly 
       const middle = NIGHT.seconds * 0.44 + luck * 1.2;
       const [comes, goes] = [half === 1 ? middle : 0.6 + random() * 3.5, half === 0 ? middle : NIGHT.seconds - 6.4 + luck * 2.4];
       const start = i === 1 ? comes : i === seats.length - 1 ? goes : middle;
-      const points = way(seated(seats[i - 1], start), seated(seats[i], start));
+      const [a, b] = [seated(seats[i - 1], start), seated(seats[i], start)];
+      const [from, to] = [spot(seats[i - 1], stops[i - 2]), spot(seats[i], stops[i - 1])];
+      let between = ways.route(from, to).slice(1, -1);
+      const [near, far] = [between[0] ?? b, between[between.length - 1] ?? a];
+      if ((from !== seats[i - 1] && !seats[i - 1].round && !ways.clear(a, near)) || (to !== seats[i] && !seats[i].round && !ways.clear(far, b))) between = ways.route(a, b).slice(1, -1);
+      // Skaters are somewhere else by then, so the way leads over the middle of the ice.
+      const points = [a, ...(seats[i - 1].round ? [from] : []), ...between, ...(seats[i].round ? [to] : []), b];
       const takes = Math.min(WALK.most, Math.max(WALK.least, measured(points)[points.length - 1].at / WALK.speed));
       // Whoever has a long way home leaves a bit earlier.
       const leaves = Math.min(start, NIGHT.seconds - 0.4 - takes);

@@ -11,7 +11,7 @@ const [MEET, LOOSE] = [12, 26];
 const REACH = 250;
 
 /** The same way with points at even distances, as `along` needs them. */
-function even(path: PathPoint[]): PathPoint[] {
+export function evenly(path: PathPoint[]): PathPoint[] {
   const length = path[path.length - 1].at;
   const pieces = Math.max(1, Math.round(length / 8));
   let k = 0;
@@ -106,7 +106,7 @@ export class Streets {
       const far = distance(last, this.points[i]);
       if (far > 0.1) path.push({ ...this.points[i], at: last.at + far });
     }
-    return path.length > 1 && path[path.length - 1].at < distance(from, to) * 4 ? even(path) : null;
+    return path.length > 1 && path[path.length - 1].at < distance(from, to) * 4 ? evenly(path) : null;
   }
 }
 

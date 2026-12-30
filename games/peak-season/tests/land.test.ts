@@ -61,7 +61,11 @@ describe('obstacles', () => {
     const home = open('open', { houses: [2100, 3120, 14, 12, 0, 2, 0], main: [[2200, 3000, 2200, 3300]], streams: [[1900, 3000, 1900, 3300]] });
     const why = (x: number, z: number) => home.planBuilding('rental', { x, z }).problem;
     expect(why(2100, 3120)).toMatch(/house/);
-    expect(why(2200, 3130)).toMatch(/road/);
+    // Right beside the road instead of on it.
+    const beside = home.planBuilding('rental', { x: 2200, z: 3130 });
+    expect(beside.problem).toBeNull();
+    expect(Math.abs(beside.at.x - 2200)).toBeGreaterThan(20);
+    expect(Math.abs(beside.at.z - 3130)).toBeLessThan(5);
     expect(why(1900, 3130)).toMatch(/stream/);
     expect(why(2000, 3130)).toBeNull();
   });

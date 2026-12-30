@@ -225,13 +225,10 @@ export class SkierViews {
         angle = Math.atan2(fx, fz) + Math.sin(time * 9 + guest.lane * 5) * 0.12;
         pitch = this.pitch(x, z, angle) * 0.6;
       } else if (guest.doing === 'queuing' && edge?.kind === 'ride') {
-        const { bottom, top, length } = edge.lift;
-        const k = inLine.get(guest) ?? 0;
-        const behind = 18 + Math.floor(k / 4) * 10;
-        const side = ((k % 4) - 1.5) * 7;
-        const [fx, fz] = [(top.x - bottom.x) / length, (top.z - bottom.z) / length];
-        x = bottom.x - fx * behind - fz * side;
-        z = bottom.z - fz * behind + fx * side;
+        const { bottom } = edge.lift;
+        ({ x, z } = resort.walks.inLine(edge.lift, inLine.get(guest) ?? 0));
+        const first = resort.walks.inLine(edge.lift, 1);
+        const [fx, fz] = [bottom.x - first.x, bottom.z - first.z];
         angle = Math.atan2(fx, fz);
       } else if (before && Math.hypot(x - before.x, z - before.z) > 0.05) {
         angle = Math.atan2(x - before.x, z - before.z);

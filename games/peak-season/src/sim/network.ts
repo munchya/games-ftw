@@ -59,6 +59,17 @@ export function closest(path: PathPoint[], p: Point): { at: number; away: number
   return best;
 }
 
+/** The slope someone standing here is on: anywhere between its two sides. */
+export function slopeAt<T extends Slope>(slopes: readonly T[], p: Point): T | null {
+  let best: T | null = null;
+  let least = 1;
+  for (const slope of slopes) {
+    const part = closest(slope.path, p).away / (slope.width / 2);
+    if (part <= least) [best, least] = [slope, part];
+  }
+  return best;
+}
+
 /** Where two paths cross, as distances along each. */
 function crossings(a: PathPoint[], b: PathPoint[]): [number, number][] {
   const found: [number, number][] = [];

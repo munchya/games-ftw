@@ -1,5 +1,8 @@
-import type { Land } from './land';
-import { closest } from './network';
+import type { BuildingType } from '../data/buildings';
+import { CHURCH, OLD_HOUSE } from '../data/footprints';
+import { awayFromBox, type Box, boxAt, boxOf, boxOfHouse, overlap } from './footprint';
+import type { House, Land } from './land';
+import { closest, type Lift, type Slope } from './network';
 import { along, type PathPoint, smoothPath } from './slope';
 import { distance, type Point, type Terrain } from './terrain';
 import { uphill } from './ways';
@@ -19,16 +22,31 @@ export interface Lot {
   turn: number;
 }
 
+/** Something on the square, at the end of the main street or beside the road. */
+export interface Thing extends Lot {
+  name: 'tree' | 'stall' | 'bench' | 'snowman' | 'lamp' | 'potted' | 'rack' | 'board' | 'busStop' | 'parking';
+  /** Which one of several kinds. */
+  look: number;
+  size: number;
+  /** Meters around its middle that it needs. */
+  room: number;
+  /** Stands right on a street, so houses may be next to it. */
+  street: boolean;
+}
+
 /** The plan of the old village. */
 export interface Layout {
   /** The main street first. */
   streets: Street[];
   lots: Lot[];
   church: Lot;
+  things: Thing[];
 }
 
 /** Meters from the middle of the square to its side. */
 export const SQUARE = 38;
+/** Meters around the end of a lift that its station needs. */
+const STATION = 15;
 /** Half the width of the road that cars use. */
 export const ROAD = 8;
 /** The part of the road that has houses along it, in meters from the square. */
@@ -165,5 +183,97 @@ function plan(terrain: Terrain, village: Point, road: PathPoint[], land: Land | 
   };
   for (const { path, half } of streets) row(path, half, SQUARE + 14, path[path.length - 1].at - 6);
   row(road, ROAD + 5, ROAD_HOUSES.from, Math.min(ROAD_HOUSES.to, road[road.length - 1].at - 20));
-  return { streets, lots, church };
+  return { streets, lots, church, things: furnish(village, road, land, streets, church) };
+}
+
+/** What stands on the square, where skiers meet at the end of the main street, and beside the road. */
+function furnish(village: Point, road: PathPoint[], land: Land | null, streets: Street[], church: Lot): Thing[] {
+  const things: Thing[] = [];
+  const put = (name: Thing['name'], at: Point, turn: number, { size = 1, room = 3, look = 0, street = false }: Partial<Thing> = {}) => {
+    // The map may have something else there already.
+    if (land && (land.houseNear(at, room + 2) || land.at(at) === 'water' || (room > 2 && land.roadNear(at, room * 0.6 + 4)))) return;
+    things.push({ name, at, turn, size, room, look, street });
+  };
+  // On the square everything goes where no street begins.
+  const ways = [{ path: road, half: ROAD }, ...streets];
+  const used: { at: Point; wide: number }[] = [];
+  const main = headingOf(village, church.at);
+  const set = (name: Thing['name'], turn: number, away: number, wide: number, more: Partial<Thing> = {}, apart = wide) => {
+    for (let i = 0; i < 72; i++) {
+      const at = step(village, main + turn + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.0873, away);
+      if (ways.some(w => closest(w.path, at).away < Math.min(w.half, 6) + wide) || used.some(u => distance(u.at, at) < u.wide + apart)) continue;
+      used.push({ at, wide: apart });
+      return put(name, at, headingOf(at, village), { room: wide, ...more });
+    }
+  };
+  set('tree', 0.5, 19, 8.5, { size: 1.35 });
+  for (let i = 0; i < 5; i++) set('stall', 1.4 + i * 0.4, 31.5, 5.2, { size: 1.15, look: i % 4 });
+  for (let i = 0; i < 4; i++) set('bench', 1 + i * 1.5, 21, 3, { size: 1.2 });
+  set('snowman', -1, 32, 3, { size: 1.3 });
+  for (let i = 0; i < 6; i++) set('lamp', 0.4 + i * 1.05, 28, 1.6, { size: 1.1 }, 5.5);
+  for (let i = 0; i < 4; i++) set('potted', i * 1.6, 35, 2, { size: 1.2 }, 4);
+
+  const first = streets.find(s => s.main);
+  if (first) {
+    // Racks for skis, a map and a last hut.
+    const plaza = first.path[first.path.length - 1];
+    const heading = headingOf(along(first.path, plaza.at - 12), plaza);
+    for (const [name, a, size] of [['rack', -0.55, 1.2], ['board', 0, 1.3], ['rack', 0.55, 1.2], ['stall', 1.35, 1.2], ['rack', -1.35, 1.2]] as const) {
+      put(name, step(plaza, heading + a, 17), heading + a + Math.PI, { size, room: 4, look: 1 });
+    }
+    for (const a of [-0.95, 0.95]) put('lamp', step(plaza, heading + a, 18.5), 0, { size: 1.15, room: 2 });
+  }
+
+  const roadside = (name: Thing['name'], at: number, away: number, more: Partial<Thing>) => {
+    const { at: p, turn } = beside(road, at, away);
+    put(name, p, name === 'lamp' ? 0 : turn, more);
+  };
+  for (let i = 0; i < 10; i++) roadside('lamp', 58 + i * 45, i % 2 ? 11 : -11, { size: 1.3, room: 2 });
+  roadside('busStop', 48, 13, { size: 1.2, room: 6, street: true });
+  for (const at of [22, 62]) roadside('parking', ROAD_HOUSES.to + at, -21, { size: 1.1, room: 13 });
+  return things;
+}
+
+interface Built {
+  slopes: readonly Slope[];
+  lifts: readonly Lift[];
+  buildings: readonly { type: BuildingType; style?: number; at: Point; turn: number }[];
+  road: PathPoint[];
+}
+
+/** Tells what the player's buildings, slopes and lifts leave standing of the old village. */
+export function leaves({ slopes, lifts, buildings, road }: Built): (at: Point, room: number, street?: boolean, box?: Box) => boolean {
+  const paths = [...slopes.map(s => ({ path: s.path, half: s.width / 2 })), ...lifts.map(l => ({ path: [{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }], half: 6 }))];
+  const asphalt = road.filter(p => p.at > 40);
+  const boxes = buildings.map(boxOf);
+  return (at, room, street = false, box) =>
+    paths.every(({ path, half }) => closest(path, at).away > half + room) &&
+    lifts.every(l => distance(l.bottom, at) > STATION + room && distance(l.top, at) > STATION + room) &&
+    (street || box !== undefined || closest(asphalt, at).away > 4 + room) &&
+    boxes.every(b => (box ? !overlap(b, box, 1) : awayFromBox(b, at) > (street ? 1.5 : room)));
+}
+
+/** Tells which houses of the map are not there: on the square, on the road, and where an older resort has built. */
+export function goneFrom({ village, slopes, buildings, road }: Omit<Built, 'lifts'> & { village: Point }): (house: House) => boolean {
+  const boxes = buildings.map(boxOf);
+  return house => {
+    const box = boxOfHouse(house);
+    const reach = Math.hypot(box.w, box.d) + ROAD;
+    return (
+      distance(house, village) < 40 ||
+      boxes.some(b => overlap(b, box, 1)) ||
+      slopes.some(s => closest(s.path, house).away < s.width / 2) ||
+      road.some((p, i) => i > 0 && Math.abs(p.x - house.x) < reach && Math.abs(p.z - house.z) < reach && awayFromBox(box, p) < 5.5)
+    );
+  };
+}
+
+/** The old houses, the church and the things that still stand. */
+export function standingOf(layout: Layout, built: Built): Set<Lot> {
+  const stands = leaves(built);
+  return new Set<Lot>([
+    ...layout.lots.filter(l => stands(l.at, 14, false, boxAt(OLD_HOUSE, l.at, l.turn))),
+    ...[layout.church].filter(c => stands(c.at, 14.5, false, boxAt(CHURCH, c.at, c.turn))),
+    ...layout.things.filter(t => stands(t.at, t.room, t.street)),
+  ]);
 }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { seeded } from '../../../shared/random';
 import { BUILDINGS, type BuildingType } from '../data/buildings';
-import { beside, ROAD_HOUSES, SQUARE } from '../sim/layout';
+import { awayFromBox, boxOf } from '../sim/footprint';
+import { beside, leaves, type Lot, SQUARE } from '../sim/layout';
 import { closest } from '../sim/network';
 import type { Resort } from '../sim/resort';
 import { along, type PathPoint, smoothPath } from '../sim/slope';
@@ -23,6 +24,8 @@ const CAR_COLORS = [0xd8392b, 0x2f7de1, 0xf4f4f4, 0x30343f, 0xe2a72e, 0x7a8b99];
 const [STONES, TRODDEN, SHOVELED] = [0xa39c94, 0xd3cabf, 0xf1f5fa].map(hex => new THREE.Color(hex));
 /** Meters between two lamps, and between two strings of lights over a street. */
 const LAMP_GAP = 34;
+/** Meters from the middle of an old house to its corners, where nobody should put a table. */
+const CORNER = 19;
 /** Meters that small houses stand closer to the street for someone on skis. */
 const CLOSER = 7;
 const ground = grained(new THREE.MeshStandardMaterial({ ...onGround, roughness: 0.95 }), { name: 'paths', look: 'snow', amount: 1.3 });
@@ -65,6 +68,8 @@ interface Old {
   what: 'house' | 'hut' | 'lamp' | 'over' | 'thing';
   /** Stands on a street, so houses may be right next to it. */
   street: boolean;
+  /** Its place in the plan of the village. */
+  from?: Lot;
 }
 
 /** The old village with its streets, its road, and everything the player builds. */
@@ -89,52 +94,24 @@ export class VillageView {
     private readonly terrain: Terrain,
     private readonly resort: Resort,
   ) {
-    const { village, road, land, layout } = resort;
+    const { village, road, layout } = resort;
     const japan = resort.mountain.id === 'niseko';
     const random = seeded(3);
-    type Extra = Partial<Pick<Old, 'size' | 'room' | 'what' | 'street'>>;
-    const add = (name: string, build: () => THREE.BufferGeometry, at: Point, turn: number, { size = 1, room = 3, what = 'thing', street = false }: Extra = {}) => {
+    type Extra = Partial<Pick<Old, 'size' | 'room' | 'what' | 'street' | 'from'>>;
+    const add = (name: string, build: () => THREE.BufferGeometry, at: Point, turn: number, { size = 1, room = 3, what = 'thing', street = false, from }: Extra = {}) => {
       const look = (close: boolean) => shape(name, close, build);
       const mesh = this.stand(look(false), at, turn);
       mesh.scale.setScalar(size);
-      this.old.push({ mesh, shape: look, at, turn, room, size, what, street, real: what === 'house' ? REAL.house : REAL.thing });
+      this.old.push({ mesh, shape: look, at, turn, room, size, what, street, from, real: what === 'house' ? REAL.house : REAL.thing });
     };
-    /** The same where the map may have something else already. */
-    const put = (name: string, build: () => THREE.BufferGeometry, at: Point, turn: number, extra: Extra = {}) => {
-      const room = extra.room ?? 3;
-      if (land && (land.houseNear(at, room + 2) || land.at(at) === 'water' || (room > 2 && land.roadNear(at, room * 0.6 + 4)))) return;
-      add(name, build, at, turn, extra);
-    };
-    const facing = (at: Point) => Math.atan2(village.x - at.x, village.z - at.z);
+    add(japan ? 'pagoda' : 'church', japan ? pagoda : church, layout.church.at, layout.church.turn, { size: japan ? 1 : 1.2, room: 14.5, from: layout.church });
+    layout.lots.forEach((lot, i) => add(`cottage${i % 7}`, () => cottage(i % 7), lot.at, lot.turn + (random() - 0.5) * 0.05, { size: 1 + random() * 0.08, room: 14, what: 'house', from: lot }));
+    for (const thing of layout.things) {
+      const { name, look, at, turn, size, room, street } = thing;
+      add(`${name}${look}`, name === 'lamp' ? lamp : name === 'tree' ? PROPS.festiveTree : name === 'stall' ? () => PROPS.stall(look) : PROPS[name], at, turn, { size, room, street, from: thing, what: name === 'stall' ? 'hut' : name === 'lamp' ? 'lamp' : 'thing' });
+    }
 
-    add(japan ? 'pagoda' : 'church', japan ? pagoda : church, layout.church.at, layout.church.turn, { size: japan ? 1 : 1.2, room: 14.5 });
-    layout.lots.forEach(({ at, turn }, i) => add(`cottage${i % 7}`, () => cottage(i % 7), at, turn + (random() - 0.5) * 0.07, { size: 1 + random() * 0.12, room: 14, what: 'house' }));
-
-    // The square: everything goes where no street begins.
     const ways = [{ path: road, half: 8 }, ...layout.streets];
-    const used: { at: Point; wide: number }[] = [];
-    const onSquare = (from: number, away: number, wide: number, apart: number): Point | null => {
-      for (let i = 0; i < 72; i++) {
-        const a = from + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.0873;
-        const at = { x: village.x + Math.sin(a) * away, z: village.z + Math.cos(a) * away };
-        if (ways.some(w => closest(w.path, at).away < Math.min(w.half, 6) + wide) || used.some(u => distance(u.at, at) < u.wide + apart)) continue;
-        used.push({ at, wide: apart });
-        return at;
-      }
-      return null;
-    };
-    const main = Math.atan2(layout.church.at.x - village.x, layout.church.at.z - village.z);
-    const set = (name: string, build: () => THREE.BufferGeometry, from: number, away: number, wide: number, extra: Extra = {}, apart = wide) => {
-      const at = onSquare(main + from, away, wide, apart);
-      if (at) put(name, build, at, facing(at), { room: wide, ...extra });
-    };
-    set('tree', PROPS.festiveTree, 0.5, 19, 8.5, { size: 1.35 });
-    for (let i = 0; i < 5; i++) set(`stall${i % 4}`, () => PROPS.stall(i % 4), 1.4 + i * 0.4, 31.5, 5.2, { size: 1.15, what: 'hut' });
-    for (let i = 0; i < 4; i++) set('bench', PROPS.bench, 1 + i * 1.5, 21, 3, { size: 1.2 });
-    set('snowman', PROPS.snowman, -1, 32, 3, { size: 1.3 });
-    for (let i = 0; i < 6; i++) set('lamp', lamp, 0.4 + i * 1.05, 28, 1.6, { size: 1.1, what: 'lamp' }, 5.5);
-    for (let i = 0; i < 4; i++) set('potted', PROPS.potted, i * 1.6, 35, 2, { size: 1.2 }, 4);
-
     // Along the streets: lamps in turn on both sides, strings of lights above, and small things at the houses.
     for (const { path, half, main: first } of layout.streets) {
       const end = path[path.length - 1].at;
@@ -156,26 +133,8 @@ export class VillageView {
       if (!first) continue;
       if (japan) over('torii', () => OVER.torii(0.3), start + 3, 1.05);
       else over('gate', () => OVER.gate(0.3), start + 3, 1.05);
-      // Where the main street ends skiers meet: racks, a map and a last hut.
-      const plaza = path[path.length - 1];
-      const heading = Math.atan2(plaza.x - along(path, end - 12).x, plaza.z - along(path, end - 12).z);
-      const around = (a: number, away: number): Point => ({ x: plaza.x + Math.sin(heading + a) * away, z: plaza.z + Math.cos(heading + a) * away });
-      this.paved.push({ mesh: this.paving(plaza, 21), above: 1.1 });
-      for (const [name, build, a, size] of [['rack', PROPS.rack, -0.55, 1.2], ['board', PROPS.board, 0, 1.3], ['rack', PROPS.rack, 0.55, 1.2], ['stall1', () => PROPS.stall(1), 1.35, 1.2], ['rack', PROPS.rack, -1.35, 1.2]] as const) {
-        const at = around(a, 17);
-        put(name, build, at, heading + a + Math.PI, { size, room: 4, what: name.startsWith('stall') ? 'hut' : 'thing' });
-      }
-      for (const a of [-0.95, 0.95]) put('lamp', lamp, around(a, 18.5), 0, { size: 1.15, room: 2, what: 'lamp' });
+      this.paved.push({ mesh: this.paving(path[path.length - 1], 21), above: 1.1 });
     }
-
-    // Along the road: lamps, a bus stop and parked cars behind the last houses.
-    const roadside = (at: number, away: number): [Point, number] => {
-      const { at: p, turn } = beside(road, at, away);
-      return [p, turn];
-    };
-    for (let i = 0; i < 10; i++) put('lamp', lamp, roadside(58 + i * 45, i % 2 ? 11 : -11)[0], 0, { size: 1.3, room: 2, what: 'lamp' });
-    put('busStop', PROPS.busStop, ...roadside(48, 13), { size: 1.2, room: 6, street: true });
-    for (const at of [22, 62]) put('parking', PROPS.parking, ...roadside(ROAD_HOUSES.to + at, -21), { size: 1.1, room: 13 });
 
     const gray = new THREE.Color(0x6d7480);
     const rails = [-12, -7.5, -7, 7, 7.5, 12].map((offset, i) => ({ offset: () => offset, color: i === 2 || i === 3 ? gray : SHOVELED, opacity: i === 0 || i === 5 ? 0 : 1 }));
@@ -196,7 +155,7 @@ export class VillageView {
 
   /** What still stands of the old village, with the room it needs, and the houses people live in. */
   get standing(): { at: Point; room: number }[] {
-    return this.old.filter(o => o.mesh.visible).map(({ at, room }) => ({ at, room }));
+    return this.old.filter(o => o.mesh.visible).map(({ at, room, what }) => ({ at, room: what === 'house' ? CORNER : room }));
   }
   get homes(): Point[] {
     return [...(this.resort.land?.houses ?? []), ...this.cottages];
@@ -288,21 +247,16 @@ export class VillageView {
 
   /** Follows what was built. Old houses give way to new things. */
   sync(): void {
-    const { lifts, slopes, buildings, village, road } = this.resort;
+    const { slopes, buildings, village, road } = this.resort;
     for (const [id, mesh] of this.built) {
       if (buildings.some(b => b.id === id)) continue;
       mesh.removeFromParent();
       this.built.delete(id);
     }
     for (const b of buildings) if (!this.built.has(b.id)) this.built.set(b.id, this.stand(houseModel(b.type, b.style), b.at, b.turn, b.type === 'parking'));
-    const paths = [...slopes.map(s => ({ path: s.path, half: s.width / 2 })), ...lifts.map(l => ({ path: [{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }], half: 6 }))];
-    const asphalt = road.filter(p => p.at > 40);
-    for (const { mesh, at, room, street } of this.old) {
-      mesh.visible =
-        paths.every(({ path, half }) => closest(path, at).away > half + room) &&
-        (street || room > 13 || closest(asphalt, at).away > 4 + room) &&
-        buildings.every(b => distance(b.at, at) > (street ? BUILDINGS[b.type].radius * 0.62 : BUILDINGS[b.type].radius + room - 3));
-    }
+    const { standing } = this.resort;
+    const stands = leaves(this.resort);
+    for (const { mesh, at, room, street, from } of this.old) mesh.visible = from ? standing.has(from) : stands(at, room, street);
 
     dispose(this.streets);
     this.streets = new THREE.Group();
@@ -313,13 +267,14 @@ export class VillageView {
       this.streets.add(street);
     };
     const { layout } = this.resort;
+    const boxes = buildings.map(boxOf);
     // Streets stop where a slope or an older building is.
     for (const { path, half } of layout.streets) {
       const rails = [[-half - 4, SHOVELED, 0], [-half - 1.2, SHOVELED, 0.95], [-half, STONES, 1], [-half + 1.6, STONES, 1], [-half + 2.2, TRODDEN, 1], [half - 2.2, TRODDEN, 1], [half - 1.6, STONES, 1], [half, STONES, 1], [half + 1.2, SHOVELED, 0.95], [half + 4, SHOVELED, 0]].map(([offset, color, opacity]) => ({ offset: () => offset as number, color: color as THREE.Color, opacity: opacity as number }));
       const end = path[path.length - 1].at;
       const open = (at: number) => {
         const p = along(path, at);
-        return buildings.every(b => distance(b.at, p) > BUILDINGS[b.type].radius * 0.6 + half) && slopes.every(s => closest(s.path, p).away > s.width / 2 + half);
+        return boxes.every(b => awayFromBox(b, p) > half * 0.7) && slopes.every(s => closest(s.path, p).away > s.width / 2 + half);
       };
       let from: number | null = null;
       for (let at = distance(path[0], village) < 1 ? SQUARE - 7 : 0; at <= end + 4; at += 4) {
