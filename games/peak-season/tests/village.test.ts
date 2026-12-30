@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { BUILDINGS } from '../src/data/buildings';
 import { MODES, RESALE, WEEK } from '../src/data/money';
 import { Resort, type Saved, STEP } from '../src/sim/resort';
-import { ramp } from './helpers';
+import { ramp, welcomeAll } from './helpers';
 
 const village = { x: 2000, z: 3000 };
 const run = (resort: Resort, seconds: number) => {
@@ -54,6 +54,7 @@ test('refuses what the resort can not pay, house or power, and charges nothing',
   expect(poor.buildings).toHaveLength(0);
 
   const resort = open();
+  welcomeAll(resort);
   const spots = [2100, 2200, 2300].map(x => ({ x, z: 3150 }));
   expect(resort.addBuilding('luxuryHotel', spots[0]).problem).toMatch(/staff housing/);
   expect(resort.addBuilding('housing', spots[2]).problem).toBeNull();

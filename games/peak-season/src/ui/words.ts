@@ -42,6 +42,12 @@ export function doing(guest: Guest): string {
   return exit ? 'on the way home' : what;
 }
 
+/** A share in words, like +20% or −15%. */
+export const percent = (by: number): string => `${by < 0 ? '−' : '+'}${Math.round(Math.abs(by) * 100)}%`;
+
+/** How good the place of a building is. */
+export const spotName = (by: number): string => (by >= 0.3 ? 'Great spot' : by > 0.001 ? 'Good spot' : by < -0.001 ? 'Bad spot' : 'Ordinary spot');
+
 const QUIET = [221, 208, 246];
 const BUSY = [76, 29, 149];
 /** From pale to dark violet, a color no slope has. `part` goes from 0 to 1. */

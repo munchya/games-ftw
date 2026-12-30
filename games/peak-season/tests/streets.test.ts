@@ -8,7 +8,7 @@ import { distance } from '../src/sim/terrain';
 import { carryOut } from './bot';
 import { along } from '../src/sim/slope';
 import { pointsOf } from '../src/sim/land';
-import { real } from './helpers';
+import { real, welcomeAll } from './helpers';
 import { TRAILS } from './trails';
 
 test.each(Object.keys(MOUNTAINS) as MountainId[])('streets of %s lead from most houses to the square, without jumps', id => {
@@ -64,6 +64,7 @@ test('buses bring everyone home in the evening, also to hotels 2 km away', () =>
   const { village } = mountain;
   const resort = new Resort(terrain, village, 1, 'bluebird', { mountain, land });
   resort.business.money = 1e9;
+  welcomeAll(resort);
   for (const order of TRAILS.arosa) expect(carryOut(resort, order)).toBe(true);
   const put = (type: 'housing' | 'power' | 'rental' | 'restaurant' | 'familyHotel', near: { x: number; z: number }, room: number): boolean => {
     for (let away = 0; away < room; away += 25)

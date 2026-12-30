@@ -7,7 +7,7 @@ import { distance, type Point } from '../sim/terrain';
 import { el, euros } from './dom';
 import { type Pic, photo, slopePic } from './pics';
 import { fullness } from '../sim/crowding';
-import { crowd, feel } from './words';
+import { crowd, feel, percent, spotName } from './words';
 
 export interface Peek {
   title: string;
@@ -56,9 +56,10 @@ export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; din
   const building = resort.buildings.find(b => b.id === id);
   if (building) {
     const { hint, room } = BUILDINGS[building.type];
+    const spot = resort.spotOf(id);
     const wait = (building.opens ?? 0) - resort.business.weeks;
-    const state = wait > 0 ? [`Opens in ${wait} ${wait === 1 ? 'week' : 'weeks'}`] : out?.dinner && building.type === 'restaurant' ? [`${people(out.dinner.get(id) ?? 0)} people at dinner`] : room ? [`${people(building.guests)} of ${people(room)} guests now`] : [];
-    return { title: building.name, text: `${hint}.`.replace('..', '.'), facts: [...state, ...money], pic: building.type, more: true };
+    const state = wait > 0 ? [`Opens in ${wait} ${wait === 1 ? 'week' : 'weeks'}`] : out?.dinner && (building.type === 'restaurant' || building.type === 'fine') ? [`${people(out.dinner.get(id) ?? 0)} people at dinner`] : room ? [`${people(building.guests)} of ${people(room)} guests now`] : [];
+    return { title: building.name, text: `${hint}.`.replace('..', '.'), facts: [...state, ...money, ...(spot && spot.by !== 0 ? [`${spotName(spot.by)}: ${percent(spot.by)}`] : [])], pic: building.type, more: true };
   }
   const lift = resort.lifts.find(l => l.id === id);
   if (lift) {

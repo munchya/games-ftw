@@ -31,8 +31,8 @@ describe.each([1, 2, 3])('two winters, seed %i', seed => {
 
   test('borrowing everything for luxury and charging too much closes Mountain Boss, not Bluebird Day', () => {
     const orders: Order[] = [SENSIBLE[0], SENSIBLE[1], ['build', 'housing'], ['build', 'power'], ['build', 'luxuryHotel'], ['build', 'housing'], ['build', 'luxuryHotel'], ['build', 'housing'], ['build', 'luxuryHotel']];
-    expect(play({ mode: 'boss', orders, reserve: 0, borrow: true, pass: 2 }, 48, seed).business.closed).toBe(true);
-    const relaxed = play({ mode: 'bluebird', orders, reserve: 0, pass: 2 }, 48, seed);
+    expect(play({ mode: 'boss', orders, reserve: 0, borrow: true, pass: 2, all: true }, 48, seed).business.closed).toBe(true);
+    const relaxed = play({ mode: 'bluebird', orders, reserve: 0, pass: 2, all: true }, 48, seed);
     expect(relaxed.business.closed).toBe(false);
     expect(relaxed.business.money).toBeGreaterThan(-1_000_000);
   });

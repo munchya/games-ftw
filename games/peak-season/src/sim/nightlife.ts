@@ -112,7 +112,7 @@ export function meetings(resort: Resort, taken: { at: Point; room: number }[]): 
   if (ice) found.push(rinkAt(ice, facing(ice)));
   for (const b of buildings) {
     if ((b.opens ?? 0) > resort.business.weeks) continue;
-    if (b.type === 'restaurant') {
+    if (b.type === 'restaurant' || b.type === 'fine') {
       // Tables outside, on the side with the most room, and the warm room behind the door.
       const sides = [0, 1, -1, 2].map(side => [-13, 0, 13].map(x => turned(b.at, b.turn + (side * Math.PI) / 2, x, BUILDINGS.restaurant.radius + 7)).filter(t => free(t, 6, b.id) && climb(terrain, t, 6) < FLAT));
       const tables = sides.reduce((most, side) => (side.length > most.length ? side : most));

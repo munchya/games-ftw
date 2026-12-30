@@ -18,18 +18,21 @@ export interface Mode {
   interest: number;
   /** Whether running out of money can close the resort. */
   canClose: boolean;
+  /** How many stars less guest groups ask for, and how much of a bad spot counts. */
+  easier: number;
+  harm: number;
 }
 
 export const MODES: Record<ModeName, Mode> = {
   bluebird: {
     name: 'Bluebird Day',
     hint: 'Relaxed. Lots of money, building costs 40% less, and the bank always helps. You can’t lose.',
-    money: 12_000_000, costs: 0.6, tolerance: 1.2, patience: 14, credit: 0, interest: 0, canClose: false,
+    money: 12_000_000, costs: 0.6, tolerance: 1.2, patience: 14, credit: 0, interest: 0, canClose: false, easier: 0.4, harm: 0.5,
   },
   boss: {
     name: 'Mountain Boss',
     hint: 'A real business. Less money, loans with interest, demanding guests, and only one rescue if you go broke.',
-    money: 6_000_000, costs: 1, tolerance: 1, patience: 9, credit: 6_000_000, interest: 0.005, canClose: true,
+    money: 6_000_000, costs: 1, tolerance: 1, patience: 9, credit: 6_000_000, interest: 0.005, canClose: true, easier: 0, harm: 1,
   },
 };
 
@@ -56,6 +59,11 @@ export const PRICES = {
   meal: 13,
   rental: 19,
   lesson: 38,
+  /** An evening in the bar or the spa. */
+  bar: 14,
+  spa: 45,
+  /** Times as much as a normal meal. */
+  fine: 3,
 };
 
 /** Price and service levels the player can choose. */

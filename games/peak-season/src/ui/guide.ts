@@ -56,6 +56,18 @@ const CHAPTERS: { name: string; body(): HTMLElement[] }[] = [
     ],
   },
   {
+    name: 'Guests',
+    body: () => [
+      tiles('slopes', [
+        ['familyHotel', 'Families', 'Easy fun for everyone'],
+        ['racer', 'Sport skiers', 'Steep slopes and a bar'],
+        ['luxuryHotel', 'Luxury guests', 'The best of everything'],
+        ['chalets', 'Celebrities', 'Private chalets and flights'],
+      ]),
+      el('p', 'hint', 'Give a group all it needs, and the next one comes. Good spots earn more: watch the ring while you build.'),
+    ],
+  },
+  {
     name: 'Problems',
     body: () => [
       tiles('fixes', [
@@ -83,7 +95,7 @@ const CHAPTERS: { name: string; body(): HTMLElement[] }[] = [
   },
 ];
 
-/** The game in four pages of pictures, for somebody who has never played. */
+/** The game in five pages of pictures, for somebody who has never played. */
 export function guideScreen(close: () => void): HTMLElement {
   const shade = el('div', 'shade');
   const box = el('section', 'manual');

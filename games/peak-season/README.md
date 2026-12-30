@@ -24,6 +24,11 @@ The game has its own guide for new players: **New here?** on the start screen, a
   village grows when you build near its border, and yellow ski buses take guests across it on the real roads; a mountain hut or ski patrol can also stand near a lift or slope up on
   the mountain. Guests need ski rental and food. Hotels bring more guests. Staff housing and power stations let you
   build more.
+- **Guests** (the people at the top, or G) come in groups: weekenders, families, sport skiers, luxury guests and celebrities. Give one
+  group all it needs, and the next one comes and lets you build something new, like a bar, a spa, fine dining or private chalets. Word
+  needs four weeks to get around. A group that misses something never leaves, but fewer of them come.
+- **Good spots** earn more, bad ones less. While you place a building, the mouse says why: a hotel right by a slope, a hut with a great
+  view, or a loud bar next to a luxury hotel. Green and orange rings show which neighbors gain or lose.
 - **Money** has the ski pass price, room and food prices, service, loans, advertising and the weekly report.
 - **Resort** shows how much electricity, staff housing, beds, tables and grooming is used. A red dot means something is
   running short.
@@ -85,7 +90,7 @@ There are two modes. **Bluebird Day** is relaxed: lots of money, cheaper buildin
 real business: interest on loans, demanding guests, and one rescue before the resort closes. The resort is saved in the
 browser every few seconds, with its guests, and goes on from there after a reload.
 
-Drag to move, right-drag to turn, scroll to zoom. L, S, B, K, M, R and T open lifts, slope, buildings, ski & race, money, resort and travel. Space pauses, Escape cancels, Backspace undoes a point, Enter
+Drag to move, right-drag to turn, scroll to zoom. L, S, B, K, M, R, T and G open lifts, slope, buildings, ski & race, money, resort, travel and guests. Space pauses, Escape cancels, Backspace undoes a point, Enter
 finishes a slope.
 
 ## Code

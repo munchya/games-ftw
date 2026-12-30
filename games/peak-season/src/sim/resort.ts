@@ -24,6 +24,9 @@ import { SHOW } from '../data/tricks';
 import type { Best } from './race';
 import { fullness, pressure } from './crowding';
 import { GOALS } from './goals';
+import { Groups, type SavedGroups } from './groups';
+import { EVENING_OUT, type GroupId, GROUPS, PICKY } from '../data/groups';
+import { changesNearby, isRated, rateSpot, type Spot } from './spots';
 import { tonight } from './grooming';
 import { type Land, pointsOf, type Work } from './land';
 import { liftClash, type LiftPlan, planLift } from './lift';
@@ -91,6 +94,10 @@ export interface Guest {
   fallen?: number;
   /** They came to walk up the mountain on touring skis. */
   tour?: boolean;
+  /** Who they are. Left out for weekenders. */
+  group?: GroupId;
+  /** The bar and the spa they go to in the evening, by id. */
+  evenings?: number[];
 }
 
 /** Loose snow on its way down. */
@@ -190,6 +197,8 @@ export interface Saved {
   contracts?: { bus: number; plane: number };
   rail?: Point[] | null;
   goals?: string[];
+  /** Missing in saves from before there were groups of guests. */
+  groups?: SavedGroups;
   arrived?: Record<Way, number>;
   nightDue?: boolean;
   events?: SavedEvents;
@@ -334,12 +343,17 @@ export class Resort {
   /** Slopes made safe since the danger rose, or null while there is none. */
   private safe: Set<number> | null = null;
   private lines: { version: number; all: PowderLine[] } | null = null;
-  private readonly groups = new Map<number, { line: PowderLine; until: number; left: number }>();
+  private readonly parties = new Map<number, { line: PowderLine; until: number; left: number }>();
   private nextTour = 0;
   /** Chance for everything that came later, so older parts of the game keep theirs. */
   private readonly luck: () => number;
   /** Its own dice, so that a fall changes nothing else. */
   private readonly slips: () => number;
+  /** Their own dice for the groups of guests, too. */
+  private readonly faces: () => number;
+  readonly groups: Groups;
+  /** How good the place of each building is, by its id. */
+  private spots = new Map<number, Spot>();
   private readonly trips = new WeakMap<Guest, Trip>();
   private readonly random: () => number;
   private readonly complaints = new Map<string, { complaint: Complaint; weight: number }>();
@@ -363,6 +377,8 @@ export class Resort {
     this.random = seeded(seed);
     this.luck = seeded(seed + 501);
     this.slips = seeded(seed + 907);
+    this.faces = seeded(seed + 1303);
+    this.groups = new Groups(this);
     this.events = new Events(this);
     this.business = new Business(mode);
     this.business.wageLevel = this.mountain.costs;
@@ -596,10 +612,27 @@ export class Resort {
   planBuilding(type: BuildingType, at: Point): BuildingPlan {
     const plan = planBuilding(this.terrain, type, at, this);
     if (type === 'station' && this.buildings.some(b => b.type === type)) plan.problem ??= 'One station is enough';
+    const group = this.groups.lockedBy(type);
+    if (group) plan.problem = `You can build this once ${GROUPS[group].name.toLowerCase()} come`;
     const { staff, power } = BUILDINGS[type];
     // Housing and power stations have to stay possible when staff or power has run out.
     const needs = type === 'housing' || type === 'power' ? [0, 0] : [staff, power];
     return { ...plan, problem: plan.problem ?? this.refusal(this.buildingCost(type, plan.work), needs[0], needs[1]) };
+  }
+
+  /** How good a place would be for a building, and what that changes for its neighbors. */
+  spotAt(type: BuildingType, at: Point): { spot: Spot | null; nearby: { id: number; at: Point; by: number }[] } {
+    const { harm } = this.business.mode;
+    return { spot: isRated(type) ? rateSpot(type, at, this, harm) : null, nearby: changesNearby(type, at, this, harm) };
+  }
+
+  /** How good the place of a building is, or null if that doesn't matter for it. */
+  spotOf(id: number): Spot | null {
+    return this.spots.get(id) ?? null;
+  }
+
+  private rateSpots(): void {
+    this.spots = new Map(this.buildings.filter(b => isRated(b.type)).map(b => [b.id, rateSpot(b.type, b.at, this, this.business.mode.harm, b.id)]));
   }
 
   addLift(type: LiftType, a: Point, b: Point): LiftPlan {
@@ -813,7 +846,7 @@ export class Resort {
 
   private lineFor(guest: Guest): PowderLine | null {
     if (guest.kind === 'beginner' || this.powderProblem) return null;
-    const group = this.groups.get(guest.place);
+    const group = this.parties.get(guest.place);
     if (group && group.until > this.time && group.left > 0) {
       if (this.luck() > (guest.kind === 'expert' ? 0.85 : 0.35)) return null;
       group.left--;
@@ -826,7 +859,7 @@ export class Resort {
     if (lines.length === 0) return null;
     const line = lines[this.pick(lines.map(l => 1.05 - l.tracks), this.luck)];
     if (this.luck() < line.tracks * 0.8) return null;
-    this.groups.set(guest.place, { line, until: this.time + POWDER.group.seconds, left: POWDER.group.most });
+    this.parties.set(guest.place, { line, until: this.time + POWDER.group.seconds, left: POWDER.group.most });
     return line;
   }
 
@@ -1095,6 +1128,13 @@ export class Resort {
     return this.everyone.length;
   }
 
+  /** Skiers here now, by group. */
+  get groupsNow(): Map<GroupId, number> {
+    const now = new Map<GroupId, number>();
+    for (const { group = 'weekend' } of this.everyone) now.set(group, (now.get(group) ?? 0) + 1);
+    return now;
+  }
+
   private get everyone(): Guest[] {
     return this.asleep.length > 0 ? [...this.guests, ...this.asleep] : this.guests;
   }
@@ -1145,7 +1185,7 @@ export class Resort {
     const comfortable = room * variety * (0.5 + 0.55 * (this.mood ?? 0.5));
     const { bus, plane } = this.mountain.contracts;
     const extras = 1 + (['park', 'sledge'] as const).filter(use => this.slopes.some(s => s.use === use && !this.network.problems.has(s.id))).length * 0.08;
-    const day = DAY_GUESTS * extras * this.mountain.market * clamp(0.3 + 0.24 * (this.stars ?? 2.5), 0.4, 1.4);
+    const day = (DAY_GUESTS + this.groups.extra) * extras * this.mountain.market * clamp(0.3 + 0.24 * (this.stars ?? 2.5), 0.4, 1.4);
     const staying = this.buildings.reduce((sum, b) => sum + this.bookings(b.type), 0);
     const reach =
       (bus[this.contracts.bus - 1]?.reach ?? 0) + (plane[this.contracts.plane - 1]?.reach ?? 0) + (this.trainRuns ? TRAIN.reach : 0);
@@ -1256,7 +1296,8 @@ export class Resort {
   private sleep(guest: Guest): void {
     // Dinner first, at a restaurant in the village if one still has room.
     const eaten = (id: number) => this.asleep.reduce((sum, g) => sum + (g.fedBy === id ? 1 : 0), 0);
-    const dinner = this.buildings.find(b => b.type === 'restaurant' && eaten(b.id) < BUILDINGS.restaurant.room! * NEEDS.dinners);
+    const open = (type: BuildingType) => this.buildings.find(b => b.type === type && eaten(b.id) < BUILDINGS[type].room! * NEEDS.dinners);
+    const dinner = (this.picky(guest) ? open('fine') : undefined) ?? open('restaurant');
     if (dinner) {
       guest.fedBy = dinner.id;
       guest.hunger = 0;
@@ -1325,6 +1366,8 @@ export class Resort {
   }
 
   private checkGoals(): void {
+    // Good news from a moment ago can be read first.
+    if (this.news?.kind === 'goal' && this.time >= this.news.at && this.time - this.news.at < 5) return;
     for (const goal of GOALS) {
       if (this.goals.has(goal.id) || goal.have(this) < goal.want) continue;
       this.goals.add(goal.id);
@@ -1339,12 +1382,13 @@ export class Resort {
     for (const slope of this.slopes) slope.skiers = 0;
     const serving = new Map<number, number>();
     const serve = (id: number | null | undefined) => id != null && serving.set(id, (serving.get(id) ?? 0) + 1);
-    for (const { doing, edge, hotel, rental, school, table } of this.everyone) {
+    for (const { doing, edge, hotel, rental, school, table, evenings } of this.everyone) {
       if (doing === 'skiing' && edge?.kind === 'ski') (edge.slope as SlopeState).skiers++;
       serve(hotel);
       serve(rental);
       serve(school);
       serve(table?.id);
+      evenings?.forEach(serve);
     }
     for (const b of this.buildings) b.guests = serving.get(b.id) ?? 0;
   }
@@ -1356,18 +1400,22 @@ export class Resort {
     // Whoever is still at breakfast has a pass already; whoever walks up needs none.
     business.earn('passes', this.everyone.filter(g => !g.tour).length * days * pass);
     const types = new Map(this.buildings.map(b => [b.id, b.type]));
-    for (const { hotel, rental, school, fedBy, way } of this.everyone) {
-      const paid = days * WAYS[way].spend * this.mountain.wealth;
+    // A good spot earns more.
+    const place = (id: number) => 1 + (this.spots.get(id)?.by ?? 0);
+    for (const { hotel, rental, school, fedBy, way, group = 'weekend', evenings = [] } of this.everyone) {
+      const paid = days * WAYS[way].spend * this.mountain.wealth * GROUPS[group].spend;
       // A bed is used once a night, not once for each visit.
-      if (hotel !== null) business.earn('rooms', (paid * HOTELS[types.get(hotel)!]!.price * LEVELS[rooms].price) / 3, hotel);
-      if (rental !== null) business.earn('rental', paid * PRICES.rental, rental);
-      if (school !== null) business.earn('lessons', paid * PRICES.lesson * (this.skill('lessonPay') ?? 1), school);
-      if (fedBy !== null) business.earn('food', paid * PRICES.meal * LEVELS[food].price, fedBy);
+      if (hotel !== null) business.earn('rooms', (paid * HOTELS[types.get(hotel)!]!.price * LEVELS[rooms].price * place(hotel)) / 3, hotel);
+      if (rental !== null) business.earn('rental', paid * PRICES.rental * place(rental), rental);
+      if (school !== null) business.earn('lessons', paid * PRICES.lesson * (this.skill('lessonPay') ?? 1) * place(school), school);
+      if (fedBy !== null) business.earn('food', paid * PRICES.meal * (types.get(fedBy) === 'fine' ? PRICES.fine : 1) * LEVELS[food].price * place(fedBy), fedBy);
+      for (const id of evenings) business.earn('leisure', paid * (types.get(id) === 'spa' ? PRICES.spa : PRICES.bar) * place(id), id);
     }
     this.snowfall(seconds);
     this.coverTracks(seconds);
     this.watchSnow(seconds);
     this.tendLifts(seconds);
+    this.groups.look();
     this.checkGoals();
     this.season.most = Math.max(this.season.most, this.people);
     judge(this);
@@ -1434,13 +1482,16 @@ export class Resort {
 
   private welcome(way: Way): void {
     this.arrived[way]++;
-    const kind = this.pickKind();
-    const hotels = this.buildings.filter(b => b.guests < this.bookings(b.type));
+    const group = this.pickGroup();
+    const kind = this.pickKind(group);
+    const { hotel: favorite } = GROUPS[group];
+    const hotels = this.buildings.filter(b => b.guests < this.bookings(b.type) && (b.type !== 'chalets' || PICKY.includes(group)));
     const free = hotels.reduce((sum, b) => sum + this.bookings(b.type) - b.guests, 0);
-    const hotel = this.random() < free / (free + (way === 'plane' ? 4 : 25)) ? hotels[this.pick(hotels.map(b => this.bookings(b.type) - b.guests))] : undefined;
+    const hotel = this.random() < free / (free + (way === 'plane' ? 4 : 25)) ? hotels[this.pick(hotels.map(b => (this.bookings(b.type) - b.guests) * (b.type === favorite?.type ? favorite.more : 1)))] : undefined;
     // Who has a snowboard follows from the number of a guest.
     if (this.famousPark && kind !== 'beginner' && this.random() < SHOW.boards) while (!boards({ id: this.nextId, kind })) this.nextId++;
     const guest = this.newGuest(kind, way, hotel ?? null, this.random);
+    if (group !== 'weekend') guest.group = group;
     remember(guest, hotel ? `Came by ${WAYS[way].name.toLowerCase()} and stays in the ${hotel.name.toLowerCase()}.` : `Came by ${WAYS[way].name.toLowerCase()} for the day.`, 0);
     if (hotel) hotel.guests++;
     this.guests.push(guest);
@@ -1457,6 +1508,7 @@ export class Resort {
         this.note(guest, boards(guest) ? 'My first snowboard lesson!' : 'My first ski lesson!', 1);
       }
     }
+    this.goOut(guest);
     const { pass } = this.business.prices;
     if (pass > this.fairPass * 1.2) this.upset(guest, MOOD.tooExpensive, 'That ski pass cost a fortune.', { kind: 'price' });
     this.decide(guest);
@@ -1466,6 +1518,30 @@ export class Resort {
       const turn = this.random() * Math.PI * 2;
       guest.home = { x: start.x + Math.cos(turn) * 70, z: start.z + Math.sin(turn) * 70 };
       guest.at = { ...guest.home };
+    }
+  }
+
+  /** Who the next guest is. Before the first new group comes, no dice are needed. */
+  private pickGroup(): GroupId {
+    const { groups } = this;
+    if (groups.extra === 0) return 'weekend';
+    return groups.here[this.pick(groups.here.map(id => groups.size(id)), this.faces)];
+  }
+
+  private picky({ group }: Guest): boolean {
+    return group !== undefined && PICKY.includes(group);
+  }
+
+  /** Plans for the evening: the bar for whoever likes it, and the spa for hotel guests. */
+  private goOut(guest: Guest): void {
+    for (const type of ['bar', 'spa'] as const) {
+      if (this.count(type) === 0 || (type === 'spa' && guest.hotel === null)) continue;
+      if (this.faces() >= GROUPS[guest.group ?? 'weekend'][type]) continue;
+      const place = this.withRoom(type);
+      if (!place) continue;
+      (guest.evenings ??= []).push(place.id);
+      guest.mood += EVENING_OUT;
+      remember(guest, type === 'bar' ? 'We danced in ski boots in the bar.' : 'The warm pool in the spa, with snow all around!', 1);
     }
   }
 
@@ -1516,10 +1592,10 @@ export class Resort {
   }
 
   /** Word gets around: few come if nothing suits them. */
-  private pickKind(): GuestKind {
+  private pickKind(group: GroupId): GuestKind {
     const { village } = this.network;
     const good = this.famousPark ? SHOW.experts : 1;
-    const weights = GUEST_KINDS.map(kind => GUESTS[kind].share * (kind === 'expert' ? good : 1) * (this.open[kind].from[village].length > 0 ? 1 : 0.12));
+    const weights = GUEST_KINDS.map(kind => GUESTS[kind].share * GROUPS[group].skill[kind] * (kind === 'expert' ? good : 1) * (this.open[kind].from[village].length > 0 ? 1 : 0.12));
     return GUEST_KINDS[this.pick(weights)];
   }
 
@@ -1568,15 +1644,17 @@ export class Resort {
   }
 
   /** A restaurant with a free table close to where the guest is. */
-  private restaurant(place: number, from: Point): BuildingState | undefined {
+  private restaurant(place: number, from: Point, picky = false): BuildingState | undefined {
     const points = this.network.places[place].points;
     const open = this.buildings.filter(
       b =>
         b.guests < (BUILDINGS[b.type].room ?? 0) &&
-        ((b.type === 'restaurant' && place === this.network.village) ||
+        (((b.type === 'restaurant' || (b.type === 'fine' && picky)) && place === this.network.village) ||
           (b.type === 'mountainRestaurant' && points.some(p => distance(p, b.at) <= MOUNTAIN_REACH + 20))),
     );
-    return open.sort((a, b) => distance(a.at, from) - distance(b.at, from))[0];
+    // Those who like it better go to the fine one, even if it is farther.
+    const best = (b: BuildingState) => (b.type === 'fine' ? 0 : 1);
+    return open.sort((a, b) => best(a) - best(b) || distance(a.at, from) - distance(b.at, from))[0];
   }
 
   /** Picks the next lift, slope or meal at the place the guest has reached. */
@@ -1603,7 +1681,7 @@ export class Resort {
       return;
     }
     if (!goingHome && guest.hunger > NEEDS.hungryAfter) {
-      const table = this.restaurant(guest.place, guest.at);
+      const table = this.restaurant(guest.place, guest.at, this.picky(guest));
       if (table) {
         table.guests++;
         guest.table = table;
@@ -1924,14 +2002,17 @@ export class Resort {
     this.area = new VillageArea(this.village, this.terrain.size, this.land, things.map(({ x, z }) => ({ x, z, radius: VILLAGE_GROWS })));
     this.network = buildNetwork(this.village, this.lifts, this.slopes, p => this.area.has(p));
     this.open = this.network.routes;
-    this.groups.clear();
+    this.parties.clear();
     this.countRunning();
+    this.rateSpots();
+    this.groups.look();
     const standing = new Set(this.buildings.map(b => b.id));
     const edges = GUEST_KINDS.map(kind => this.network.routes[kind].from.flat());
     for (const guest of this.everyone) {
       for (const role of ['hotel', 'rental', 'school', 'fedBy'] as const) {
         if (guest[role] !== null && !standing.has(guest[role])) guest[role] = null;
       }
+      if (guest.evenings) guest.evenings = guest.evenings.filter(id => standing.has(id));
       if (guest.exit || guest.stays) continue;
       const old = guest.edge;
       if (old?.kind === 'ski' && old.slope.use === 'powder' && (guest.doing === 'touring' || guest.doing === 'skiing')) {
@@ -2018,6 +2099,7 @@ export class Resort {
       contracts: { ...this.contracts },
       rail: this.railPoints,
       goals: [...this.goals],
+      groups: this.groups.save(),
       arrived: { ...this.arrived },
       nightDue: this.nightDue,
       events: this.events.save(),
@@ -2105,6 +2187,7 @@ export class Resort {
       resort.buildings.push({ ...b, id: b.id ?? resort.nextId++, style: b.style ?? resort.nextStyle(b.type), guests: 0 });
     }
     if (!saved.wide) resort.widen();
+    resort.groups.restore(saved.groups);
     resort.changed();
     if (saved.live) resort.resume(structuredClone(saved.live));
     resort.season = resumeSeason(saved.season, resort, saved.live !== undefined);

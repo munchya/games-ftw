@@ -14,13 +14,15 @@ import { wayArrow } from '../view/ways';
 import { dispose, FORBIDDEN, SCALE, toy } from '../view/world';
 import { euros } from './dom';
 import { fitLift, snap, stationAt } from './snap';
-import { describeWork, roomOn } from './words';
+import { describeWork, percent, roomOn, spotName } from './words';
 
 export type Tool = LiftType | 'slope' | BuildingType;
 
 export interface Hint {
   text: string;
   bad: boolean;
+  /** What makes the place good or bad, line by line. */
+  notes?: { text: string; good: boolean }[];
 }
 
 export const isBuilding = (tool: Tool | null): tool is BuildingType => tool !== null && tool in BUILDINGS;
@@ -28,6 +30,8 @@ export const isBuilding = (tool: Tool | null): tool is BuildingType => tool !== 
 const meters = (m: number): string => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
 /** What the price includes because of the land. */
 const also = (work: Work | null): string => (describeWork(work) ? ` (${describeWork(work)})` : '');
+const GOOD = 0x35a853;
+const POOR = 0xf07a1f;
 const tooShort = (problem: string | null) => problem?.startsWith('Too short') ?? false;
 
 /** The building tools: what the next click does, and the preview of it. */
@@ -178,8 +182,26 @@ export class Tools {
     const model = new Mesh(houseModel(type, resort.nextStyle(type)).clone(), problem ? new MeshBasicMaterial({ color: FORBIDDEN, transparent: true, opacity: 0.6 }) : toy);
     model.position.set(hover.x * SCALE, terrain.height(hover.x, hover.z) * SCALE, hover.z * SCALE);
     model.rotation.y = turn;
-    this.preview.add(model, ringOnGround(terrain, hover, radius, problem ? FORBIDDEN : 0x35a853));
-    this.hint = problem ? { text: problem, bad: true } : { text: `${name}, ${euros(resort.buildingCost(type, work))}${also(work)}. Click to build.`, bad: false };
+    this.preview.add(model);
+    if (problem) {
+      this.preview.add(ringOnGround(terrain, hover, radius, FORBIDDEN));
+      this.hint = { text: problem, bad: true };
+      return;
+    }
+    const { spot, nearby } = resort.spotAt(type, hover);
+    this.ring(hover, radius, spot && spot.by < 0 ? POOR : GOOD, spot && spot.by !== 0 ? 5 : 1);
+    const notes = spot ? [{ text: spot.by === 0 ? 'Ordinary spot' : `${spotName(spot.by)}: earns ${percent(spot.by)}`, good: spot.by >= 0 }, ...spot.reasons.map(r => ({ text: `${r.text} ${percent(r.by)}`, good: r.by > 0 }))] : [];
+    for (const { id, at, by } of nearby) {
+      const other = resort.buildings.find(b => b.id === id)!;
+      this.ring(at, BUILDINGS[other.type].radius, by < 0 ? POOR : GOOD, 5);
+      notes.push({ text: `The ${other.name.toLowerCase()} next door then earns ${percent(by)}`, good: by > 0 });
+    }
+    this.hint = { text: `${name}, ${euros(resort.buildingCost(type, work))}${also(work)}. Click to build.`, bad: false, notes };
+  }
+
+  /** Lines are one pixel wide, so a strong ring is several of them. */
+  private ring(at: Point, radius: number, color: number, lines: number): void {
+    for (let i = 0; i < lines; i++) this.preview.add(ringOnGround(this.resort.terrain, at, radius + i * 0.8, color));
   }
 
   private showLine(tool: LiftType | 'slope'): void {

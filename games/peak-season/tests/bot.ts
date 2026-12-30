@@ -6,7 +6,7 @@ import { Night } from '../src/sim/night';
 import { Resort, STEP } from '../src/sim/resort';
 import { distance, type Point } from '../src/sim/terrain';
 import { fitLift } from '../src/ui/snap';
-import { real } from './helpers';
+import { real, welcomeAll } from './helpers';
 import { TRAILS } from './trails';
 
 type Spot = [number, number];
@@ -79,11 +79,14 @@ export interface Style {
   borrow?: boolean;
   /** Pass price as a part of the fair price. */
   pass?: number;
+  /** Everything can be built from the start. */
+  all?: boolean;
 }
 
 export function play(style: Style, weeks: number, seed = 1, eachWeek?: (resort: Resort) => void, nights = true): Resort {
   const { terrain, mountain, land } = real(style.mountain ?? 'kopaonik');
   const resort = new Resort(terrain, mountain.village, seed, style.mode, { mountain, land });
+  if (style.all) welcomeAll(resort);
   const todo = [...style.orders];
   const { business } = resort;
   const night = nights ? new Night(resort) : null;

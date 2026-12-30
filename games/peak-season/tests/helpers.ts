@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { MAP_SIDE, type Mountain, type MountainId, MOUNTAINS } from '../src/data/mountains';
+import { GROUP_IDS } from '../src/data/groups';
+import type { Resort } from '../src/sim/resort';
 import { Land, type MapFile } from '../src/sim/land';
 import { decodeHeights, Terrain } from '../src/sim/terrain';
 
@@ -26,3 +28,6 @@ export function real(id: MountainId): { mountain: Mountain; terrain: Terrain; la
 }
 
 export const kopaonik = (): Terrain => real('kopaonik').terrain;
+
+/** Every group has come already, so everything can be built. */
+export const welcomeAll = (resort: Resort): void => resort.groups.restore({ here: [...GROUP_IDS], legend: false });

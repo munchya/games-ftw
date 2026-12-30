@@ -5,7 +5,7 @@ import { button, el, euros, setText } from './dom';
 import { windowHead } from './window';
 
 const LINES: Record<Line, string> = {
-  passes: 'Ski passes', rooms: 'Hotel rooms', food: 'Food', rental: 'Ski rental', lessons: 'Lessons', events: 'Events',
+  passes: 'Ski passes', rooms: 'Hotel rooms', food: 'Food', rental: 'Ski rental', lessons: 'Lessons', leisure: 'Bar and spa', events: 'Events',
   wages: 'Wages', electricity: 'Electricity', upkeep: 'Upkeep', transport: 'Buses, trains, flights', office: 'Office', interest: 'Loan interest', advertising: 'Advertising', building: 'Building',
 };
 const CHOICES: { key: 'rooms' | 'food' | 'service'; name: string; levels: Record<Level, string>; hint: string }[] = [
