@@ -1774,6 +1774,34 @@ details dd {
   font-weight: 600;
 }
 
+/* How much strain the edges are under in a carved turn. */
+.ride-grip {
+  width: 150px;
+  height: 9px;
+  margin-bottom: 0.7rem;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #0a2b2a99;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.ride-grip.on {
+  opacity: 1;
+}
+
+.ride-grip i {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transform: scaleX(var(--strain, 0));
+  transform-origin: left;
+}
+
+.ride-grip.slips i {
+  background: var(--red);
+}
+
 .ride-stop,
 .ride .ride-help {
   background: var(--spruce);

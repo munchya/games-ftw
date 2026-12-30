@@ -296,7 +296,7 @@ class Session {
     const plain = rideWorld(resort, p => someone(p) ?? crew.find(c => distance(c, p) < c.r) ?? mountain.obstacle(p) ?? this.solids.hit(p), kickers);
     const hill = course && startHill(course, resort.terrain);
     const world = hill ? { ...plain, ramp: (p: Point) => Math.max(plain.ramp(p), hill(p)) } : plain;
-    const ride = new Ride(world, ...(course ? gridOf(course) : startOf(slope, p => plain.obstacle(p) !== null)), skis);
+    const ride = new Ride(world, ...(course ? gridOf(course) : startOf(slope, p => plain.obstacle(p) !== null)), skis ?? { turn: 1, drag: 1, edging: 1, carves: gear !== 'sledge' });
     let contest: Contest | null = null;
     const again = () => this.startRide(id, gear, kind, level);
     if (course && kind && gates) {
@@ -1024,7 +1024,7 @@ class Session {
     const lift = Math.max(0, ...resort.lifts.map(l => Math.max(near(l.bottom, 500), near(l.top, 500))));
     sound.surround(
       {
-        edges: riding && !riding.ride.air && riding.ride.fallen <= 0 ? Math.min(1, 0.06 + riding.ride.speed * 0.008 + riding.ride.skid * 0.14 + Math.abs(riding.ride.edge) * riding.ride.speed * 0.016) : 0,
+        edges: riding && !riding.ride.air && riding.ride.fallen <= 0 ? Math.min(1, 0.06 + riding.ride.speed * 0.008 + riding.ride.skid * 0.14 + riding.ride.slip * 0.5 + Math.abs(riding.ride.edge) * riding.ride.speed * 0.016) : 0,
         rush: riding ? Math.min(1, riding.ride.speed / 38) ** 1.4 : 0,
         wind: 0.12 + this.weather.wind * 0.3 + far / 300,
         skis: Math.min(1, skiing / 5) * close,

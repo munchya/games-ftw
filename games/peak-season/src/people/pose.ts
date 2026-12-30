@@ -191,6 +191,9 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
       // Arms out for balance.
       ? reach(s * (0.52 + air * 0.12), 0.24 + s * lean * 0.18 + wave + air * 0.18, 0.16 + low * 0.1)
       : reach(s * (0.42 - low * 0.32 + air * 0.2), 0.2 + low * 0.4 + wave + air * 0.12 - s * lean * (carve ? 0 : 0.06), 0.4 + low * 0.03 - air * 0.12);
+    // On edges that bite, the inside hand nearly touches the snow.
+    const drag = !onBoard && carve?.cut && Math.sign(lean) === -s ? carve.cut * Math.min(1, Math.abs(lean) / 0.7) : 0;
+    if (drag > 0) hand.lerp(vec(shoulder.x + s * 0.2, 0.1, shoulder.z + 0.2), drag);
     // The hand on the inside goes forward to set the pole.
     const plant = carve?.plant && !onBoard && carve.plant.side === -s ? Math.sin(carve.plant.part * Math.PI) ** 2 * carve.plant.much : 0;
     if (plant > 0) hand.lerp(vec(shoulder.x + s * 0.16, shoulder.y - 0.27, shoulder.z + 0.4), plant);
@@ -219,6 +222,8 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
       const tip = vec(hand.x + s * 0.12, 0, hand.z + 0.3 - carve!.plant!.part * 0.75);
       down.lerp(tip.sub(hand).normalize(), plant).normalize();
     }
+    // Its pole trails flat over the snow.
+    if (drag > 0) down.lerp(vec(s * 0.35, -0.12, -0.93).normalize(), drag).normalize();
     if (sit > 0) down.lerp(vec(s * 0.12, -0.6, 0.8).normalize(), sit).normalize();
     if (flail > 0) down.lerp(vec(s * 0.8 + wild(10) * 0.5, -0.45 + wild(11) * 0.6, wild(12) * 0.8).normalize(), flail * 0.8).normalize();
     if (poling > 0) {

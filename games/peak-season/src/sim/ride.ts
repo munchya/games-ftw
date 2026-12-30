@@ -121,6 +121,8 @@ export interface Tune {
   turn: number;
   drag: number;
   edging: number;
+  /** Sledges have no edges to carve with. */
+  carves?: boolean;
 }
 
 /** Pushing off at the start of a race. */
@@ -132,6 +134,9 @@ export interface Poles {
   /** 0 to 1: how far down the racer crouches before the signal. */
   wind: number;
 }
+
+/** How fast skis turn, in radians per second. */
+const turning = (speed: number): number => mix(RIDE.turn.slow, RIDE.turn.fast, clamp(speed / 30, 0, 1));
 
 /** One person on skis, moved by the player. Everything is in meters and seconds. */
 export class Ride {
@@ -147,12 +152,18 @@ export class Ride {
   vy = 0;
   /** How far the skis are on their edges, -1 (left) to 1 (right). */
   edge = 0;
+  /** How much the edges bite, 0 to 1: then the skis run along a clean curve instead of sliding. */
+  cut = 0;
+  /** How close edges that bite are to letting go, 0 to 1. At 1 they do. */
+  strain = 0;
+  /** Seconds they have been held on the same edge, and which one. */
+  private readonly edging = { side: 0, seconds: 0 };
   air = false;
   /** Seconds until back on the feet. */
   fallen = 0;
   falls = 0;
   /** What the last fall was like: why, how fast they were, and the direction from what they hit, if it was a thing. */
-  crash: { reason: 'thing' | 'person' | 'landing'; speed: number; toward: number | null } = { reason: 'landing', speed: 0, toward: null };
+  crash: { reason: 'thing' | 'person' | 'landing' | 'edge'; speed: number; toward: number | null } = { reason: 'landing', speed: 0, toward: null };
   /** Which way they will go on. */
   private next: number | null = null;
   safe = 0;
@@ -245,6 +256,7 @@ export class Ride {
       this.vx *= slow;
       this.vz *= slow;
       this.edge *= slow;
+      this.cut = 0;
       this.skid = this.speed * 0.5;
       this.move(seconds, false);
       if (this.fallen < RIDE.rise) {
@@ -264,8 +276,13 @@ export class Ride {
     this.edge += (clamp(input.steer, -1, 1) - this.edge) * (1 - Math.exp(-seconds / (RIDE.edging * this.tune.edging)));
     this.tucked = input.tuck && !input.brake && speed > RIDE.push.until;
     this.braking = input.brake && !this.air && speed > 0.5;
+    this.bite(input, speed, seconds);
+    if (this.strain >= 1) {
+      this.tumble(0.6, 'edge');
+      return;
+    }
     this.perform(input, seconds);
-    const quick = this.stunt ? 0 : mix(RIDE.turn.slow, RIDE.turn.fast, clamp(speed / 30, 0, 1)) * this.tune.turn * (this.air ? 0.5 : this.tucked ? 0.7 : 1);
+    const quick = this.stunt ? 0 : turning(speed) * this.tune.turn * (this.air ? 0.5 : this.tucked ? 0.7 : 1);
     this.heading -= this.edge * quick * seconds;
 
     if (!this.air) {
@@ -278,7 +295,7 @@ export class Ride {
       const [fx, fz] = [Math.sin(this.heading), Math.cos(this.heading)];
       let ahead = this.vx * fx + this.vz * fz;
       let aside = this.vx * fz - this.vz * fx;
-      const held = aside * Math.exp(-surface.grip * seconds);
+      const held = aside * Math.exp(-mix(surface.grip, RIDE.cut.grip, this.cut * (1 - this.slip * 0.75)) * seconds);
       ahead += (Math.hypot(ahead, aside - held) - Math.abs(ahead)) * RIDE.carve * (ahead < 0 ? -1 : 1);
       aside = held;
       this.skid = Math.abs(aside);
@@ -347,6 +364,27 @@ export class Ride {
       }
     }
     [this.x, this.z] = [from.x, from.z];
+  }
+
+  /** Whoever holds a turn on firm snow carves. A tap only slides the skis around. */
+  private bite(input: Input, speed: number, seconds: number): void {
+    const { after, bite, loose, firm, speed: least } = RIDE.cut;
+    const side = Math.abs(input.steer) > 0.75 ? Math.sign(input.steer) : 0;
+    const { edging } = this;
+    edging.seconds = side !== 0 && side === edging.side ? edging.seconds + seconds : 0;
+    edging.side = side;
+    const can = this.tune.carves !== false && !this.air && !this.onRail && !input.brake && speed > least && edging.seconds > after;
+    const goal = can ? clamp((this.ground.grip - firm.from) / (firm.to - firm.from), 0, 1) * this.ground.onSlope : 0;
+    this.cut += (goal - this.cut) * (1 - Math.exp(-seconds / (goal > this.cut ? bite : loose)));
+    if (this.cut < 0.001) this.cut = 0;
+    const { free, more, rest } = RIDE.strain;
+    const push = speed * turning(speed) * Math.abs(this.edge) * (this.tucked ? 0.7 : 1);
+    // Firmly on one edge it adds up; between two turns the legs recover.
+    this.strain = clamp(this.strain + seconds * (goal > 0 ? (Math.max(0, push - free) / more) * this.cut : -1 / rest), 0, 1);
+  }
+  /** How much the edges slip under too much strain, 0 to 1: the last warning before a fall. */
+  get slip(): number {
+    return Math.max(0, (this.strain - RIDE.strain.warn) / (1 - RIDE.strain.warn));
   }
 
   /** Turning in the air, and sliding along rails. */
@@ -568,7 +606,7 @@ export class Ride {
   private tumble(keep: number, reason: Ride['crash']['reason'], toward: number | null = null): void {
     this.crash = { reason, speed: this.speed, toward };
     this.next = this.stunt = this.landed = null;
-    this.twist = 0;
+    this.twist = this.strain = this.cut = 0;
     this.onRail = false;
     this.fallen = RIDE.fall;
     this.falls++;

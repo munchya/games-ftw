@@ -82,6 +82,8 @@ export class RidePanel {
   private readonly pushers = new Set<number>();
   private readonly speed = el('strong');
   private readonly more = el('span');
+  /** Fills while the edges bite, until they let go. */
+  private readonly grip = el('div', 'ride-grip');
   private readonly help = el('p', 'ride-help');
   private readonly card = el('section', 'ride-card');
   private readonly result = el('p');
@@ -131,7 +133,8 @@ export class RidePanel {
     private readonly actions: RideActions,
   ) {
     const meter = el('div', 'ride-speed');
-    meter.append(this.speed, el('small', '', 'km/h'), this.more);
+    this.grip.append(el('i'));
+    meter.append(this.grip, this.speed, el('small', '', 'km/h'), this.more);
     const stop = button('Stop skiing', actions.end, 'ride-stop');
     this.clock.append(this.watch, this.split, this.gates);
     this.clock.hidden = this.big.hidden = this.wrong.hidden = true;
@@ -420,9 +423,12 @@ export class RidePanel {
     if (!this.starting) setText(this.jumpPad, flying ? 'Grab' : 'Jump');
     setText(this.brakePad, flying ? 'Backflip' : 'Brake');
     this.node.classList.toggle('touch', this.touch);
+    this.grip.classList.toggle('on', ride.cut > 0.3 || ride.strain > 0.05);
+    this.grip.classList.toggle('slips', ride.slip > 0);
+    this.grip.style.setProperty('--strain', ride.strain.toFixed(3));
     setText(this.speed, `${Math.round(ride.speed * 3.6)}`);
     setText(this.more, `${this.name}${left !== null && this.card.hidden ? `, ${Math.max(0, Math.round(left / 10) * 10)} m to go` : ''}`);
-    setText(this.help, park && !this.starting ? (this.touch ? 'Off a jump: hold a side to spin, Backflip to flip, Grab for more points. Let go before you land.' : 'Off a jump: ← → spin   ↓ backflip   ↑ front flip   hold Space to grab. Let go before you land. On a rail, ← → slides sideways.') : this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Hold the left or right side to turn. Let go to speed up.' : '← → turn   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
+    setText(this.help, park && !this.starting ? (this.touch ? 'Off a jump: hold a side to spin, Backflip to flip, Grab for more points. Let go before you land.' : 'Off a jump: ← → spin   ↓ backflip   ↑ front flip   hold Space to grab. Let go before you land. On a rail, ← → slides sideways.') : this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Tap a side to slide around, hold it to carve. Let go before the bar is full, or you fall.' : '← → tap to slide, hold to carve, let go before the bar is full   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
     this.help.hidden = (!this.starting && ride.time > (park ? HELP * 2 : HELP)) || !this.card.hidden;
   }
 }

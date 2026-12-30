@@ -60,6 +60,90 @@ describe('skiing yourself', () => {
     expect(ride.falls).toBe(0);
   });
 
+  describe('carving', () => {
+    const fast = (kind: keyof typeof SURFACES = 'groomed') => {
+      const ride = go(top(world(ramp(0.3), { surface: () => snow(kind) })), 10);
+      return ride;
+    };
+    const slide = (r: Ride) => Math.abs(Math.atan2(Math.sin(Math.atan2(r.vx, r.vz) - r.heading), Math.cos(Math.atan2(r.vx, r.vz) - r.heading)));
+
+    it('holding a turn lets the edges bite, and keeps the speed', () => {
+      const ride = fast();
+      const { speed } = ride;
+      go(ride, 0.9, { steer: 1 });
+      expect(ride.cut).toBeGreaterThan(0.9);
+      expect(slide(ride)).toBeLessThan(0.06);
+      expect(ride.speed).toBeGreaterThan(speed * 0.95);
+      expect(Math.abs(ride.heading)).toBeGreaterThan(0.7);
+    });
+
+    it('goes from one side to the other', () => {
+      const ride = go(fast(), 0.8, { steer: 1 });
+      go(ride, 0.25, { steer: -1 });
+      expect(ride.cut).toBeLessThan(0.5);
+      go(ride, 0.8, { steer: -1 });
+      expect(ride.cut).toBeGreaterThan(0.9);
+    });
+
+    it('slides when keys are only tapped, and when braking', () => {
+      const ride = fast();
+      for (let i = 0; i < 8; i++) {
+        go(ride, 0.15, { steer: i % 2 ? 1 : -1 });
+        expect(ride.cut).toBeLessThan(0.2);
+      }
+      const braking = go(fast(), 0.8, { steer: 1 });
+      go(braking, 0.4, { steer: 1, brake: true });
+      expect(braking.cut).toBeLessThan(0.1);
+    });
+
+    /** Holds a turn at a steady speed, and says after how many seconds the edges warn and let go. */
+    const hold = (speed: number, most = 6) => {
+      const ride = fast();
+      let warned = Infinity;
+      for (let t = 0; t < most; t += 1 / 120) {
+        const now = ride.speed;
+        [ride.vx, ride.vz] = [(ride.vx / now) * speed, (ride.vz / now) * speed];
+        ride.step({ ...STILL, steer: 1 }, 1 / 120);
+        if (ride.slip > 0) warned = Math.min(warned, t);
+        if (ride.falls) return { warned, fell: t, ride };
+      }
+      return { warned, fell: Infinity, ride };
+    };
+    it('ends in a fall when it is overdone, the sooner the faster', () => {
+      const [quick, faster] = [hold(28), hold(40)];
+      expect(quick.fell).toBeGreaterThan(1.3);
+      expect(quick.fell).toBeLessThan(2.6);
+      expect(faster.fell).toBeLessThan(quick.fell - 0.3);
+      expect(quick.ride.crash.reason).toBe('edge');
+      // At an easy pace nobody falls from turning.
+      expect(hold(10).fell).toBe(Infinity);
+    });
+    it('warns early enough to let go', () => {
+      for (const speed of [22, 28, 40]) {
+        const { warned, fell } = hold(speed);
+        expect(fell - warned, `${speed}`).toBeGreaterThan(0.25);
+      }
+      const ride = go(fast(), 0.1);
+      while (ride.slip === 0) ride.step({ ...STILL, steer: 1 }, 1 / 120);
+      go(ride, 0.8);
+      expect([ride.falls, ride.slip]).toEqual([0, 0]);
+      expect(ride.strain).toBeLessThan(0.1);
+    });
+    it('goes on forever for whoever changes sides in time', () => {
+      const ride = fast();
+      for (let i = 0; i < 14; i++) go(ride, 0.8, { steer: i % 2 ? 1 : -1 });
+      expect(ride.falls).toBe(0);
+    });
+
+    it('needs firm snow, speed, and skis', () => {
+      for (const kind of ['worn', 'powder', 'ice'] as const) expect(go(fast(kind), 1, { steer: 1 }).cut, kind).toBeLessThan(0.1);
+      expect(go(top(world(made(() => 1000))), 1, { steer: 1, brake: true }).cut).toBe(0);
+      const sledge = new Ride(world(ramp(0.3)), { x: 2500, z: 500 }, { x: 2500, z: 600 }, { turn: 1, drag: 1, edging: 1, carves: false });
+      go(sledge, 10);
+      expect(go(sledge, 1, { steer: 1 }).cut).toBe(0);
+    });
+  });
+
   it('stays on the snow over folds in the ground, and only flies off real edges', () => {
     // It gets steeper by this much at z = 1500.
     const over = (more: number) => {

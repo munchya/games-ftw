@@ -46,6 +46,8 @@ The game has its own guide for new players: **New here?** on the start screen, a
   WASD turn, speed up and brake, Space jumps, R starts again and Esc stops. On a phone, hold the left or right side to turn.
   Fresh grooming is fast and firm, worn snow is bumpy, powder is slow and soft. You can leave the slope, but mind the trees.
   Other guests ski there, too: time runs as slowly as in real life meanwhile, and running into someone hurts both of you.
+- **Carving:** tap ← or → to slide the skis around, hold it on groomed snow to carve: the edges bite, you lean deep and keep your
+  speed. A bar above the speed shows the strain. When it turns red, let go or change sides, or the edges slip and you fall.
 - From close by everybody is a real person with boots, skis and poles that bend, lean and look into the turn. The mountains,
   forests, houses and lifts have their details there, too. **Graphics while skiing** in the Ski & race window chooses between a rich and a simple look, for slower
   computers.

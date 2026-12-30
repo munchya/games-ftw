@@ -80,12 +80,13 @@ export const FALLS = {
 export type FallKind = keyof typeof FALLS;
 export const FALL_KINDS = Object.keys(FALLS) as FallKind[];
 
-/** What made somebody fall: a thing in the way, another person, or a jump that went wrong. */
-export type Reason = 'thing' | 'person' | 'landing';
+/** What made somebody fall: a thing in the way, another person, a jump that went wrong, or edges that let go in a turn. */
+export type Reason = 'thing' | 'person' | 'landing' | 'edge';
 /** Which falls can happen. Whoever hits a thing is thrown back from it and never goes over or through it. */
 const fitting = (reason: Reason, speed: number): FallKind[] =>
   reason === 'thing' ? ['sit', 'side', 'back', 'spin']
   : speed < 11 ? ['sit', 'side', 'belly', 'back']
+  : reason === 'edge' ? ['side', 'spin', 'cartwheel', 'roll']
   : reason === 'person' ? ['side', 'spin', 'belly', 'somersault', 'cartwheel', 'roll']
   : ['somersault', 'cartwheel', 'roll', 'belly', 'spin', 'side'];
 

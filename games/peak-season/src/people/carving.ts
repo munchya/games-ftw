@@ -2,7 +2,7 @@ import type { GuestKind } from '../data/guests';
 
 /** How someone holds themselves in a turn. Everything is in meters and radians, and positive in a turn to the right. */
 export interface Carve {
-  /** Of the legs, at most 0.8. */
+  /** Of the legs, at most 0.8, or 1.1 while the edges bite. */
   lean: number;
   /** How far the hips move from the line of travel into the turn. */
   hips: number;
@@ -12,8 +12,10 @@ export interface Carve {
   upright: number;
   /** How far the chest stays turned from the skis toward the way they go. */
   counter: number;
-  /** How deep they stand, 0 to 1. Knees stay bent from one turn to the next, so the head keeps its height. */
+  /** How deep they stand: 1 is as deep as in a full turn, and a carved one is deeper. Knees stay bent from one turn to the next, so the head keeps its height. */
   flex: number;
+  /** How much the edges bite, 0 to 1: the inside hand reaches for the snow. */
+  cut?: number;
   /** The inside pole touching the snow: 1 is the right one. */
   plant: { side: -1 | 1; part: number; /** How much of this movement is left after a change of mind, 0 to 1. */ much: number } | null;
 }
@@ -26,11 +28,15 @@ export interface Steering {
   drift: number;
   air: boolean;
   tucked: boolean;
+  /** How much the edges bite, 0 to 1. */
+  cut?: number;
   /** Meters to the next gate, or Infinity without a course. */
   gate: number;
 }
 
 export const MOST = 0.8;
+/** And how much deeper on edges that bite. */
+const DEEPER = 0.3;
 /** Meters from the feet to the hips, as far as leaning is concerned. */
 const LEGS = 0.8;
 /** Seconds the parts of the body take to follow: the feet lead, then the hips, then the chest. */
@@ -74,6 +80,7 @@ export class Carver {
   private readonly feet = new Spring(TAKES.feet);
   private readonly hips = new Spring(TAKES.hips);
   private readonly roll = new Spring(TAKES.chest);
+  private readonly bite = new Spring(0.3);
   private readonly counter = new Spring(TAKES.chest);
   /** How much they have been turning lately, 0 to 1. */
   private busy = 0;
@@ -83,10 +90,10 @@ export class Carver {
   private hand: -1 | 1 = 1;
   private much = 0;
 
-  step({ edge, speed, drift, air, tucked, gate }: Steering, seconds: number): Carve {
+  step({ edge, speed, drift, air, tucked, gate, cut = 0 }: Steering, seconds: number): Carve {
     const { feet, hips, roll, counter } = this;
     const fast = Math.min(1, (Math.max(0, speed) / 15) ** 1.25);
-    const goal = air ? 0 : Math.max(-1, Math.min(1, edge)) * fast * MOST * (tucked ? 0.8 : 1);
+    const goal = air ? 0 : Math.max(-1, Math.min(1, edge)) * fast * (MOST + DEEPER * cut) * (tucked ? 0.8 : 1);
     const apart = Math.sin(goal) * LEGS;
     // Poles stand where the feet want to go, so close to a gate the hips move more instead.
     const room = GATE.feet + (0.35 - GATE.feet) * Math.min(1, Math.max(0, (gate - GATE.near) / (GATE.far - GATE.near)));
@@ -101,7 +108,7 @@ export class Carver {
     counter.step(air ? 0 : Math.max(-TWIST, Math.min(TWIST, off * 0.75 + goal * 0.15)), seconds);
     counter.limit(TWIST);
 
-    const deep = Math.min(1, Math.abs(lean) / MOST);
+    const deep = Math.abs(lean) / MOST;
     this.busy = Math.max(deep, this.busy * Math.exp(-seconds * 1.6));
     const side = Math.abs(edge) > 0.25 ? Math.sign(edge) : 0;
     this.since += seconds;
@@ -113,7 +120,7 @@ export class Carver {
     if (air || tucked || this.turning !== this.hand) this.much = Math.max(0, this.much - seconds / PLANT.fade);
     return {
       lean, hips: hips.value, feet: feet.value, upright: lean - roll.value, counter: counter.value,
-      flex: this.busy,
+      flex: this.busy, cut: this.bite.step(air ? 0 : cut, seconds),
       plant: this.since < PLANT.long && this.much > 0 ? { side: this.hand, part: this.since / PLANT.long, much: this.much } : null,
     };
   }

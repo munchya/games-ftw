@@ -206,7 +206,9 @@ export class RideView {
     const way = speed > 1 ? Math.atan2(ride.vx, ride.vz) : heading;
     const drift = Math.atan2(Math.sin(way - heading - this.yaw), Math.cos(way - heading - this.yaw));
     // Skis that brake stand on their upper edges, so the body leans away from where it is going.
-    const carve = (this.carve = this.carver.step({ edge: ride.braking ? -this.side * 0.7 : ride.edge, speed, drift: speed > 1 ? drift : 0, air: ride.air || ride.fallen > 0 || ride.onRail, tucked: ride.tucked, gate: this.gate }, seconds));
+    const carve = (this.carve = this.carver.step({ edge: ride.braking ? -this.side * 0.7 : ride.edge, speed, drift: speed > 1 ? drift : 0, air: ride.air || ride.fallen > 0 || ride.onRail, tucked: ride.tucked, gate: this.gate, cut: ride.cut }, seconds));
+    // Edges about to let go: the upper body struggles for balance.
+    if (ride.slip > 0) carve.upright += (Math.sin(ride.time * 17) * 0.09 + Math.sin(ride.time * 29) * 0.05) * ride.slip;
     const angle = heading + this.yaw;
     const d = 3;
     const slant = (a: number) => Math.atan2(terrain.height(x - Math.sin(a) * d, z - Math.cos(a) * d) - terrain.height(x + Math.sin(a) * d, z + Math.cos(a) * d), 2 * d);
@@ -335,7 +337,7 @@ export class RideView {
     const down = ride.fallen > 0;
     let many = 0;
     if (!ride.air) {
-      many = Math.min(9, ride.skid * 1.1 + Math.abs(edge) * speed * 0.17) + ground.soft * speed * 0.3 + (ride.braking ? Math.min(16, speed) : 0) + speed * 0.02;
+      many = Math.min(9, ride.skid * 1.1 + Math.abs(edge) * speed * 0.17) + ground.soft * speed * 0.3 + (ride.braking ? Math.min(16, speed) : 0) + ride.cut * 2 + ride.slip * 12 + speed * 0.02;
       // A burst where they come down, and a little for as long as they slide: the fall itself has to stay visible.
       if (down) many = ride.fallen > RIDE.fall * 0.88 ? 10 + Math.min(10, ride.crash.speed * 0.4) : Math.min(5, speed * 0.6);
       if (ground.friction > 0.2) many = 0;
@@ -398,7 +400,7 @@ export class RideView {
     const tremble = fast * fast * (ride.air ? 0.2 : 1) * 0.0003 * (1 + ride.ground.bumps);
     const shaken = this.aim.clone().add(new THREE.Vector3(Math.sin(ride.time * 41), Math.sin(ride.time * 53 + 1), Math.sin(ride.time * 47 + 2)).multiplyScalar(tremble));
     this.rush(ride, fast);
-    return { eye: this.eye, aim: shaken, roll: ride.edge * Math.min(1, speed / 22) * 0.08, wide: this.wide };
+    return { eye: this.eye, aim: shaken, roll: ride.edge * Math.min(1, speed / 22) * (0.08 + ride.cut * 0.05), wide: this.wide };
   }
 
   private rush(ride: Ride, fast: number): void {

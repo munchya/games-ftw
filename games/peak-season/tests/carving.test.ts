@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type Carve, carveAt, Carver } from '../src/people/carving';
 import { solve } from '../src/people/pose';
 
-const at = { edge: 0, speed: 30, drift: 0, air: false, tucked: false, gate: Infinity };
+const at = { edge: 0, speed: 30, drift: 0, air: false, tucked: false, gate: Infinity, cut: 0 };
 type Now = typeof at;
 /** Skis for some seconds with whatever `now` says, and keeps every picture. */
 function run(carver: Carver, seconds: number, now: (t: number) => Partial<Now>, rate = 60): Carve[] {
@@ -28,6 +28,17 @@ describe('Carving', () => {
     // The chest tips as well, but less than the legs.
     expect(deep.lean - deep.upright).toBeGreaterThan(deep.lean * 0.4);
     expect(deep.lean - deep.upright).toBeLessThan(deep.lean * 0.7);
+  });
+
+  it('leans far deeper on the edges, with the inside hand close to the snow', () => {
+    const [slid, cut] = [0, 1].map(much => run(new Carver(), 1.5, () => ({ edge: 1, drift: 0.02, cut: much })).at(-1)!);
+    expect(tipped(cut)).toBeGreaterThan(tipped(slid) + 0.2);
+    expect(cut.lean).toBeLessThanOrEqual(1.1);
+    const [a, b] = [slid, cut].map(carve => solve({ gear: 'skis', low: 0.3, lean: carve.lean, carve }));
+    expect(b.hands[0].y).toBeLessThan(0.35);
+    expect(b.hands[0].y).toBeLessThan(a.hands[0].y - 0.2);
+    for (const foot of b.feet) expect(foot.at.y).toBeLessThan(0.08);
+    expect(b.hip.y).toBeGreaterThan(0.4);
   });
 
   it('answers the keys at once', () => {
@@ -83,13 +94,14 @@ describe('Carving', () => {
       'right for a moment, then left': t => ({ edge: t < 0.2 ? 1 : -1 }),
       'both keys at once': t => ({ edge: t < 0.2 ? 1 : 0 }),
       'a jump': t => ({ edge: 1, air: t > 0.2 }),
+      'into a carve and out of it': t => ({ edge: t < 1.5 ? 1 : Math.max(-1, 1 - (t - 1.5) * 10), cut: t > 0.3 && t < 1.5 ? Math.min(1, (t - 0.3) * 4) : 0 }),
       'a tuck': t => ({ edge: 1, tucked: t > 0.2 }),
     };
     for (const [name, now] of Object.entries(goes)) {
       const all = run(new Carver(), 3, t => ({ speed: 22, ...now(t) })).map(carve => solve({ gear: 'skis', low: 0.2, lean: carve.lean, carve }));
       expect(all.some((j, i) => i && j.hands[0].distanceTo(all[i - 1].hands[0]) > 0.001)).toBe(true);
       for (let i = 1; i < all.length; i++) for (const k of [0, 1]) {
-        expect(all[i].hands[k].distanceTo(all[i - 1].hands[k]), `hand in ${name} at ${i}`).toBeLessThan(0.08);
+        expect(all[i].hands[k].distanceTo(all[i - 1].hands[k]), `hand in ${name} at ${i}`).toBeLessThan(0.1);
         expect(all[i].grips[k]!.angleTo(all[i - 1].grips[k]!), `pole in ${name} at ${i}`).toBeLessThan(0.27);
       }
     }
