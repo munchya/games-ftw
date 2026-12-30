@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { Legs } from '../src/people/legs';
+import { Strokes } from '../src/ui/strokes';
+
+const NONE = { left: false, right: false };
+
+describe('keys that are legs', () => {
+  it('counts a key that repeats only once', () => {
+    const strokes = new Strokes();
+    for (let i = 0; i < 5; i++) strokes.press('left');
+    expect(strokes.take()).toEqual({ left: true, right: false });
+    strokes.press('left');
+    expect(strokes.take()).toEqual(NONE);
+  });
+
+  it('counts a side again after it was released', () => {
+    const strokes = new Strokes();
+    strokes.press('left');
+    strokes.take();
+    strokes.release('left');
+    expect(strokes.take()).toEqual(NONE);
+    strokes.press('left');
+    expect(strokes.take()).toEqual({ left: true, right: false });
+  });
+
+  it('keeps a tap that was shorter than a picture', () => {
+    const strokes = new Strokes();
+    strokes.press('right');
+    strokes.release('right');
+    expect(strokes.take()).toEqual({ left: false, right: true });
+    expect(strokes.take()).toEqual(NONE);
+  });
+
+  it('takes the side that was not last when both come at once', () => {
+    const strokes = new Strokes();
+    strokes.press('left');
+    strokes.take();
+    strokes.release('left');
+    strokes.press('left');
+    strokes.press('right');
+    expect(strokes.take()).toEqual({ left: false, right: true });
+    for (const side of ['left', 'right'] as const) strokes.release(side);
+    for (const side of ['right', 'left'] as const) strokes.press(side);
+    expect(strokes.take()).toEqual({ left: true, right: false });
+  });
+
+  it('forgets everything when the window loses the keyboard', () => {
+    const strokes = new Strokes();
+    strokes.press('left');
+    strokes.clear();
+    expect(strokes.take()).toEqual(NONE);
+    // The key came up somewhere else, so the next press is a new one.
+    strokes.press('left');
+    expect(strokes.take()).toEqual({ left: true, right: false });
+  });
+});
+
+describe('legs that follow the strokes', () => {
+  it('swing without a jump, even when the next stroke comes early', () => {
+    const legs = new Legs();
+    let [strokes, phase, last] = [0, 2, 0];
+    const swing = () => Math.sin((legs.phase / 2) * Math.PI) * legs.side;
+    for (let i = 0; i < 600; i++) {
+      phase = Math.min(2, phase + 1 / 60 / 0.275);
+      if (i % 26 === 0) [strokes, phase] = [strokes + 1, 0];
+      legs.step(strokes, phase, 1 / 60);
+      expect(Math.abs(swing() - last)).toBeLessThan(0.3);
+      last = swing();
+    }
+  });
+
+  it('push with the left one first, then with the right one', () => {
+    const legs = new Legs();
+    const after = (strokes: number) => {
+      for (let i = 0; i < 60; i++) legs.step(strokes, 1, 1 / 60);
+      return { side: legs.side, phase: Math.round(legs.phase * 10) / 10 };
+    };
+    expect(after(1)).toEqual({ side: -1, phase: 1 });
+    expect(after(2)).toEqual({ side: 1, phase: 1 });
+    expect(after(3)).toEqual({ side: -1, phase: 1 });
+  });
+
+  it('come to rest together', () => {
+    const legs = new Legs();
+    for (let i = 0; i < 120; i++) legs.step(3, 2, 1 / 60);
+    expect(Math.abs(Math.sin((legs.phase / 2) * Math.PI))).toBeLessThan(0.01);
+  });
+});

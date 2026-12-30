@@ -5,10 +5,13 @@ import { along } from '../sim/slope';
 import { closest, type Slope } from '../sim/network';
 import type { Terrain } from '../sim/terrain';
 import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
-import type { Company } from '../sim/company';
+import { type Company, laneOf, type OnTrail } from '../sim/company';
+import { tight } from '../sim/stride';
+import { STRIDE, TRAIL } from '../data/trail';
+import { strideAt } from '../people/legs';
 import type { LiftViews } from './lifts';
 import { dress, Fame, famous, outfit } from './fame';
-import { chestOf, type Riders, type Stance } from './riders';
+import { chestOf, nordic, type Riders, type Stance } from './riders';
 import { carveAt } from '../people/carving';
 import { ABOVE } from './slopes';
 import { parkSpots, parkThings } from '../sim/park';
@@ -44,6 +47,8 @@ export interface CloseUp {
   taken?: Map<string, number>;
   /** Whether the slope is closed for everyone else, for a race. */
   alone: boolean;
+  /** The player, if they are on the trail. */
+  me?: OnTrail | null;
   /** Fills up with everyone close by. */
   people: { id: number; x: number; z: number }[];
   spray(x: number, z: number, outX: number, outZ: number, speed: number): void;
@@ -109,6 +114,9 @@ export class SkierViews {
   /** How those in the snow close by fell, and everyone's last fall. */
   private readonly falls = new Map<number, { kind: FallKind; side: number }>();
   private readonly fell = new Map<number, FallKind>();
+  /** Everyone on the trail the player is on, as they were in the last picture, and how far to the right each of them skis. */
+  private track: OnTrail[] = [];
+  private readonly lanes = new Map<number, number>();
   /** Where each guest was drawn, for clicking on them. */
   readonly drawn = new Map<number, THREE.Vector3>();
 
@@ -144,7 +152,11 @@ export class SkierViews {
     // Whoever is close enough for details has joints.
     for (const crowd of this.crowds) crowd.begin(size, close !== null);
     this.fame.begin(performance.now() / 1000);
-    if (close?.slope) for (const one of close.company.people) this.together(one, close.slope, one.done, close, size, color, matrix, FRIENDS.slice(0, 1));
+    const track = this.track;
+    this.track = [];
+    if (!close) this.lanes.clear();
+    if (close?.slope?.use === 'trail') for (const one of close.company.people) this.onTrail(one, close.slope, one.done, close, size, color, matrix, FRIENDS.slice(0, 1), track, elapsed);
+    else if (close?.slope) for (const one of close.company.people) this.together(one, close.slope, one.done, close, size, color, matrix, FRIENDS.slice(0, 1));
 
     for (const guest of guests) {
       let { x, z } = guest.at;
@@ -157,7 +169,8 @@ export class SkierViews {
       if (close && guest.doing === 'skiing' && edgeOf(guest) && !guest.bus) {
         const { slope, start } = edgeOf(guest)!;
         if (close.alone && slope.id === close.slope?.id) continue;
-        this.together(guest, slope, start + done, close, size, color, matrix, FRIENDS);
+        if (slope.use === 'trail') this.onTrail(guest, slope, start + done, close, size, color, matrix, FRIENDS, track, elapsed);
+        else this.together(guest, slope, start + done, close, size, color, matrix, FRIENDS);
         continue;
       }
       const before = this.last.get(guest.id);
@@ -176,14 +189,15 @@ export class SkierViews {
         const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
         const { use } = edge.slope;
         sits = use === 'sledge';
-        const lean = sits ? 0.15 : TURNS[guest.kind].lean * (board ? 1.25 : 1);
+        const trail = use === 'trail';
+        const lean = trail ? 0 : sits ? 0.15 : TURNS[guest.kind].lean * (board ? 1.25 : 1);
         // Long, even turns in deep snow.
         const long = use === 'powder' ? 62 : sits ? 70 : TURNS[guest.kind].long * (board ? 1.2 : 1);
         // Wider slopes leave room for wider turns, and people spread out more.
-        const wide = use === 'powder' ? 4.5 : sits ? 2 : use === 'park' ? 3 : TURNS[guest.kind].wide * Math.min(1.5, edge.slope.width / 36);
+        const wide = trail ? 0 : use === 'powder' ? 4.5 : sits ? 2 : use === 'park' ? 3 : TURNS[guest.kind].wide * Math.min(1.5, edge.slope.width / 36);
         const fade = Math.max(0, Math.min(1, at / 90, (length - at) / 90));
         const phase = (at / long) * Math.PI * 2 + guest.lane * 9;
-        const side = (Math.sin(phase) * wide + guest.lane * (sits ? 1.5 : use === 'powder' ? 4 : edge.slope.width / 6)) * fade;
+        const side = trail ? TRAIL.tracks : (Math.sin(phase) * wide + guest.lane * (sits ? 1.5 : use === 'powder' ? 4 : edge.slope.width / 6)) * fade;
         x -= fz * side;
         z += fx * side;
         // The skis point where the curve goes, turned a bit further as in a real carve.
@@ -191,7 +205,7 @@ export class SkierViews {
         angle = Math.atan2(fx - fz * across, fz + fx * across);
         roll = -Math.sin(phase) * lean * fade;
         pitch = this.pitch(x, z, angle);
-        const hard = use === 'powder' ? 1 : Math.abs(Math.sin(phase));
+        const hard = trail ? 0 : use === 'powder' ? 1 : Math.abs(Math.sin(phase));
         if (use === 'park' && guest.kind !== 'beginner') {
           // Off the jump, through the air, and some turn all the way around.
           const spots = parkSpots(length);
@@ -333,18 +347,8 @@ export class SkierViews {
       const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(up > 0.3 ? 0 : this.pitch(x, z, angle), angle, 0, 'YXZ'));
       let lying: Partial<Stance> = {};
       if (guest.fallen) {
-        // Everyone falls in their own way, and differently the next time.
-        let fall = this.falls.get(id);
-        if (!fall) this.falls.set(id, (fall = { kind: pickFall(use === 'park' ? 'landing' : 'person', guest.kind === 'beginner' ? 6 : 20, board || sledge, Math.random(), this.fell.get(id) ?? null), side: own < 0 ? -1 : 1 }));
-        this.fell.set(id, fall.kind);
-        const part = Math.min(1, Math.max(0, 1 - guest.fallen / FALL.seconds));
-        const [east, south] = [(terrain.height(x + 1, z) - terrain.height(x - 1, z)) / 2, (terrain.height(x, z + 1) - terrain.height(x, z - 1)) / 2];
-        const pose = fallPose(fall.kind, part, fall.side, angle, new THREE.Vector3(-east, 1, -south).normalize(), LIFE / SCALE);
-        const much = Math.min(1, part / 0.06, (1 - part) / 0.08);
-        turn.slerp(pose.turn, much);
-        position.addScaledVector(pose.offset, much);
-        lying = pose.stance;
-        if (part < 0.4 && !sledge) close.spray(x, z, own, -own, 14);
+        lying = this.lie(guest, id, pickFall.bind(null, use === 'park' ? 'landing' : 'person', guest.kind === 'beginner' ? 6 : 20, board || sledge), own, angle, position, turn);
+        if (guest.fallen > FALL.seconds * 0.6 && !sledge) close.spray(x, z, own, -own, 14);
       } else this.falls.delete(id);
       position.multiplyScalar(SCALE);
       if (away < JOINTED) close.people.push({ id: guest.id, x, z });
@@ -360,6 +364,76 @@ export class SkierViews {
       else if (famous(guest)) this.fame.photographer(chestOf(matrix, joints, look.size), id, 0.8 * LIFE);
       const hard = Math.abs(Math.sin(phase)) * turns.lean;
       if (hard > 0.12 && guest.speed > 4 && !air && !guest.fallen) close.spray(x, z, -Math.sign(lean) * fz, Math.sign(lean) * fx, guest.speed * hard * 2);
+    }
+  }
+
+  /** Someone in the snow. Moves them there, and returns how they lie. */
+  private lie(guest: Someone, id: number, pickOne: (luck: number, last: FallKind | null) => FallKind, own: number, angle: number, position: THREE.Vector3, turn: THREE.Quaternion): Partial<Stance> {
+    const { terrain } = this;
+    const { x, z } = position;
+    // Everyone falls in their own way, and differently the next time.
+    let fall = this.falls.get(id);
+    if (!fall) this.falls.set(id, (fall = { kind: pickOne(Math.random(), this.fell.get(id) ?? null), side: own < 0 ? -1 : 1 }));
+    this.fell.set(id, fall.kind);
+    const part = Math.min(1, Math.max(0, 1 - guest.fallen! / FALL.seconds));
+    const [east, south] = [(terrain.height(x + 1, z) - terrain.height(x - 1, z)) / 2, (terrain.height(x, z + 1) - terrain.height(x, z - 1)) / 2];
+    const pose = fallPose(fall.kind, part, fall.side, angle, new THREE.Vector3(-east, 1, -south).normalize(), LIFE / SCALE);
+    const much = Math.min(1, part / 0.06, (1 - part) / 0.08);
+    turn.slerp(pose.turn, much);
+    position.addScaledVector(pose.offset, much);
+    return pose.stance;
+  }
+
+  /** The same on a cross-country trail: one behind the other in the tracks, and around someone slower. `track` is who was where a moment ago. */
+  private onTrail(guest: Someone, slope: Slope, start: number, close: CloseUp, size: number, color: THREE.Color, matrix: THREE.Matrix4, friends: number[][], track: readonly OnTrail[], elapsed: number): void {
+    const { terrain, lanes } = this;
+    const { path, length } = slope;
+    const here = slope.id === close.slope?.id;
+    const speed = guest.fallen ? 0 : guest.speed;
+    for (const [i, [behind]] of (guest.fallen ? friends.slice(0, 1) : friends).entries()) {
+      const id = guest.id * 5 + i;
+      const own = ((id * 0.61803) % 1) * 2 - 1;
+      const at = (((start - behind) % length) + length) % length;
+      const ahead = (meters: number) => along(path, (at + meters + length) % length);
+      const [a, b, middle] = [ahead(-6), ahead(6), ahead(0)];
+      const away = Math.hypot(middle.x - close.at.x, middle.z - close.at.z);
+      const before = lanes.get(id) ?? TRAIL.tracks;
+      const goal = !here ? TRAIL.tracks : tight(ahead) ? 0 : laneOf({ at, speed }, close.me ? [...track, close.me] : track, length);
+      const step = STRIDE.pass.speed * elapsed;
+      const aside = before + Math.min(step, Math.max(-step, goal - before));
+      lanes.set(id, aside);
+      if (here) this.track.push({ at, speed, aside });
+      const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
+      const [x, z] = [middle.x - fz * aside, middle.z + fx * aside];
+      // Nobody crosses a slope while there is a race on it.
+      if (close.alone && close.slope && closest(close.slope.path, { x, z }).away < close.slope.width / 2 + 5) continue;
+      // The skis point where they go, also from one lane to the other.
+      const drift = elapsed > 0 ? Math.atan2((aside - before) / elapsed, Math.max(1.5, speed)) : 0;
+      const angle = Math.atan2(fx, fz) - drift;
+      const position = new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close + 0.04, z);
+      const pitch = this.pitch(x, z, angle);
+      const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, 0, 'YXZ'));
+      let lying: Partial<Stance> = {};
+      if (guest.fallen) lying = this.lie(guest, id, pickFall.bind(null, 'person', 6, false), own, angle, position, turn);
+      else this.falls.delete(id);
+      position.multiplyScalar(SCALE);
+      if (away < JOINTED) close.people.push({ id: guest.id, x, z });
+      if (away > JOINTED) {
+        this.skiing.add(matrix.compose(position, turn, new THREE.Vector3(size, size, size)), ...outfit(guest, GUESTS[guest.kind].color, color, id, i));
+        continue;
+      }
+      // Up with the legs, down in a tuck, and some use only their arms on the flat.
+      const down = Math.min(1, Math.max(0, (pitch - 0.02) / 0.03));
+      const flat = id % 3 === 0 && guest.kind !== 'beginner' ? Math.min(1, Math.max(0, (pitch + 0.03) / 0.02)) * (1 - down) : 0;
+      const beat = close.clock / (STRIDE.beat * (guest.kind === 'beginner' ? 1.35 : 1.12)) + own * 40;
+      const bend = Math.atan2(Math.sin(Math.atan2(ahead(8).x - middle.x, ahead(8).z - middle.z) - Math.atan2(middle.x - ahead(-8).x, middle.z - ahead(-8).z)), 1) / 8;
+      matrix.compose(position, turn, new THREE.Vector3(LIFE, LIFE, LIFE));
+      close.riders.add(matrix, {
+        gear: 'nordic', low: down * (guest.kind === 'beginner' ? 0.3 : 0.75), lean: Math.max(-0.35, Math.min(0.35, (-bend * speed * speed) / 9.8)), time: close.clock + own * 9,
+        stride: { ...strideAt(beat), much: (1 - down) * Math.min(1, speed / 2) * (guest.kind === 'beginner' ? 0.75 : 1) }, poling: flat * Math.min(1, speed / 2), push: { phase: strideAt(beat * 0.7).phase, count: 1, wind: 0, tips: 0 }, ...lying,
+        ...(guest.fallen ? { lean: 0, low: 0, poling: 0 } : {}),
+      }, nordic(dress(guest, i)));
     }
   }
 

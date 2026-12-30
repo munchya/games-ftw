@@ -18,7 +18,7 @@ const toe = (j: Joints, i: number) => new THREE.Vector3(0, 0.035, 0.13).applyQua
 const heel = (j: Joints, i: number) => new THREE.Vector3(0, 0.035, -0.13).applyQuaternion(j.feet[i].turn).add(j.feet[i].at);
 const tip = (j: Joints, i: number) => j.hands[i].clone().addScaledVector(j.grips[i]!, -POLES);
 const ALL: Record<string, Stance> = {
-  gliding: NORDIC, tuck: { ...NORDIC, low: 1 }, turning: { ...NORDIC, lean: 0.4 }, podium: { ...NORDIC, cheer: 1 }, falling: { ...NORDIC, flail: 1, fall: 0.4 },
+  gliding: NORDIC, plow: { ...NORDIC, wedge: 1, low: 0.2 }, tuck: { ...NORDIC, low: 1 }, turning: { ...NORDIC, lean: 0.4 }, podium: { ...NORDIC, cheer: 1 }, falling: { ...NORDIC, flail: 1, fall: 0.4 },
   ...Object.fromEntries(phases.flatMap(p => [[`left ${p}`, stride(p, -1)], [`right ${p}`, stride(p, 1)], [`poles ${p}`, poling(p)]])),
 };
 
@@ -98,6 +98,16 @@ describe('Cross-country skiers', () => {
       expect(j.shoulders[i].distanceTo(j.elbows[i])).toBeCloseTo(0.3, 1.7);
       expect(j.elbows[i].distanceTo(j.hands[i])).toBeCloseTo(0.29, 1.7);
     }
+  });
+
+  it('brake in a plow, with the tips together', () => {
+    const { planks } = solve({ ...NORDIC, wedge: 1 });
+    const width = (ahead: number) => {
+      const [right, left] = planks!.map(p => new THREE.Vector3(0, 0, ahead).applyQuaternion(p.turn).add(p.at).x);
+      return left - right;
+    };
+    expect(width(0.95)).toBeGreaterThan(-0.12);
+    expect(width(0.95)).toBeLessThan(width(-0.95) - 0.6);
   });
 
   it('have no bone inside out', () => {

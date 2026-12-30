@@ -15,6 +15,20 @@ export type Stroke = 'good' | 'early' | 'late' | 'same' | 'pole';
 
 const clamp = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));
 
+/** Whether there is a bend that is too tight for tracks. `ahead` gives the spot so many meters along the trail from here. */
+export function tight(ahead: (meters: number) => Point): boolean {
+  const { radius, before, after } = STRIDE.tight;
+  const way = (d: number) => {
+    const [a, b] = [ahead(d - 1), ahead(d + 1)];
+    return Math.atan2(b.x - a.x, b.z - a.z);
+  };
+  for (let d = -after; d <= before; d += 3) {
+    const turn = way(d + 3) - way(d - 3);
+    if (Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > 6 / radius) return true;
+  }
+  return false;
+}
+
 /** Someone on cross-country skis. The keys are their legs, so they follow the trail by themselves. */
 export class Strider {
   /** 1 when rested, 0 when there is nothing left. */
@@ -24,6 +38,13 @@ export class Strider {
   phase = 2;
   /** The leg that pushed last: -1 is the left one. */
   side: -1 | 1 = 1;
+  /** How often the legs pushed so far, and both poles. */
+  strokes = 0;
+  polings = 0;
+  /** Others on the trail, who have to be passed. */
+  others: readonly Point[] = [];
+  /** Meters to the right of the middle: in the tracks, or beside them. */
+  aside: number = TRAIL.tracks;
   /** Seconds since the last stroke. */
   private since = Infinity;
   /** What it still has to give, in meters per second. */
@@ -51,6 +72,30 @@ export class Strider {
     return along(this.path, this.loop ? ((at % this.length) + this.length) % this.length : at);
   }
 
+  /** The same, so many meters to the right of the middle. */
+  private spot(at: number, aside: number): Point {
+    const [a, b] = [this.point(at - 1), this.point(at + 1)];
+    const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return { x: (a.x + b.x) / 2 - ((b.z - a.z) / run) * aside, z: (a.z + b.z) / 2 + ((b.x - a.x) / run) * aside };
+  }
+
+  /** Where there is room: in the tracks on the right, in the middle, or else in the tracks on the left. */
+  private lane(): number {
+    const { ahead, behind, room } = STRIDE.pass;
+    if (tight(d => this.point(this.at + d))) return 0;
+    const { ride, at } = this;
+    const near = this.others.filter(o => distance(o, ride) < ahead + TRAIL.width);
+    if (near.length === 0) return TRAIL.tracks;
+    const free = (aside: number) => {
+      for (let d = -behind; d <= ahead; d += 1.5) {
+        const p = this.spot(at + d, aside);
+        if (near.some(o => distance(o, p) < room)) return false;
+      }
+      return true;
+    };
+    return [TRAIL.tracks, 0, -TRAIL.tracks].find(free) ?? 0;
+  }
+
   step({ left, right, pole, brake }: StrideInput, seconds: number): Stroke | null {
     const { ride } = this;
     this.since += seconds;
@@ -74,7 +119,9 @@ export class Strider {
     const { always, glide, tuck: tucked } = STRIDE.rest;
     this.energy = clamp(this.energy + seconds * (always + (this.style === 'tuck' ? tucked : this.style === 'glide' ? glide : 0)), 0, 1);
 
-    const goal = this.point(this.at + STRIDE.ahead.near + ride.speed * STRIDE.ahead.more);
+    const step = STRIDE.pass.speed * seconds;
+    this.aside += clamp(this.lane() - this.aside, -step, step);
+    const goal = this.spot(this.at + STRIDE.ahead.near + ride.speed * STRIDE.ahead.more, this.aside);
     const off = Math.atan2(goal.x - ride.x, goal.z - ride.z) - ride.heading;
     const steer = clamp(-Math.atan2(Math.sin(off), Math.cos(off)) * 4, -1, 1);
     ride.step({ steer, tuck, brake: brake || this.fast(), jump: false }, seconds);
@@ -108,7 +155,11 @@ export class Strider {
     const long = how === 'good' && kind === 'stride' ? Math.min(1, since / beat) : 1;
     this.rest = (power[kind] * fresh * long * (how === 'early' ? STRIDE.early : 1)) / Math.max(least, ride.speed);
     this.energy = Math.max(0, this.energy - cost[kind] * long * (1 + cost.climb * Math.max(0, ride.climb)) * (how === 'early' ? cost.early : 1));
-    if (what !== 'pole') this.side = what;
+    if (what === 'pole') this.polings++;
+    else {
+      this.side = what;
+      this.strokes++;
+    }
     this.style = kind;
     this.since = 0;
     return how;
@@ -136,6 +187,18 @@ export class Strider {
     const found = best.at + (f * 2 - 1) * step;
     this.at = clamp(at + clamp(found - at, -0.5, 0.5), 0, this.loop ? Infinity : this.length);
   }
+}
+
+/** Where someone sets off on a trail: in the tracks, as near to its start as there is room. Returns that spot, one ahead, and the meters along the trail. */
+export function setOff(path: PathPoint[], blocked: (p: Point) => boolean = () => false): [Point, Point, number] {
+  const spot = (at: number): Point => {
+    const [a, b] = [along(path, at), along(path, at + 2)];
+    const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return { x: a.x - ((b.z - a.z) / run) * TRAIL.tracks, z: a.z + ((b.x - a.x) / run) * TRAIL.tracks };
+  };
+  let at = 0;
+  while (blocked(spot(at)) && at < path[path.length - 1].at / 2) at += 2;
+  return [spot(at), spot(at + 9), at];
 }
 
 /** How a good racer would move. */

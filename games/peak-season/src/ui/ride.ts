@@ -4,7 +4,10 @@ import type { Tip } from '../sim/scout';
 import type { Show, Trick } from '../sim/tricks';
 import type { Input, Ride } from '../sim/ride';
 import type { Push, Start } from '../sim/start';
+import type { Strider } from '../sim/stride';
+import { STRIDE } from '../data/trail';
 import { button, el, euros, setText } from './dom';
+import { Strokes } from './strokes';
 
 type Action = 'left' | 'right' | 'tuck' | 'brake' | 'jump';
 const KEYS: Record<string, Action> = {
@@ -84,6 +87,12 @@ export class RidePanel {
   private readonly more = el('span');
   /** Fills while the edges bite, until they let go. */
   private readonly grip = el('div', 'ride-grip');
+  /** On a cross-country trail the keys are legs. */
+  private nordic = false;
+  private readonly strokes = new Strokes();
+  /** What is left in them, with a mark on each side that lights up when it is the turn of that leg. */
+  private readonly energy = el('div', 'ride-energy');
+  private readonly turns = { left: el('b'), right: el('b') };
   private readonly help = el('p', 'ride-help');
   private readonly card = el('section', 'ride-card');
   private readonly result = el('p');
@@ -134,7 +143,13 @@ export class RidePanel {
   ) {
     const meter = el('div', 'ride-speed');
     this.grip.append(el('i'));
-    meter.append(this.grip, this.speed, el('small', '', 'km/h'), this.more);
+    const left = el('div');
+    left.append(el('i'));
+    left.setAttribute('role', 'img');
+    left.setAttribute('aria-label', 'Energy');
+    this.energy.append(this.turns.left, left, this.turns.right);
+    this.energy.hidden = true;
+    meter.append(this.energy, this.grip, this.speed, el('small', '', 'km/h'), this.more);
     const stop = button('Stop skiing', actions.end, 'ride-stop');
     this.clock.append(this.watch, this.split, this.gates);
     this.clock.hidden = this.big.hidden = this.wrong.hidden = true;
@@ -169,8 +184,9 @@ export class RidePanel {
   }
 
   private press(action: Action): void {
+    if (this.nordic && !this.starting && (action === 'left' || action === 'right')) this.strokes.press(action);
     if (this.starting) {
-      if ((action === 'jump' || action === 'tuck') && !this.held.has(action)) this.pushed = true;
+      if ((action === 'jump' || action === 'tuck' || (this.nordic && action !== 'brake')) && !this.held.has(action)) this.pushed = true;
     } else if (action === 'jump' && !this.held.has('jump')) this.jumped = true;
     if (this.flying && !this.held.has(action)) this.fresh.add(action);
     this.held.add(action);
@@ -182,7 +198,10 @@ export class RidePanel {
     const action = KEYS[small];
     if (action) {
       if (down) this.press(action);
-      else this.held.delete(action);
+      else {
+        this.held.delete(action);
+        if (action === 'left' || action === 'right') this.strokes.release(action);
+      }
       return true;
     }
     if (!down) return false;
@@ -196,22 +215,34 @@ export class RidePanel {
   pointer(id: number, side: 'left' | 'right' | null, touch: boolean): void {
     if (touch) this.touch = true;
     if (!side) {
+      const was = this.fingers.get(id);
+      if (was === 'left' || was === 'right') this.strokes.release(was);
       this.fingers.delete(id);
       this.pushers.delete(id);
     } else if (this.starting || this.pushers.has(id)) {
       if (!this.pushers.has(id)) this.pushed = true;
       this.pushers.add(id);
-    } else this.fingers.set(id, side);
+    } else {
+      this.fingers.set(id, side);
+      if (this.nordic) this.strokes.press(side);
+    }
   }
 
   /** When the window loses the keyboard, nothing stays pressed. */
   release(): void {
     this.held.clear();
+    this.strokes.clear();
     this.fingers.clear();
     this.pushers.clear();
   }
 
+  /** Which leg pushed since the last question. */
+  takeStroke(): { left: boolean; right: boolean } {
+    return this.strokes.take();
+  }
+
   input(seconds: number): Input {
+    if (this.nordic) return { steer: 0, tuck: this.held.has('tuck') || this.held.has('jump'), brake: this.held.has('brake'), jump: false };
     const sides = [...this.held, ...this.fingers.values()];
     const steer = (sides.includes('right') ? 1 : 0) - (sides.includes('left') ? 1 : 0);
     this.steered = steer || this.held.has('brake') ? 0 : this.steered + seconds;
@@ -259,8 +290,12 @@ export class RidePanel {
     }
   }
 
-  restart(name: string): void {
+  restart(name: string, nordic = false): void {
     this.name = name;
+    this.nordic = nordic;
+    this.strokes.clear();
+    this.energy.hidden = !nordic;
+    this.grip.hidden = nordic;
     this.pushed = this.flying = this.aboard = false;
     this.fresh.clear();
     this.card.hidden = this.trick.hidden = this.skip.hidden = true;
@@ -360,7 +395,8 @@ export class RidePanel {
     this.clock.hidden = false;
     setText(this.watch, clockText(time));
     this.watch.classList.toggle('void', missed !== null);
-    const where = course.gates[next]?.finish ? 'Finish' : `Gate ${next + 1} of ${course.gates.length - 1}`;
+    const { laps } = course;
+    const where = laps ? (laps > 1 ? `Lap ${race.lap} of ${laps}` : 'all out') : course.gates[next]?.finish ? 'Finish' : `Gate ${next + 1} of ${course.gates.length - 1}`;
     const k = splits.length - 1;
     // At every gate against a ghost; old records only know two places on the way.
     const last = race.passed.length - 1;
@@ -414,13 +450,14 @@ export class RidePanel {
     this.card.hidden = false;
   }
 
-  update(ride: Ride, left: number | null, park = false): void {
+  update(ride: Ride, left: number | null, park = false, strider: Strider | null = null): void {
     if (this.aboard) return;
     this.pads.hidden = false;
     const flying = ride.air && ride.stunt !== null;
     if (flying !== this.flying) this.fresh.clear();
     this.flying = flying;
-    if (!this.starting) setText(this.jumpPad, flying ? 'Grab' : 'Jump');
+    if (!this.starting) setText(this.jumpPad, strider ? 'Double pole' : flying ? 'Grab' : 'Jump');
+    if (strider) this.breathe(strider);
     setText(this.brakePad, flying ? 'Backflip' : 'Brake');
     this.node.classList.toggle('touch', this.touch);
     this.grip.classList.toggle('on', ride.cut > 0.3 || ride.strain > 0.05);
@@ -428,7 +465,16 @@ export class RidePanel {
     this.grip.style.setProperty('--strain', ride.strain.toFixed(3));
     setText(this.speed, `${Math.round(ride.speed * 3.6)}`);
     setText(this.more, `${this.name}${left !== null && this.card.hidden ? `, ${Math.max(0, Math.round(left / 10) * 10)} m to go` : ''}`);
-    setText(this.help, park && !this.starting ? (this.touch ? 'Off a jump: hold a side to spin, Backflip to flip, Grab for more points. Let go before you land.' : 'Off a jump: ← → spin   ↓ backflip   ↑ front flip   hold Space to grab. Let go before you land. On a rail, ← → slides sideways.') : this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Tap a side to slide around, hold it to carve. Let go before the bar is full, or you fall.' : '← → tap to slide, hold to carve, let go before the bar is full   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
-    this.help.hidden = (!this.starting && ride.time > (park ? HELP * 2 : HELP)) || !this.card.hidden;
+    setText(this.help, strider && !this.starting ? (this.touch ? 'Tap left and right in turn, in rhythm. Hold Double pole for both arms, or to tuck.' : '← → in turn, in rhythm   ↑ double pole, tuck downhill   ↓ brake   R again   Esc stop') : park && !this.starting ? (this.touch ? 'Off a jump: hold a side to spin, Backflip to flip, Grab for more points. Let go before you land.' : 'Off a jump: ← → spin   ↓ backflip   ↑ front flip   hold Space to grab. Let go before you land. On a rail, ← → slides sideways.') : this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Tap a side to slide around, hold it to carve. Let go before the bar is full, or you fall.' : '← → tap to slide, hold to carve, let go before the bar is full   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
+    this.help.hidden = (!this.starting && ride.time > (park || strider ? HELP * 2 : HELP)) || !this.card.hidden;
+  }
+
+  /** The bar of energy, and whose turn it is. */
+  private breathe({ energy, side, ready, style }: Strider): void {
+    this.energy.style.setProperty('--left', energy.toFixed(3));
+    this.energy.classList.toggle('tired', energy < STRIDE.tired);
+    const now = ready && !this.starting && style !== 'tuck';
+    this.turns.left.classList.toggle('now', now && side > 0);
+    this.turns.right.classList.toggle('now', now && side < 0);
   }
 }

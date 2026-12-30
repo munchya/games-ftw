@@ -16,10 +16,12 @@ import { Night } from './sim/night';
 import { Resort, type Saved, type SlopeState, STEP, villageOf } from './sim/resort';
 import { CROWD } from './data/guests';
 import { RIDE } from './data/ride';
-import { BOARDS, SKIS } from './data/brands';
+import { BOARDS, NORDIC_SKIS, SKIS } from './data/brands';
+import { STRIDE } from './data/trail';
+import { setOff, Strider } from './sim/stride';
 import { COUNTDOWN, LEVEL_NAMES, type LevelName, LEVELS, type RaceKind, RACES, START } from './data/race';
 import { raceKind, raceSlope } from './sim/events';
-import { cleanRun, courseOn, gridOf, type InTheWay, type Placed, Race, rivalFor, standings, startHill } from './sim/race';
+import { cleanRun, courseOn, gridOf, type InTheWay, type Placed, Race, rivalFor, standings, startHill, trailCourse } from './sim/race';
 import { type Tip, Scout } from './sim/scout';
 import { Recorder, type Track } from './sim/track';
 import { medalFor, medalPoints, Show, trickOf } from './sim/tricks';
@@ -63,7 +65,7 @@ import { cap } from './view/grain';
 import { finished, Ride, rideWorld, startOf } from './sim/ride';
 import { place, RidePanel } from './ui/ride';
 import { CourseView } from './view/course';
-import { clothesFor, player, type Stance } from './view/riders';
+import { clothesFor, nordic, player, type Stance } from './view/riders';
 import { Ghost } from './view/ghost';
 import { Podium } from './view/podium';
 import type { Look } from './view/riders';
@@ -171,10 +173,12 @@ class Session {
   private readonly nightlife: NightlifeView;
   private readonly townlife: TownlifeView;
   /** The player's own way down a slope. */
-  private riding: { ride: Ride; view: RideView; panel: RidePanel; slope: number; gear: Gear; before: { speed: number; paused: boolean }; done: boolean; airborne: boolean; falls: number; close: CloseUp; contest: Contest | null; lost?: boolean; up: Up | null; scout: Scout; show: Show | null; again(): void } | null = null;
+  private riding: { ride: Ride; view: RideView; panel: RidePanel; slope: number; gear: Gear; before: { speed: number; paused: boolean }; done: boolean; airborne: boolean; falls: number; close: CloseUp; contest: Contest | null; lost?: boolean; up: Up | null; scout: Scout;
+    /** On a cross-country trail: who moves the skis, and how many meters along it the lap ends. */
+    strider: Strider | null; goal: number; show: Show | null; again(): void } | null = null;
   private readonly trail: TrailView;
   private readonly solids: Solids;
-  private liked = readGear(storage, SKIS.length, BOARDS.length);
+  private liked = readGear(storage, SKIS.length, BOARDS.length, NORDIC_SKIS.length);
   /** Clean runs by the computer, which take a moment to work out. */
   private readonly pars = new Map<string, Track | null>();
   /** False for the resort shown behind the start screen, which must not be saved. */
@@ -250,15 +254,22 @@ class Session {
     root.append(this.hud.node);
   }
 
-  /** Down a slope on the player's own skis. The resort goes on around them. */
+  /** What the player wears, with the skis they like. */
+  private wears(gear: Gear, more: { bib?: number; long?: number } = {}): Look {
+    const { ski, board, nordic } = this.liked;
+    return player({ ski: gear === 'nordic' ? nordic : ski, board, nordic: gear === 'nordic', ...more });
+  }
+
+  /** Down a slope or around a trail on the player's own skis. The resort goes on around them. */
   startRide(id: number, gear: Gear, kind?: RaceKind, level: LevelName = [...LEVEL_NAMES].reverse().find(l => this.resort.unlocked(l))!): void {
     const { resort, mountain, hud, loop } = this;
-    const slope = resort.slopes.find(s => s.id === id);
+    const slope = resort.runOf(id);
     if (!slope || slope.closed > 0) return;
+    const trail = slope.use === 'trail';
     const before = this.riding?.before ?? { speed: loop.speed, paused: loop.paused };
     const panel = this.riding?.panel ?? new RidePanel(slope.name, { again: () => this.riding?.again(), end: () => this.endRide(), skip: () => this.arrive() });
     const { skis } = kind ? RACES[kind] : { skis: undefined };
-    const view = new RideView(resort.terrain, gear, player({ ...this.liked, ...(skis ? { bib: 0, long: skis.length } : {}) }));
+    const view = new RideView(resort.terrain, gear, this.wears(gear, skis ? { bib: 0, long: skis.length } : {}));
     this.riding?.view.end();
     this.endContest();
     this.events.skier = { slope: id, racing: kind !== undefined };
@@ -266,7 +277,7 @@ class Session {
     this.tools.choose(null);
     hud.select(null);
     hud.node.hidden = true;
-    panel.restart(slope.name);
+    panel.restart(slope.name, trail);
     root.append(panel.node);
     this.group.add(mark(view.group, 'soft'));
     mountain.resize(TREES);
@@ -286,7 +297,7 @@ class Session {
       const other = close.people.find(o => distance(o, p) < RIDE.person);
       return other ? { x: other.x, z: other.z, r: RIDE.person + 0.3, person: other.id } : null;
     };
-    const course = kind === 'slalom' || kind === 'downhill' ? courseOn(slope, kind, towers) : null;
+    const course = kind === 'slalom' || kind === 'downhill' ? courseOn(slope, kind, towers) : kind ? trailCourse(slope, kind) : null;
     if (this.events.sync()) this.version = -1;
     this.slopes.update(0, CLOSE, false, this.night.dark);
     this.trails.update(0, CLOSE, false, this.night.dark);
@@ -299,9 +310,13 @@ class Session {
     }
     const crew = gates?.house?.people.map(({ matrix }) => ({ x: matrix.elements[12] / SCALE, z: matrix.elements[14] / SCALE, r: RIDE.person })) ?? [];
     const plain = rideWorld(resort, p => someone(p) ?? crew.find(c => distance(c, p) < c.r) ?? mountain.obstacle(p) ?? this.solids.hit(p), kickers);
-    const hill = course && startHill(course, resort.terrain);
+    const hill = course && !trail && startHill(course, resort.terrain);
     const world = hill ? { ...plain, ramp: (p: Point) => Math.max(plain.ramp(p), hill(p)) } : plain;
-    const ride = new Ride(world, ...(course ? gridOf(course) : startOf(slope, p => plain.obstacle(p) !== null)), skis ?? { turn: 1, drag: 1, edging: 1, carves: gear !== 'sledge' });
+    const blocked = (p: Point) => plain.obstacle(p) !== null;
+    const [from, toward, at] = course ? [...gridOf(course), course.start] as const : trail ? setOff(slope.path, blocked) : [...startOf(slope, blocked), 0] as const;
+    const ride = new Ride(world, from, toward, skis ?? (trail ? STRIDE.skis : { turn: 1, drag: 1, edging: 1, carves: gear !== 'sledge' }));
+    const strider = trail ? new Strider(ride, course?.path ?? slope.path, at) : null;
+    view.strider = strider;
     let contest: Contest | null = null;
     const again = () => this.startRide(id, gear, kind, level);
     if (course && kind && gates) {
@@ -313,15 +328,15 @@ class Session {
       const rival = rivalFor(field, best?.time ?? null);
       const own = best && readGhost(storage, this.slot, `${id}-${kind}`, best.time);
       const ghosts = [
-        ...(own ? [new Ghost(resort.terrain, 'Your best', own, own.time, 0x1f8fe8)] : []),
-        ...(rival && par ? [new Ghost(resort.terrain, rival.name, par, rival.time, 0xff8412)] : []),
+        ...(own ? [new Ghost(resort.terrain, 'Your best', own, own.time, 0x1f8fe8, trail)] : []),
+        ...(rival && par ? [new Ghost(resort.terrain, rival.name, par, rival.time, 0xff8412, trail)] : []),
       ];
       this.group.add(...ghosts.map(g => g.group));
       const compare = own ? { gates: own.gates, whose: 'your best' } : !best && rival && par ? { gates: par.gates.map(t => (t * rival.time) / par.time), whose: rival.name.replace(/^The /, 'the ') } : null;
-      contest = { race: new Race(course, ride), view: gates, wait: COUNTDOWN, start: new Start(ride), pressed: false, par, level, field, ghosts, compare, film: new Recorder(), clock: 0, home: 0, stopped: false, winners: null, podium: null };
+      contest = { race: new Race(course, ride, strider && (() => strider.at)), view: gates, wait: COUNTDOWN, start: new Start(ride), pressed: false, par, level, field, ghosts, compare, film: new Recorder(), clock: 0, home: 0, stopped: false, winners: null, podium: null };
       this.sound.cue('beep');
     }
-    this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest, up: null, scout: new Scout(), show: slope.use === 'park' ? new Show() : null, again };
+    this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest, up: null, strider, goal: slope.length, scout: new Scout(), show: slope.use === 'park' ? new Show() : null, again };
     // Everything on the map moves faster than in real life. Next to a skier that would look wrong.
     loop.speed = 1 / CROWD.timeScale;
     loop.paused = false;
@@ -355,6 +370,18 @@ class Session {
   /** What can be done after a run: up again, or back. */
   private ways(slope: SlopeState): Choice[] {
     const { resort, night } = this;
+    if (slope.use === 'trail') {
+      const on = () => {
+        const { riding } = this;
+        // After a race the others are there again, so it begins anew.
+        if (!riding || riding.contest || !riding.strider) return this.startRide(slope.id, 'nordic');
+        riding.goal = (Math.floor(riding.strider.at / slope.length) + 1) * slope.length;
+        riding.done = false;
+        riding.falls = riding.ride.falls = riding.ride.time = riding.ride.top = 0;
+        riding.panel.restart(slope.name, true);
+      };
+      return [{ text: 'Another lap', go: on, main: true }, { text: 'Back to the resort', go: () => this.endRide() }];
+    }
     const end = slope.path[slope.path.length - 1];
     const lifts = night.active || night.closing ? [] : resort.lifts
       .filter(l => l.broken === null && distance(l.bottom, end) < NEAR_LIFT && this.slopesFrom(l.top).length > 0)
@@ -456,8 +483,9 @@ class Session {
 
   /** Who else is on a slope when the player starts. */
   private company(slope: SlopeState): Company {
-    const skiing = this.night.active || this.night.closing ? [] : this.resort.guests.filter(g => g.doing === 'skiing' && g.edge?.kind === 'ski');
-    return new Company(slope.length, skiing.filter(g => g.edge?.kind === 'ski' && g.edge.slope === slope).length, skiing.length);
+    const trail = slope.use === 'trail';
+    const skiing = this.night.active || this.night.closing ? [] : this.resort.guests.filter(g => g.doing === 'skiing' && g.edge?.kind === 'ski' && (g.edge.slope.use === 'trail') === trail);
+    return new Company(slope.length, skiing.filter(g => g.edge?.kind === 'ski' && g.edge.slope === slope).length, skiing.length, Math.random, trail);
   }
 
   private snapshot(): Before {
@@ -502,20 +530,22 @@ class Session {
     const { riding, sound, resort } = this;
     if (!riding) return;
     if (riding.up) return this.rise(riding.up, seconds, dark);
-    const { ride, view, panel, contest, show } = riding;
+    const { ride, view, panel, contest, show, strider } = riding;
     // First the skier glides out behind the finish. Only then, somewhere they no longer are, comes the podium.
     if (contest?.winners && !contest.podium && contest.home > CEREMONY.least && (contest.stopped || contest.home > CEREMONY.most)) {
       contest.podium = new Podium(resort.terrain, contest.race.course, contest.winners);
       this.group.add(mark(contest.podium.group, 'soft'));
     }
     const party = contest?.podium ?? null;
-    const slope = resort.slopes.find(s => s.id === riding.slope);
+    const slope = resort.runOf(riding.slope);
     const input = panel.input(seconds);
+    const legs = panel.takeStroke();
     // Behind the finish racers stop by themselves.
     if (party || (contest?.stopped && (contest.winners || (!input.tuck && !input.steer)))) input.brake = true;
     else if (contest?.race.done && !contest.stopped) {
       const { path, finish } = contest.race.course;
-      const left = finish + RUNOUT.long - closest(path, ride).at;
+      const left = finish + RUNOUT.long - (strider?.at ?? closest(path, ride).at);
+      legs.left = legs.right = false;
       input.tuck = false;
       input.brake = ride.speed ** 2 / (2 * RUNOUT.brake) >= left;
       contest.stopped = contest.home > 1 && ride.speed < 0.5;
@@ -545,13 +575,17 @@ class Session {
     const waiting = contest !== null && !contest.start.left;
     this.solids.look(ride);
     // Nobody races on into the lift.
-    const slower = riding.done && !contest && !input.tuck && !input.steer ? Math.exp(-seconds * 2.2) : 1;
+    const slower = riding.done && !contest && !input.tuck && !input.steer && (!strider || strider.style === 'glide') ? Math.exp(-seconds * 2.2) : 1;
     ride.vx *= slower;
     ride.vz *= slower;
     // Small steps, so nobody passes through a tree between two pictures.
     const steps = Math.max(1, Math.ceil(seconds * 120));
+    if (strider) strider.others = riding.close.people;
     for (let i = 0; i < steps && !waiting; i++) {
-      ride.step({ ...input, jump: input.jump && i === 0 }, seconds / steps);
+      if (strider) {
+        const stroke = strider.step({ left: legs.left && i === 0, right: legs.right && i === 0, pole: input.tuck, brake: input.brake }, seconds / steps);
+        if (stroke) sound.cue(stroke === 'pole' ? 'pole' : stroke === 'good' || stroke === 'late' ? 'glide' : 'scrape');
+      } else ride.step({ ...input, jump: input.jump && i === 0 }, seconds / steps);
       contest?.race.step(ride, seconds / steps);
       if (contest && !contest.race.done) contest.film.note(ride, contest.race.time);
     }
@@ -584,6 +618,7 @@ class Session {
     const { close } = riding;
     close.at = { x: ride.x, z: ride.z };
     close.clock += seconds;
+    close.me = strider && { at: strider.at % (slope?.length ?? 1), speed: ride.speed, aside: strider.aside };
     close.people.length = 0;
     close.spray = (x, z, outX, outZ, strong) => view.other(x, z, outX, outZ, strong, seconds);
     view.hidden = party !== null;
@@ -602,13 +637,14 @@ class Session {
       panel.tag(ghost.name, ghost.tint, at && this.stage.toScreen(at));
     }
     if (contest) riding.done = contest.race.done;
-    else if (slope && !riding.done && finished(slope, ride)) {
+    else if (slope && !riding.done && (strider ? strider.at >= riding.goal : finished(slope, ride))) {
       riding.done = true;
       this.wrapUp(slope);
     }
     if (show) panel.showing(show, seconds, slope ? medalPoints(slope.length) : null);
     const near = slope && closest(slope.path, ride);
-    panel.update(ride, slope && near && near.away < slope.width * 1.5 ? (contest?.race.course.finish ?? slope.length) - near.at : null, show !== null);
+    const left = strider ? (contest?.race.course.finish ?? riding.goal) - strider.at : slope && near && near.away < slope.width * 1.5 ? (contest?.race.course.finish ?? slope.length) - near.at : null;
+    panel.update(ride, left, show !== null, strider);
   }
 
   /** The end of a run that was no race: points, what the player noticed, and where to go next. */
@@ -676,10 +712,14 @@ class Session {
       panel.raced({ race, best: old, record, table, level, prize, news }, ride);
       const next = medal ? LEVEL_NAMES[LEVEL_NAMES.indexOf(level) + 1] : undefined;
       const [again, ...others] = [{ text: 'Race again', go: () => this.riding?.again(), main: !next }, ...this.ways(slope).filter(w => w.text !== 'Skip to the top').map(w => ({ ...w, main: false }))];
-      panel.offer([...(next ? [{ text: `On to the ${LEVELS[next].name}`, go: () => this.startRide(slope.id, 'skis', kind, next), main: true }] : []), again, ...others]);
+      panel.offer([...(next ? [{ text: `On to the ${LEVELS[next].name}`, go: () => this.startRide(slope.id, this.riding!.gear, kind, next), main: true }] : []), again, ...others]);
       if (medal) {
-        const wears = (name: string, i: number) => ({ ...clothesFor([...name].reduce((sum, c) => sum * 31 + c.charCodeAt(0), i) % 997), bib: (i + 1) % 3 });
-        contest.winners = table.slice(0, 3).map((p, i) => (p.you ? player({ ...this.liked, bib: 0 }) : wears(p.name, i)));
+        const { gear } = this.riding!;
+        const wears = (name: string, i: number) => {
+          const usual = clothesFor([...name].reduce((sum, c) => sum * 31 + c.charCodeAt(0), i) % 997);
+          return { ...(gear === 'nordic' ? nordic(usual) : usual), bib: (i + 1) % 3 };
+        };
+        contest.winners = table.slice(0, 3).map((p, i) => (p.you ? this.wears(gear, { bib: 0 }) : wears(p.name, i)));
         panel.stepAside();
       }
     }

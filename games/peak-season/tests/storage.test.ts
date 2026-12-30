@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { Resort } from '../src/sim/resort';
 import { euros } from '../src/ui/dom';
-import { markPlaying, readGhost, readGraphics, readMountain, readSave, readWon, slotOf, type Store, wasPlaying, writeGhost, writeGraphics, writeMountain, writeSave, writeWon } from '../src/ui/storage';
+import { markPlaying, readGear, readGhost, readGraphics, readMountain, readSave, readWon, slotOf, type Store, wasPlaying, writeGear, writeGhost, writeGraphics, writeMountain, writeSave, writeWon } from '../src/ui/storage';
 import { ramp } from './helpers';
 
 function memory(first: string | null = null): () => Store {
@@ -125,4 +125,13 @@ test('the graphics setting is remembered, and anything else counts as automatic'
   const none = () => { throw new Error('no storage'); };
   expect(readGraphics(none)).toBe('auto');
   expect(() => writeGraphics(none, 'high')).not.toThrow();
+});
+
+test('remembers the skis for trails, and reads what was kept before there were any', () => {
+  const store = memory('{"ski":2,"board":1}');
+  expect(readGear(store, 8, 4, 6)).toEqual({ ski: 2, board: 1, nordic: 0 });
+  writeGear(store, { ski: 2, board: 1, nordic: 5 });
+  expect(readGear(store, 8, 4, 6)).toEqual({ ski: 2, board: 1, nordic: 5 });
+  expect(readGear(store, 8, 4, 5).nordic).toBe(0);
+  expect(readGear(memory('nonsense'), 8, 4, 6)).toEqual({ ski: 0, board: 0, nordic: 0 });
 });

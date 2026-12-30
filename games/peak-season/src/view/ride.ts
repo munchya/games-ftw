@@ -5,6 +5,8 @@ import type { Terrain } from '../sim/terrain';
 import { Crowd, SLEDGER } from './figures';
 import { FALLS, fallPose, type FallKind, pickFall } from './falls';
 import { type Carve, Carver } from '../people/carving';
+import { Legs } from '../people/legs';
+import type { Strider } from '../sim/stride';
 import { type Look, Riders, type Stance } from './riders';
 import { LIFE } from './skiers';
 import { ABOVE } from './slopes';
@@ -15,7 +17,7 @@ import { Steady } from './steady';
 import { dot } from './weather';
 import { dispose, SCALE } from './world';
 
-export type Gear = 'skis' | 'board' | 'sledge';
+export type Gear = 'skis' | 'board' | 'sledge' | 'nordic';
 
 /** How large people, chairs and poles are while the player skis: about as large as in real life. Seen from above they are drawn much larger. */
 export const CLOSE = 0.2;
@@ -125,6 +127,15 @@ export class RideView {
   private carve: Carve | null = null;
   /** Meters to the next gate of a course. */
   gate = Infinity;
+  /** Who moves the skier on a cross-country trail, with their legs and with both arms. */
+  strider: Strider | null = null;
+  private readonly legs = new Legs();
+  private readonly arms = new Legs();
+  /** Pushes with both poles at the start of a race, before the strider took over. */
+  private pushes = 0;
+  /** How often both arms pushed, and how far they are in the pose for it. */
+  private sent = 0;
+  private armed = 0;
   private air = 0;
   /** How far the arms are in the pose for pushing, and how far back they are. */
   private poling = 0;
@@ -178,7 +189,7 @@ export class RideView {
 
   /** How far the feet are from the line of travel, in meters to the left. */
   get aside(): number {
-    return this.gear === 'sledge' ? 0 : ((this.carve?.feet ?? 0) * LIFE) / SCALE;
+    return this.gear === 'sledge' || this.gear === 'nordic' ? 0 : ((this.carve?.feet ?? 0) * LIFE) / SCALE;
   }
 
   /** `others` draws everyone else, once the player is in place. */
@@ -191,8 +202,10 @@ export class RideView {
     // Stopping means turning the skis across.
     if (Math.abs(ride.edge) > 0.15) this.side = -Math.sign(ride.edge);
     const near = (rate: number) => 1 - Math.exp(-seconds * rate);
-    this.yaw += ((ride.braking ? this.side * 1.05 : 0) - this.yaw) * near(9);
-    this.low += ((ride.tucked ? 1 : ride.braking ? 0.42 : 0.16 + Math.abs(ride.edge) * 0.2 + ride.ground.bumps * 0.15) - this.low) * near(7);
+    const nordic = this.gear === 'nordic';
+    // Without edges they brake in a plow.
+    this.yaw += ((ride.braking && !nordic ? this.side * 1.05 : 0) - this.yaw) * near(9);
+    this.low += ((nordic ? (ride.tucked ? 1 : ride.braking ? 0.2 : 0) : ride.tucked ? 1 : ride.braking ? 0.42 : 0.16 + Math.abs(ride.edge) * 0.2 + ride.ground.bumps * 0.15) - this.low) * near(7);
     this.air += ((ride.air && ride.y - terrain.height(x, z) - ride.ramp > 0.35 ? 1 : 0) - this.air) * near(8);
     this.poling += ((ride.poles === null || ride.air || ride.fallen > 0 ? 0 : 1) - this.poling) * near(ride.poles?.count === 0 ? 60 : 9);
     const { poles } = ride;
@@ -226,11 +239,12 @@ export class RideView {
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, sledge ? carve.lean * 0.4 : 0, 'YXZ'));
     const spot = new THREE.Vector3(x, y, z);
     let stance: Stance = { gear: this.gear === 'board' ? 'board' : 'skis', low: this.low, lean: carve.lean, carve, bank: this.bank, air: this.air, time: ride.time, stroke: this.stroke, poling: this.poling < 0.02 ? 0 : this.poling, push: { phase, count: poles?.count ?? 0, wind: poles?.wind ?? 0, tips: this.tips } };
+    if (nordic) stance = this.stride(ride, carve.lean, seconds, lift);
     if (ride.fallen > 0) {
       const { crash } = ride;
       if (this.fall?.count !== ride.falls) {
-        const kind = (this.lastFall = pickFall(crash.reason, crash.speed, this.gear !== 'skis', Math.random(), this.lastFall));
-        this.fall = { kind, side: Math.random() < 0.5 ? -1 : 1, count: ride.falls, loose: this.gear === 'skis' ? this.shed(FALLS[kind].loses, ride, spot, turn) : [] };
+        const kind = (this.lastFall = pickFall(crash.reason, crash.speed, this.gear !== 'skis' && !nordic, Math.random(), this.lastFall));
+        this.fall = { kind, side: Math.random() < 0.5 ? -1 : 1, count: ride.falls, loose: this.gear === 'skis' || nordic ? this.shed(FALLS[kind].loses, ride, spot, turn) : [] };
         this.yaw = this.air = 0;
         this.carver = new Carver();
       }
@@ -273,6 +287,27 @@ export class RideView {
     this.riders.end();
     this.throwSnow(ride, seconds, lift);
     this.spray.update(seconds, dark);
+  }
+
+  /** On a trail: one leg after the other, both poles, or a tuck. */
+  private stride(ride: Ride, lean: number, seconds: number, lift: number): Stance {
+    const { strider, legs, arms } = this;
+    const { poles } = ride;
+    if (poles) this.pushes = poles.count;
+    const both = this.pushes + (strider?.polings ?? 0);
+    const poling = strider?.style === 'pole';
+    legs.step(strider?.strokes ?? 0, poling || poles ? 2 : (strider?.phase ?? 2), seconds);
+    arms.step(both, poles?.count ? poles.phase : poling ? strider!.phase : 2, seconds);
+    this.armed += ((poles || poling ? 1 : 0) - this.armed) * (1 - Math.exp(-seconds * 9));
+    if (both > this.sent && !poles) {
+      this.tips = 0.2;
+      this.dig(ride, lift);
+    }
+    this.sent = both;
+    return {
+      gear: 'nordic', low: Math.max(this.low, (poles?.wind ?? 0) * 0.25), lean: lean * 0.8, bank: this.bank, time: ride.time, wedge: ride.braking ? Math.min(1, this.low / 0.2) : 0,
+      stride: { phase: legs.phase, side: legs.side, much: 1 - this.low }, poling: this.armed < 0.02 ? 0 : this.armed * (1 - this.low), push: { phase: arms.phase, count: both, wind: 0, tips: 0 },
+    };
   }
 
   /** Nobody skis: only `others` are there, and the player, if a place for them on a lift is given. */
@@ -584,5 +619,5 @@ export class TrailView {
   }
 }
 
-/** Sledges have their own runs, which are too narrow for skis. */
-export const gearFor = (use: string): Gear[] => (use === 'sledge' ? ['sledge'] : ['skis', 'board']);
+/** Sledges have their own runs, which are too narrow for skis, and trails have tracks for long, thin ones. */
+export const gearFor = (use: string): Gear[] => (use === 'sledge' ? ['sledge'] : use === 'trail' ? ['nordic'] : ['skis', 'board']);

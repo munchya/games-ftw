@@ -7,6 +7,7 @@ import { along, type PathPoint } from './slope';
 import { Start } from './start';
 import { pace as skier, Strider } from './stride';
 import type { Point, Terrain } from './terrain';
+import { TRAIL } from '../data/trail';
 import { Recorder, type Track } from './track';
 
 /** A place on a slope: the unit vectors downhill (f) and to the right (r) of someone who skis there. */
@@ -44,6 +45,8 @@ export interface Course {
   path: PathPoint[];
   start: number;
   finish: number;
+  /** How often it goes around a trail. */
+  laps?: number;
   /** In the order they are passed; the last one is the finish. */
   gates: Gate[];
   /** Meters to the right of the middle that the line painted on the snow runs at. */
@@ -143,7 +146,7 @@ export function trailCourse({ path, length }: Pick<TrailState, 'path' | 'length'
   const add = (at: number, finish = false) => gates.push({ ...frame(way, at), at, from: -width / 2, to: width / 2, poles: [], side: 0, color: 'red', finish });
   for (let at = start + gap[0]; at < finish - gap[0] / 4; at += gap[0]) add(at);
   add(finish, true);
-  return { kind, path: way, start, finish, gates, line: () => 0 };
+  return { kind, path: way, start, finish, laps, gates, line: () => TRAIL.tracks };
 }
 
 /** The spot on a course a bit to the right of the middle. */
@@ -153,7 +156,7 @@ export function spotOn(path: PathPoint[], at: number, aside: number): Frame {
 }
 
 /** Where a racer waits, and which way they look. */
-export const gridOf = ({ path, start, line }: Course): [Point, Point] => [along(path, start), spotOn(path, start + 9, line(start + 9))];
+export const gridOf = ({ path, start, line }: Course): [Point, Point] => [spotOn(path, start, line(start)), spotOn(path, start + 9, line(start + 9))];
 
 const ease = (from: number, to: number, v: number): number => {
   const f = Math.min(1, Math.max(0, (v - from) / (to - from)));
@@ -209,6 +212,12 @@ export class Race {
   ) {
     this.last = { x: start.x, z: start.z };
     this.was = progress?.() ?? 0;
+  }
+
+  /** Which lap it is, counted from 1. */
+  get lap(): number {
+    const { finish, laps = 1 } = this.course;
+    return Math.min(laps, Math.floor((this.was / finish) * laps + 1e-6) + 1);
   }
 
   /** Call after each small step of the skier. */

@@ -15,7 +15,7 @@ const HALF = TRAIL.width / 2;
 /** Meters over which the snow beside a trail runs out. */
 const SOFT = 0.9;
 /** Meters from the middle to each pair of tracks, and from there to each ski. */
-export const TRACKS = { away: 2.9, ski: 0.13 };
+export const TRACKS = { away: TRAIL.tracks, ski: 0.13 };
 /** About how many meters of trail one picture of its snow covers. A whole number of them fits. */
 const LONG = 16;
 /** Meters between two posts. */

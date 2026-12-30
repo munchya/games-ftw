@@ -6,7 +6,7 @@ import { type Joints, onBack, solve, type Stance } from '../people/pose';
 import { near } from './grain';
 
 export type { Stance };
-export { type Clothes, type Look, lookFor as clothesFor, player } from '../people/looks';
+export { type Clothes, type Look, lookFor as clothesFor, nordic, player } from '../people/looks';
 
 /** What hangs in front of someone's chest: where it is, and which way it is turned. */
 export const chestOf = (root: THREE.Matrix4, joints: Joints, size: number): THREE.Matrix4 =>

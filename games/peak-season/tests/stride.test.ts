@@ -6,7 +6,8 @@ import { closest } from '../src/sim/network';
 import { Resort } from '../src/sim/resort';
 import { Ride, type RideWorld, rideWorld } from '../src/sim/ride';
 import { along, type PathPoint, smoothPath } from '../src/sim/slope';
-import { pace, type StrideInput, Strider, type Stroke } from '../src/sim/stride';
+import { pace, setOff, type StrideInput, Strider, type Stroke } from '../src/sim/stride';
+import { distance } from '../src/sim/terrain';
 import { ramp, real } from './helpers';
 import { LOOPS } from './trails';
 
@@ -184,5 +185,68 @@ describe('striding', () => {
       last = strider.at;
     }
     expect(strider.at).toBeGreaterThanOrEqual(length * 2);
+  });
+
+  describe('and others', () => {
+    /** Meters to the right of the middle. The trail runs toward +z, so right is -x. */
+    const aside = (s: Strider) => 2500 - s.ride.x;
+    const setup = () => {
+      const strider = on(-0.0001);
+      go(strider, 12, rhythm);
+      return strider;
+    };
+
+    it('skis in the tracks on the right', () => {
+      expect(aside(setup())).toBeCloseTo(TRAIL.tracks, 1);
+    });
+
+    it('passes someone slower in the middle, and comes back into the tracks', () => {
+      const strider = setup();
+      const other = { x: 2500 - TRAIL.tracks, z: strider.ride.z + 40 };
+      strider.others = [other];
+      let [near, middle] = [Infinity, Infinity];
+      for (let i = 0; i < 60 * 20; i++) {
+        other.z += 3 * DT;
+        strider.step(pace(strider), DT);
+        near = Math.min(near, distance(strider.ride, other));
+        middle = Math.min(middle, Math.abs(aside(strider)));
+      }
+      expect(strider.ride.z).toBeGreaterThan(other.z + 20);
+      expect(near).toBeGreaterThan(1.8);
+      expect(middle).toBeLessThan(0.6);
+      expect(aside(strider)).toBeCloseTo(TRAIL.tracks, 1);
+    });
+
+    it('takes the tracks on the left when the middle is taken, too', () => {
+      const strider = setup();
+      const others = [TRAIL.tracks, 0].map(a => ({ x: 2500 - a, z: strider.ride.z + 30 }));
+      strider.others = others;
+      let near = Infinity;
+      for (let i = 0; i < 60 * 12; i++) {
+        for (const o of others) o.z += 3 * DT;
+        strider.step(pace(strider), DT);
+        near = Math.min(near, ...others.map(o => distance(strider.ride, o)));
+      }
+      expect(near).toBeGreaterThan(1.8);
+    });
+  });
+
+  it('counts the strokes of legs and of poles', () => {
+    const strider = on(0);
+    const legs = go(strider, 10, rhythm).strokes.length;
+    expect(strider.strokes).toBe(legs);
+    const poles = go(strider, 10, poling).strokes.length;
+    expect([strider.strokes, strider.polings]).toEqual([legs, poles]);
+  });
+
+  it('sets off in the tracks, where nothing stands in the way', () => {
+    const { path } = { path: smoothPath([{ x: 2500, z: 300 }, { x: 2500, z: 4700 }]) };
+    const [free, ahead, at] = setOff(path);
+    expect(at).toBe(0);
+    expect(free.x).toBeCloseTo(2500 - TRAIL.tracks, 3);
+    expect(ahead.z).toBeGreaterThan(free.z + 5);
+    const [, , later] = setOff(path, p => p.z < 320);
+    expect(later).toBeGreaterThanOrEqual(20);
+    expect(later).toBeLessThan(24);
   });
 });

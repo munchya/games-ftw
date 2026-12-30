@@ -121,18 +121,19 @@ export function writeMountain(store: () => Store, id: MountainId): void {
 }
 
 const GEAR = 'peak-season.gear';
-/** Which skis and which board the player likes, counted in the lists of brands. */
+/** Which skis, for slopes and for trails, and which board the player likes, counted in the lists of brands. */
 export interface Liked {
   ski: number;
   board: number;
+  nordic: number;
 }
-export function readGear(store: () => Store, skis: number, boards: number): Liked {
+export function readGear(store: () => Store, skis: number, boards: number, nordics: number): Liked {
   try {
-    const { ski, board } = JSON.parse(store().getItem(GEAR) ?? '{}') as Partial<Liked>;
+    const { ski, board, nordic } = JSON.parse(store().getItem(GEAR) ?? '{}') as Partial<Liked>;
     const known = (n: number | undefined, count: number) => (Number.isInteger(n) && n! >= 0 && n! < count ? n! : 0);
-    return { ski: known(ski, skis), board: known(board, boards) };
+    return { ski: known(ski, skis), board: known(board, boards), nordic: known(nordic, nordics) };
   } catch {
-    return { ski: 0, board: 0 };
+    return { ski: 0, board: 0, nordic: 0 };
   }
 }
 export function writeGear(store: () => Store, liked: Liked): void {

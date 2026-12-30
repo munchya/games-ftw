@@ -46,7 +46,7 @@ export const RACES: Record<RaceKind, RaceSpec> = {
     skis: { turn: 1, drag: 0.98, edging: 1.1, length: 2.15 },
   },
   sprint: {
-    name: 'Sprint', hint: 'One fast lap, all out', least: TRAIL.least, most: 1200, gap: [250, 250], width: TRAIL.width, aside: [0, 0],
+    name: 'Sprint', hint: '1.2 km at most, all out', least: TRAIL.least, most: 1200, gap: [250, 250], width: TRAIL.width, aside: [0, 0],
     skis: { ...STRIDE.skis, length: 1.95 },
   },
   distance: {

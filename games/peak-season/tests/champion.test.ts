@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { LEVEL_NAMES, LEVELS, RACES } from '../src/data/race';
 import { cleanRun, courseOn, gridOf, rivalFor, standings } from '../src/sim/race';
-import { cupKey, Resort } from '../src/sim/resort';
+import { cupKey, Resort, type SlopeState } from '../src/sim/resort';
 import { rideWorld } from '../src/sim/ride';
 import { Scout } from '../src/sim/scout';
 import { Ride } from '../src/sim/ride';
 import { isTrack, trackAt } from '../src/sim/track';
-import { ramp } from './helpers';
+import { ramp, real } from './helpers';
+import { LOOPS } from './trails';
 
 function open(): Resort {
   const resort = new Resort(ramp(0.25), { x: 2000, z: 3900 }, 3);
@@ -91,8 +92,7 @@ describe('races', () => {
 });
 
 describe('tips after a run', () => {
-  const ski = (resort: Resort) => {
-    const [slope] = resort.slopes;
+  const ski = (resort: Resort, slope: SlopeState = resort.slopes[0]) => {
     const ride = new Ride(rideWorld(resort, () => null), slope.path[2], slope.path[4], RACES.downhill.skis);
     const scout = new Scout();
     for (let i = 0; i < 600; i++) {
@@ -116,5 +116,20 @@ describe('tips after a run', () => {
   test('say nothing after a moment', () => {
     const resort = open();
     expect(new Scout().tips(resort, resort.slopes[0])).toEqual([]);
+  });
+  test('on a trail, only suggest what trails can have', () => {
+    const { mountain, terrain, land } = real('kopaonik');
+    const resort = new Resort(terrain, mountain.village, 1, 'bluebird', { mountain, land });
+    resort.addTrail(LOOPS.kopaonik.map(([x, z]) => ({ x, z })));
+    const [trail] = resort.trails;
+    const all = [120, 5].flatMap(snow => {
+      resort.weather.restore({ sky: 'sunny', left: 1e6, snow, luck: 1 });
+      resort.ruin(trail, 0.7);
+      trail.skiers = 60;
+      return ski(resort, trail);
+    });
+    expect(all.length).toBeGreaterThan(2);
+    expect(new Set(all.map(t => t.fix))).toEqual(new Set([undefined, 'groom']));
+    for (const { text } of all) expect(text).not.toMatch(/slope|wider|cannons|lift/i);
   });
 });

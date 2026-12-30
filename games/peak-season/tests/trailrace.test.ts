@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEVEL_NAMES, LEVELS, RACES, TRAIL_KINDS } from '../src/data/race';
+import { TRAIL } from '../src/data/trail';
 import type { MountainId } from '../src/data/mountains';
 import { cleanLap, courseOn, gridOf, Race, raceable, standings, trailCourse } from '../src/sim/race';
 import { Resort } from '../src/sim/resort';
@@ -57,6 +58,32 @@ describe('a race on a trail', () => {
     expect(one.splits).toHaveLength(2);
     // Two laps are twice the meters, so about twice the time.
     expect(one.time / race('kopaonik', 'sprint', pace).time).toBeGreaterThan(((laps * trail.length) / 1200) * 0.8);
+  });
+
+  it('knows which lap it is', () => {
+    const { trail, world } = places.get('kopaonik')!;
+    const course = trailCourse(trail, 'distance');
+    expect(course.laps).toBe(2);
+    expect(trailCourse(trail, 'sprint').laps).toBe(1);
+    const strider = new Strider(new Ride(world, ...gridOf(course), RACES.distance.skis), course.path);
+    const one = new Race(course, strider.ride, () => strider.at);
+    const seen: number[] = [];
+    for (let i = 0; !one.done && i < 60 * 1500; i++) {
+      strider.step(pace(strider), DT);
+      one.step(strider.ride, DT);
+      if (seen.at(-1) !== one.lap) {
+        seen.push(one.lap);
+        expect(strider.at).toBeCloseTo((one.lap - 1) * trail.length, 0);
+      }
+    }
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it('starts in the tracks', () => {
+    for (const { trail } of places.values()) {
+      const [grid] = gridOf(trailCourse(trail, 'distance'));
+      expect(distance(grid, trail.path[0])).toBeCloseTo(TRAIL.tracks, 1);
+    }
   });
 
   it('has the finish where laps end', () => {

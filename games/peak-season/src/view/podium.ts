@@ -93,7 +93,7 @@ export class Podium {
   add(riders: Riders): void {
     this.people.forEach((clothes, i) => {
       const { aside, high } = STEPS[i];
-      riders.add(this.place.clone().multiply(new THREE.Matrix4().makeTranslation(aside, high + 0.02, 0)), { gear: 'skis', low: 0, lean: 0, cheer: 1, time: this.clock + i * 1.3 }, clothes);
+      riders.add(this.place.clone().multiply(new THREE.Matrix4().makeTranslation(aside, high + 0.02, 0)), { gear: clothes.nordic ? 'nordic' : 'skis', low: 0, lean: 0, cheer: 1, time: this.clock + i * 1.3 }, clothes);
     });
   }
 

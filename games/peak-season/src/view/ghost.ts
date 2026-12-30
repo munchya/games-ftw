@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { type Track, trackAt } from '../sim/track';
 import { Carver } from '../people/carving';
-import { player, Riders } from './riders';
+import { strideAt } from '../people/legs';
+import { STRIDE } from '../data/trail';
+import { player, Riders, type Stance } from './riders';
 import { LIFE } from './skiers';
 import { ABOVE } from './slopes';
 import type { Terrain } from '../sim/terrain';
@@ -25,6 +27,8 @@ export class Ghost {
     /** Seconds it takes them, which may be more or less than the track did. */
     private readonly total: number,
     readonly tint: number,
+    /** Whether they are on a cross-country trail. */
+    private readonly nordic = false,
   ) {
     this.riders = new Riders(1, tint);
     this.group.add(...this.riders.all);
@@ -60,7 +64,11 @@ export class Ghost {
         new THREE.Vector3().setScalar(LIFE),
       );
       const white = new THREE.Color(0xffffff);
-      this.riders.add(matrix, { gear: 'skis', low: this.low, lean: carve.lean, carve, air: now.air ? 1 : 0, time }, { ...player({ ski: 0, board: 0 }), jacket: white, trousers: white, helmet: white, boot: white, pole: white });
+      const tucks = Math.min(1, Math.max(0, (this.low - 0.3) / 0.6));
+      const stance: Stance = this.nordic
+        ? { gear: 'nordic', low: tucks, lean: carve.lean * 0.6, time, stride: { ...strideAt(time / STRIDE.beat), much: (1 - tucks) * Math.min(1, speed / 2) } }
+        : { gear: 'skis', low: this.low, lean: carve.lean, carve, air: now.air ? 1 : 0, time };
+      this.riders.add(matrix, stance, { ...player({ ski: 0, board: 0, nordic: this.nordic }), jacket: white, trousers: white, helmet: white, boot: white, pole: white });
     }
     this.riders.end();
     return shown > 0.3 ? new THREE.Vector3(now.x, now.y + 2.7, now.z).multiplyScalar(SCALE) : null;

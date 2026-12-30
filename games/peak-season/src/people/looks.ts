@@ -78,7 +78,7 @@ const TIGHTS = colors(0x14161c, 0x1a2338, 0x14161c, 0x23262e, 0x2b1a2e);
 /** The same person, dressed for a cross-country trail. */
 export const nordic = (look: Look): Look => ({ ...look, nordic: true, bib: undefined, long: undefined, jacket: pick(SUITS, look.id * 7 + 3), trousers: pick(TIGHTS, look.id * 3), second: pick(TIGHTS, look.id * 3), helmet: pick(SUITS, look.id * 3 + 5) });
 /** What the player wears, with the equipment they chose. */
-export const player = (more: Pick<Clothes, 'ski' | 'board' | 'bib' | 'long'>): Look => ({
+export const player = (more: Pick<Look, 'ski' | 'board' | 'bib' | 'long' | 'nordic'>): Look => ({
   id: -1, body: 'man', skin: 1, hair: 1, size: 1, you: true, style: 0,
   jacket: new THREE.Color(0xf4511e), second: new THREE.Color(0x23262e), trousers: new THREE.Color(0x1f2a44), helmet: new THREE.Color(0xf7f9fc), boot: new THREE.Color(0xe9ecf2), pole: new THREE.Color(0xf4511e), goggles: 0, shell: 0, maker: 1, ...more,
 });

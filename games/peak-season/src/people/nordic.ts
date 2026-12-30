@@ -31,7 +31,7 @@ const STRIDING = [[-1.05, 0.08], [0.05, 0.6], [0.72, 0.8]] as const;
 const POLING = [[-1.15, 0.05], [0, 0.7], [0.6, 1.4]] as const;
 
 /** Where all joints of a cross-country skier are. Legs and arms swing past hips that stay level; they face +z and stand on 0. */
-export function nordicPose({ low, lean, stride, poling = 0, push, bank = 0, cheer = 0, flail = 0, fall = 0, legs, lost, time = 0 }: Stance): Joints {
+export function nordicPose({ low, lean, wedge = 0, stride, poling = 0, push, bank = 0, cheer = 0, flail = 0, fall = 0, legs, lost, time = 0 }: Stance): Joints {
   /** How far the legs are apart, 0 to 1, and which of ours pushes: -1 is the right one, on the side of -x. */
   const apart = stride ? Math.sin((Math.min(2, Math.max(0, stride.phase)) / 2) * Math.PI) * stride.much * (1 - poling) : 0;
   const pushes = stride ? -stride.side : 1;
@@ -54,9 +54,10 @@ export function nordicPose({ low, lean, stride, poling = 0, push, bank = 0, chee
     const wild = (n: number) => Math.sin(fall * (23 + n * 5) + s * (1.3 + n) + n * 2.1) * flail;
     const behind = s === pushes;
     // The one behind rolls up over its toe; the ski stays on the snow.
-    const base = vec(s * 0.13, 0, (behind ? -0.6 : 0.27) * apart);
+    const base = vec(s * (0.13 + wedge * 0.12), 0, (behind ? -0.6 : 0.27) * apart);
     base.y = bank * base.x;
-    const flat = edge.clone();
+    // In a plow the tips are close to each other.
+    const flat = turned(UP, -s * wedge * 0.3).multiply(edge);
     if (legs) {
       base.lerp(legs.at.clone().add(vec(s * 0.15, 0, 0)), legs.set);
       flat.slerp(legs.turn, legs.set);
