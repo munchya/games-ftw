@@ -64,6 +64,8 @@ const CAPS = {
 
 /** Where someone skiing looks from, and how much of the fine snow around them shows. */
 export const near = { value: new THREE.Vector4(0, 0, 0, 0) };
+/** Where the sun is, and how brightly it shines, 0 to 1. */
+export const sunlight = { value: new THREE.Vector4(0, 1, 0, 1) };
 /** Lumps, ripples and glitter that only matter close up. Without them nothing would show how fast the ground goes by. */
 const CLOSE_UP = `
   vec3 away = vGrain - near.xyz;
@@ -76,6 +78,7 @@ const CLOSE_UP = `
   if (around > 0.003) {
     vec2 m = vGrain.xz * 100.0;
     float drifts = texture2D(grainMap, m / 61.0).g - 0.5;
+    float waves = texture2D(grainMap, vec2(m.x * 0.8 + m.y * 0.6, (m.y * 0.8 - m.x * 0.6) * 1.8) / 150.0).r - 0.5;
     float lumps = texture2D(grainMap, m / 17.0 + 0.3).r - 0.5;
     float crumbs = texture2D(grainMap, mat2(0.6, 0.8, -0.8, 0.6) * m / 4.7).g - 0.5;
     float deepSnow = 1.0;
@@ -85,14 +88,36 @@ const CLOSE_UP = `
       vec2 ux = dFdx(vMapUv);
       vec2 uy = dFdy(vMapUv);
       float here = sampledDiffuseColor.r;
-      ribSlant = vec2(texture2D(map, vMapUv + ux).r - here, texture2D(map, vMapUv + uy).r - here) * 0.00055 * around;
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55 + vec3(0.42, 0.435, 0.45), around * 0.5);
+      #ifndef TRAIL
+      ribSlant = vec2(texture2D(map, vMapUv + ux).r - here, texture2D(map, vMapUv + uy).r - here) * 0.0009 * around;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + vec3(0.52, 0.535, 0.55), around * 0.6);
+      #endif
     #endif
-    snowHeight += (drifts * 0.006 + lumps * 0.0034 + crumbs * 0.00055) * deepSnow * around;
+    snowHeight += (waves * 0.009 * deepSnow + drifts * 0.006 + lumps * 0.0034 + crumbs * 0.00055) * deepSnow * around;
     float shade = drifts * 0.10 + lumps * 0.17 + crumbs * 0.12;
     diffuseColor.rgb *= 1.0 + shade * around * (0.45 + deepSnow * 0.55) * vec3(1.0, 0.8, 0.55);
-    float glint = texture2D(grainMap, m * 0.83 + normalize(away).xz * 0.35).b * texture2D(grainMap, m * 0.61 - normalize(away).zx * 0.3).b;
-    glitter = smoothstep(0.66, 0.8, glint) * around * (1.0 - smoothstep(0.03, 0.3, length(away)));
+    // Crumbs of snow, only where they are larger than a pixel.
+    float pixel = length(fwidth(m));
+    float crisp = 1.0 - smoothstep(0.004, 0.03, pixel);
+    if (crisp > 0.0) {
+      float grit = texture2D(grainMap, m / 1.13).b - 0.5, dust_ = texture2D(grainMap, mat2(0.8, -0.6, 0.6, 0.8) * m / 0.41).b - 0.5;
+      snowHeight += (grit * 0.00006 + dust_ * 0.000022) * crisp * (0.5 + deepSnow * 0.5);
+      diffuseColor.rgb *= 1.0 + (grit * 0.09 + dust_ * 0.05) * crisp;
+    }
+  }
+  // Crystals are tiny mirrors that lie in all directions. Each shines only while it throws the sun into the eye.
+  if (near.w > 0.0 && sunlight.w > 0.02) {
+    vec2 m = vGrain.xz * 100.0;
+    float pixel = max(sqrt(length(dFdx(m)) * length(dFdy(m))), 0.0004);
+    float level = log2(pixel * 1.7 / 0.006), size = 0.006 * exp2(max(0.0, floor(level) + 1.0));
+    vec3 toEye = normalize(near.xyz - vGrain), half_ = normalize(toEye + sunlight.xyz);
+    vec2 cell = floor(m / size), inside = fract(m / size) - 0.5;
+    vec4 luck = fract(vec4(mod(cell, 4096.0).xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+    luck += dot(luck, luck.wzxy + 33.33);
+    luck = fract((luck.xxyz + luck.yzzw) * luck.zywx);
+    vec3 mirror = normalize(vec3(luck.x - 0.5, 0.42, luck.y - 0.5));
+    float hit = pow(max(dot(mirror, half_), 0.0), 450.0) * step(0.45, luck.z); 
+    glitter = hit * (1.0 - smoothstep(0.12, 0.5, length(inside + (luck.zw - 0.5) * 0.4))) * (1.0 - smoothstep(0.045, 0.16, size)) * sunlight.w * near.w;
   }`;
 /** Lets the light fall on those lumps. */
 const RELIEF = `
@@ -104,8 +129,10 @@ const RELIEF = `
     float det = dot(px, r1);
     vec3 slant = sign(det) * ((dFdx(snowHeight) + ribSlant.x) * r1 + (dFdy(snowHeight) + ribSlant.y) * r2);
     normal = normalize(abs(det) * normal - slant);
-    totalEmissiveRadiance += vec3(glitter * 0.7);
   }`;
+
+/** Crystals only shine where the sun reaches them. */
+const SHINE = '#include <lights_fragment_end>\n  reflectedLight.directSpecular += reflectedLight.directDiffuse * glitter * 45.0;';
 
 const SHARED = `
 uniform sampler2D grainMap;
@@ -171,7 +198,7 @@ export function grained<M extends THREE.MeshStandardMaterial>(material: M, { nam
     shader.uniforms.grainMap = map;
     shader.uniforms.clouds = clouds;
     shader.uniforms.cap = cap;
-    if (look === 'snow') shader.uniforms.near = near;
+    if (look === 'snow') Object.assign(shader.uniforms, { near, sunlight });
     const place = still
       ? `vec4 grainAt = vec4(transformed, 1.0);
          #ifdef USE_INSTANCING
@@ -189,11 +216,11 @@ export function grained<M extends THREE.MeshStandardMaterial>(material: M, { nam
     const varying = `varying vec3 vGrain;\n${caps ? 'varying float vTop;\n' : ''}`;
     shader.vertexShader = `${varying}${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${place}\n${top}`);
     const code = (look === 'snow' ? SNOWY : THING).replaceAll('GRAIN_PATCH', patch.toFixed(2)).replaceAll('GRAIN_AMOUNT', amount.toFixed(2));
-    shader.fragmentShader = `uniform vec4 clouds;\n${look === 'snow' ? 'uniform vec4 near;\nfloat snowHeight = 0.0;\nvec2 ribSlant = vec2(0.0);\nfloat glitter = 0.0;\n' : ''}${caps ? 'uniform vec2 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `${name === 'trail' ? '#define TRAIL\n' : ''}uniform vec4 clouds;\n${look === 'snow' ? 'uniform vec4 near;\nuniform vec4 sunlight;\nfloat snowHeight = 0.0;\nvec2 ribSlant = vec2(0.0);\nfloat glitter = 0.0;\n' : ''}${caps ? 'uniform vec2 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
       '#include <alphamap_fragment>',
       `{\n vec3 untouched = diffuseColor.rgb;\n${code}\n diffuseColor.rgb = mix(untouched, diffuseColor.rgb, ${where});\n}\n${look === 'snow' ? `{${CLOSE_UP}\n}` : ''}${caps ? `{${CAPS[caps]}\n}` : ''}\n${still || look === 'snow' ? SHADE : ''}\n#include <alphamap_fragment>`,
     );
-    if (look === 'snow') shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF}`);
+    if (look === 'snow') shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF}`).replace('#include <lights_fragment_end>', SHINE);
   };
   // three.js would otherwise think that all of these are the same.
   material.customProgramCacheKey = () => `grain-${name}`;

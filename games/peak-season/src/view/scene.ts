@@ -3,7 +3,7 @@ import { MapControls } from 'three/addons/controls/MapControls.js';
 import type { Point, Terrain } from '../sim/terrain';
 import { uphill } from '../sim/ways';
 import { hitGround } from './picking';
-import { near } from './grain';
+import { near, sunlight as shining } from './grain';
 import { Heaven } from './heaven';
 import { type Graphics, Pace, Picture, SkyLight } from './light';
 import { type Daylight, mist } from './sky';
@@ -224,6 +224,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       const away = camera.position.distanceTo(controls.target);
       heaven.light({ sun: from, dawn: rosy, dusk: golden }, { dark, gray, time }, fog.color);
       scene.environment = skylight.now(heaven, { x: from.x, y: from.y, z: from.z, dawn: rosy, dusk: golden, gray, dark }, ground);
+      shining.value.set(from.x, from.y, from.z, (1 - gray) * (1 - thick) * (1 - dark));
       near.value.w = riding ? 1 - dark * 0.35 : 0;
       if (riding) {
         if (lit !== dark > 0.02) lamps((lit = dark > 0.02));

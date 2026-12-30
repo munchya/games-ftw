@@ -8,6 +8,8 @@ import { type Carve, Carver } from '../people/carving';
 import { type Look, Riders, type Stance } from './riders';
 import { LIFE } from './skiers';
 import { ABOVE } from './slopes';
+import { grained, sunlight } from './grain';
+import { HIGH, TRACKS, trackPictures } from './snow';
 import { onGround } from './strips';
 import { dot } from './weather';
 import { dispose, SCALE } from './world';
@@ -39,11 +41,21 @@ class Spray {
     this.points = new THREE.Points(
       geometry,
       new THREE.ShaderMaterial({
-        uniforms: { map: { value: dot() }, tall: { value: 800 }, light: { value: 1 } },
+        uniforms: { map: { value: dot() }, tall: { value: 800 }, light: { value: 1 }, sun: { value: sunlight.value } },
         vertexShader: `attribute vec2 look; uniform float tall; varying float vShow;
           void main() { vShow = look.y; vec4 seen = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * seen; gl_PointSize = min(look.x * tall * projectionMatrix[1][1] * 0.5 / max(0.001, -seen.z), 260.0); }`,
-        fragmentShader: `uniform sampler2D map; uniform float light; varying float vShow;
-          void main() { float a = texture2D(map, gl_PointCoord).a * vShow; if (a < 0.004) discard; gl_FragColor = vec4(mix(vec3(0.80, 0.87, 0.97), vec3(1.0), 1.0 - gl_PointCoord.y) * mix(vec3(0.34, 0.42, 0.66), vec3(1.0), light), a); }`,
+        fragmentShader: `uniform sampler2D map; uniform float light; uniform vec4 sun; varying float vShow;
+          void main() { float a = texture2D(map, gl_PointCoord).a * vShow; if (a < 0.004) discard; 
+            // Each grain is a little ball: the sun lights one side, the sky the other. A cloud thins out where it meets the ground.
+            vec2 on = gl_PointCoord * 2.0 - 1.0;
+            vec3 toSun = normalize((viewMatrix * vec4(sun.xyz, 0.0)).xyz);
+            float lit = 0.5 + 0.5 * dot(normalize(vec3(on.x, -on.y, 0.8)), toSun);
+            a *= 1.0 - 0.75 * smoothstep(0.1, 1.0, on.y);
+            vec3 day = vec3(0.62, 0.76, 1.0) + vec3(1.05, 0.98, 0.86) * lit * sun.w;
+            gl_FragColor = vec4(day * mix(vec3(0.16, 0.2, 0.34), vec3(1.0), light), a);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
         transparent: true,
         depthWrite: false,
       }),
@@ -412,29 +424,11 @@ const way = speed > 1 ? Math.atan2(ride.vx, ride.vz) : heading;
   }
 }
 
-const POINTS = 12_000;
+const POINTS = 24_000;
 /** Meters between two points of a track. */
-const STEP = 0.9;
-
-/** What each gear leaves behind: two grooves with bright edges, or the single wide one of a snowboard. */
-function grooves(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 32;
-  const c = canvas.getContext('2d')!;
-  for (const [x, wide, top] of [[30, 16, 0], [82, 16, 0], [38, 52, 16]]) {
-    c.fillStyle = '#ffffff';
-    c.fillRect(x - 5, top, wide + 10, 16);
-    c.fillStyle = '#d0dcf0';
-    c.fillRect(x, top, wide, 16);
-    c.fillStyle = '#a9bde0';
-    c.fillRect(x, top, 5, 16);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
-}
+const STEP = 0.45;
+/** And from the feet back to the tails of the skis. */
+const BEHIND = 0.7;
 
 /** The player's own tracks. They stay until new snow covers them or a groomer passes. */
 export class TrailView {
@@ -445,6 +439,9 @@ export class TrailView {
   private readonly marks = new Float32Array(POINTS * 6);
   /** Whether the tracks are those of a snowboard. */
   board = false;
+  /** How much the last bit was cut with the edge, and with which one. */
+  private edge = 0;
+  private flip = false;
   private close = false;
   private used = 0;
   private last: { x: number; z: number; at: { x: number; z: number } } | null = null;
@@ -464,7 +461,8 @@ export class TrailView {
     }
     geometry.setIndex(index);
     geometry.setDrawRange(0, 0);
-    this.mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -5, polygonOffsetUnits: -5, map: grooves(), roughness: 0.9 }));
+    const pictures = trackPictures();
+    this.mesh = new THREE.Mesh(geometry, grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -5, polygonOffsetUnits: -5, map: pictures.color, bumpMap: pictures.high, bumpScale: HIGH * 5 * SCALE, roughness: 0.8 }), { name: 'trail', look: 'snow', patch: 0.75 }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
     this.group.add(this.mesh);
@@ -484,7 +482,12 @@ export class TrailView {
     const way = ride.speed > 2 ? Math.atan2(ride.vx, ride.vz) : ride.heading;
     const [fx, fz] = [Math.sin(way), Math.cos(way)];
     const { onSlope, soft } = ride.ground;
-    const at = { x: ride.x + fz * aside, z: ride.z - fx * aside };
+    // They begin behind the skis, not below them.
+    const at = { x: ride.x + fz * aside - fx * BEHIND, z: ride.z - fx * aside - fz * BEHIND };
+    // Which way they turn decides which side of the track is the deep one.
+    const edge = Math.min(1, Math.abs(ride.edge) * 1.1 + ride.skid * 0.05);
+    this.flip = ride.edge > 0.05 ? true : ride.edge < -0.05 ? false : this.flip;
+    this.edge = edge;
     if (!this.last) this.point(at, fx, fz, 0, onSlope);
     this.last = { x: ride.x, z: ride.z, at };
     this.point(at, fx, fz, 0.75 + soft * 0.2, onSlope, 1 + soft * 0.35 + Math.min(0.8, ride.skid * 0.12));
@@ -499,7 +502,8 @@ export class TrailView {
     color.setW(i * 2, alpha);
     color.setW(i * 2 + 1, alpha);
     const uv = this.mesh.geometry.attributes.uv as THREE.BufferAttribute;
-    for (const k of [0, 1]) uv.setY(i * 2 + k, this.board ? 0.25 : 0.75);
+    // The rows of the picture go from flat to on the edge.
+    for (const k of [0, 1]) uv.setXY(i * 2 + k, this.flip ? 1 - k : k, (this.board ? 0 : 0.5) + (0.5 + this.edge * 15) / 32);
     uv.needsUpdate = true;
     this.slope[i] = onSlope > 0.5 ? 1 : 0;
     position.needsUpdate = color.needsUpdate = true;
@@ -510,7 +514,7 @@ export class TrailView {
   private place(i: number): void {
     const position = this.mesh.geometry.attributes.position as THREE.BufferAttribute;
     const [x, z, fx, fz, half, onSlope] = this.marks.subarray(i * 6, i * 6 + 6);
-    const [wide, above] = this.close ? [half * 0.36, 0.03 + onSlope * (ABOVE.close + 0.02)] : [half, 0.12 + onSlope * (ABOVE.far + 0.02)];
+    const [wide, above] = this.close ? [half * TRACKS, 0.03 + onSlope * (ABOVE.close + 0.02)] : [half, 0.12 + onSlope * (ABOVE.far + 0.02)];
     [-1, 1].forEach((side, k) => {
       const [px, pz] = [x + fz * side * wide, z - fx * side * wide];
       position.setXYZ(i * 2 + k, px * SCALE, (this.terrain.height(px, pz) + above) * SCALE, pz * SCALE);
