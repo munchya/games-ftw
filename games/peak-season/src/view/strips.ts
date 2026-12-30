@@ -21,12 +21,14 @@ export interface StripOptions {
   fadeEnd?: number;
   /** Meters between two rows of points. */
   step?: number;
+  /** Meters before and after each row that say which way it runs. */
+  bend?: number;
   /** Meters of the strip one texture covers, across and along. */
   texture?: [number, number];
 }
 
 /** A band that follows the ground along a path, or all the way round a loop. */
-export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade = 0, fadeEnd = fade, texture = [1, 1], step = 9 }: StripOptions): THREE.BufferGeometry {
+export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade = 0, fadeEnd = fade, texture = [1, 1], step = 9, bend = 14 }: StripOptions): THREE.BufferGeometry {
   const length = path[path.length - 1].at;
   const rows = Math.max(2, Math.ceil(length / step) + 1);
   const n = rails.length;
@@ -41,7 +43,7 @@ export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade 
   for (let row = 0; row < rows; row++) {
     const at = (length * row) / (rows - 1);
     const p = along(path, at);
-    const [a, b] = [reach(at - 14), reach(at + 14)];
+    const [a, b] = [reach(at - bend), reach(at + bend)];
     const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     const [sx, sz] = [-(b.z - a.z) / run, (b.x - a.x) / run];
     const end = Math.min(1, fade > 0 ? at / fade : 1, fadeEnd > 0 ? (length - at) / fadeEnd : 1);

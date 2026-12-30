@@ -27,6 +27,8 @@ export interface SlopePlan {
 }
 
 const SPACING = 20;
+/** The same where bends have to be round. */
+const BEND = 1.5;
 
 export function colorFor(grade: number): SlopeColor | null {
   return COLORS.find(color => grade < COLOR_LIMITS[color]) ?? null;
@@ -58,11 +60,11 @@ function curve(points: Point[], closed = false): Point[] {
   return out;
 }
 
-function evenly(points: Point[]): PathPoint[] {
+function evenly(points: Point[], spacing = SPACING): PathPoint[] {
   const at = [0];
   for (let i = 1; i < points.length; i++) at.push(at[i - 1] + distance(points[i - 1], points[i]));
   const total = at[at.length - 1];
-  const count = Math.max(1, Math.round(total / SPACING));
+  const count = Math.max(1, Math.round(total / spacing));
   let i = 0;
   return Array.from({ length: count + 1 }, (_, k) => {
     const want = (total * k) / count;
@@ -76,6 +78,23 @@ function evenly(points: Point[]): PathPoint[] {
 export const smoothPath = (points: Point[]): PathPoint[] => evenly(curve(points));
 /** The same, through some points and back to the first one. */
 export const smoothLoop = (points: Point[]): PathPoint[] => evenly(curve([...points, points[0]], true));
+/** A loop with its corners rounded, so that even its inner side has room to turn: each point is the middle of the `reach` meters before and after it. */
+export function rounded(loop: PathPoint[], reach: number): PathPoint[] {
+  const length = loop[loop.length - 1].at;
+  const count = Math.max(4, Math.round(length));
+  const soften = (points: Point[], side: number) => points.map((_, i) => {
+    let [x, z] = [0, 0];
+    for (let k = i - side; k <= i + side; k++) {
+      const p = points[(k + count) % count];
+      x += p.x;
+      z += p.z;
+    }
+    return { x: x / (side * 2 + 1), z: z / (side * 2 + 1) };
+  });
+  // Once more, so that bends also begin and end softly.
+  const soft = soften(soften(Array.from({ length: count }, (_, i) => along(loop, (i / count) * length)), Math.ceil(reach)), Math.ceil(reach / 2));
+  return evenly([...soft, soft[0]], BEND);
+}
 
 /** Position on a path, `at` meters from its start. */
 export function along(path: PathPoint[], at: number): Point {

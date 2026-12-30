@@ -276,7 +276,7 @@ describe('trails of a resort', () => {
   it('keep their place', () => {
     const resort = withTrail();
     // Buildings look for a place in the row beside them, or refuse.
-    const spots = resort.trails[0].path.map(({ x, z }) => resort.planBuilding('rental', { x, z }));
+    const spots = resort.trails[0].path.filter((_, i) => i % 13 === 0).map(({ x, z }) => resort.planBuilding('rental', { x, z }));
     expect(spots.some(s => s.problem === 'A trail is in the way')).toBe(true);
     for (const { problem, ...b } of spots) if (!problem) for (const p of resort.trails[0].path) expect(awayFromBox(boxOf(b), p)).toBeGreaterThan(TRAIL.width / 2);
     // A slope may cross them, but not take their place.

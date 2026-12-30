@@ -47,6 +47,7 @@ export interface Network {
 /** Where a path passes closest to a point. */
 export function closest(path: PathPoint[], p: Point): { at: number; away: number } {
   let best = { at: 0, away: Infinity };
+  const spacing = path.length > 1 ? path[1].at - path[0].at : Infinity;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1];
     const b = path[i];
@@ -55,6 +56,9 @@ export function closest(path: PathPoint[], p: Point): { at: number; away: number
     const f = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
     const away = Math.hypot(a.x + dx * f - p.x, a.z + dz * f - p.z);
     if (away < best.away) best = { at: a.at + (b.at - a.at) * f, away };
+    // Nothing on the next meters can be closer than the best so far, however straight the path came here.
+    const spare = Math.hypot(b.x - p.x, b.z - p.z) - best.away;
+    if (spare > spacing) i += Math.floor(spare / spacing + 1e-6);
   }
   return best;
 }

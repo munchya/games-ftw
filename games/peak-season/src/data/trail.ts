@@ -3,16 +3,21 @@ import type { SlopeColor } from './slopes';
 
 /** Cross-country trails: loops from the village. */
 export const TRAIL = {
-  /** Meters across: two pairs of tracks and room to skate between them. */
+  /** Meters across: five pairs of tracks side by side. */
   width: 8,
-  /** Meters from the middle to the tracks on each side. */
+  /** Meters from the middle to the outer tracks on each side, where people ski. They pass each other in the middle ones. */
   tracks: 2.9,
+  /** Meters from one pair of tracks to the next, and from the middle of a pair to each ski. */
+  pairs: 1.45,
+  ski: 0.153,
   /** Shortest and longest, in meters. */
   least: 800,
   most: 6000,
   /** Steepness counts over this many meters, and may be this much at most. */
   sustained: 60,
   steepest: 0.18,
+  /** Meters before and after a corner over which it is rounded. */
+  round: 7,
   /** A click this close to the start closes the loop. */
   closes: 60,
   /** Bridges and pipes for something this narrow cost this part of what a slope pays. */
@@ -96,10 +101,12 @@ export const STRIDE = {
   ahead: { near: 3, more: 0.35 },
   /** Bends sharper than `from` radians within `look` meters are taken at `speed` divided by how sharp they are, and it takes `slowing` meters per second squared to get there. */
   bend: { look: 12, from: 0.9, speed: 9, slowing: 5 },
-  /** Bends tighter than this many meters are skied in the middle, from this many meters before them: tracks end there. */
-  tight: { radius: 14, before: 18, after: 5 },
+  /** Bends tighter than this many meters are skied in the middle, from this many meters before them: the inner tracks have no room to turn there. */
+  tight: { radius: 7, before: 18, after: 5 },
   /** To pass someone, skiers change lanes when there is somebody this many meters ahead, and go back when they are this far behind. */
   pass: { ahead: 15, behind: 3, room: 1.7, speed: 2.4 },
+  /** Tracks hold skis that are at most `reach` meters beside them: how quickly they pull them in, at how many meters per second at most, and how quickly they turn them along. */
+  hold: { reach: 1.2, pull: 18, most: 4, turn: 14 },
   /** Meters around where they were in which they look for where they are on the trail. */
   near: 40,
   /** Long, light and narrow skis without edges, which hold when pushed down. */

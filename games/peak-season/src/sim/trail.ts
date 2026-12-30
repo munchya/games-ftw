@@ -1,6 +1,6 @@
 import { TRAIL, TRAIL_GRADES, type TrailColor } from '../data/trail';
 import { awayFrom, type Land, type Piece, workAlong } from './land';
-import { along, type PathPoint, type SlopePlan, smoothLoop } from './slope';
+import { along, type PathPoint, rounded, type SlopePlan, smoothLoop } from './slope';
 import { distance, type Point, type Terrain } from './terrain';
 
 export interface TrailPlan extends SlopePlan {
@@ -43,37 +43,40 @@ export function planTrail(terrain: Terrain, clicked: Point[], inVillage: (p: Poi
   if (points.length < 2) {
     return { points, path: [], width, length: 0, drop: 0, climb: 0, lowest: 0, steepest: 0, colors: [], color: 'blue', problem: outside ?? 'Click where the trail goes next', work: null };
   }
-  const path = smoothLoop(points);
-  const heights = path.map(p => terrain.height(p.x, p.z));
+  // Whether it can be built and how hard it is depends on this rough line, and people ski on a finer one with round bends.
+  const rough = smoothLoop(points);
+  const path = rounded(rough, TRAIL.round);
+  const heights = rough.map(p => terrain.height(p.x, p.z));
   const length = path[path.length - 1].at;
-  const lowest = Math.min(...heights);
+  const planned = rough[rough.length - 1].at;
+  const lowest = path.reduce((least, p) => Math.min(least, terrain.height(p.x, p.z)), Infinity);
   const drop = Math.max(...heights) - lowest;
   const climb = heights.reduce((sum, h, i) => sum + (i ? Math.max(0, h - heights[i - 1]) : 0), 0);
 
   // The first and last point are the same one, so a stretch may run on through the start.
-  const pieces = path.length - 1;
-  const window = Math.min(pieces, Math.max(1, Math.round(TRAIL.sustained / path[1].at)));
-  const worst = path.map(() => 0);
+  const pieces = rough.length - 1;
+  const window = Math.min(pieces, Math.max(1, Math.round(TRAIL.sustained / rough[1].at)));
+  const worst = rough.map(() => 0);
   for (let i = 0; i < pieces; i++) {
-    const grade = Math.abs(heights[i] - heights[(i + window) % pieces]) / (window * path[1].at);
+    const grade = Math.abs(heights[i] - heights[(i + window) % pieces]) / (window * rough[1].at);
     for (let k = i; k <= i + window; k++) worst[k % pieces] = Math.max(worst[k % pieces], grade);
   }
   worst[pieces] = worst[0];
   const steepest = Math.max(...worst);
 
-  const color = gradeFor(steepest, climb / (length / 1000));
+  const color = gradeFor(steepest, climb / (planned / 1000));
   let problem: string | null = null;
   if (!path.every(p => terrain.inside(p))) problem = 'That is off the map';
   else if (outside) problem = outside;
   else if (!color) problem = 'Too steep, try going around';
-  else if (length > TRAIL.most) problem = `Too long: ${TRAIL.most / 1000} km at most`;
-  else if (points.length > 2 && runsAlong(path, path, width + 4)) problem = 'Part of it runs along itself';
+  else if (planned > TRAIL.most) problem = `Too long: ${TRAIL.most / 1000} km at most`;
+  else if (points.length > 2 && runsAlong(rough, rough, width + 4)) problem = 'Part of it runs along itself';
   const work = land && workAlong(land, path, width, 0, true);
   problem ??= work?.problem ?? null;
   // Slopes are wide enough to get past a corner, but here the tracks are at the edge.
   for (let at = 0; land && !problem && at < length; at += 2) if (land.houseNear(along(path, at), width / 2 + TRAIL.houses)) problem = 'Houses are in the way';
   // What is not finished yet matters least.
   if (points.length < 3) problem ??= 'A loop needs at least 3 points';
-  else if (length < TRAIL.least) problem ??= `Too short: needs at least ${TRAIL.least} m`;
-  return { points, path, width, length, drop, climb, lowest, steepest, colors: worst.map(w => gradeFor(w)), color: color ?? 'black', problem, work };
+  else if (planned < TRAIL.least) problem ??= `Too short: needs at least ${TRAIL.least} m`;
+  return { points, path, width, length, drop, climb, lowest, steepest, colors: path.map(({ at }) => gradeFor(worst[Math.round((at / length) * pieces)])), color: color ?? 'black', problem, work };
 }
