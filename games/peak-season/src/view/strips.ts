@@ -25,11 +25,14 @@ export interface StripOptions {
   texture?: [number, number];
 }
 
-/** A band that follows the ground along a path. */
+/** A band that follows the ground along a path, or all the way round a loop. */
 export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade = 0, fadeEnd = fade, texture = [1, 1], step = 9 }: StripOptions): THREE.BufferGeometry {
   const length = path[path.length - 1].at;
   const rows = Math.max(2, Math.ceil(length / step) + 1);
   const n = rails.length;
+  // A loop runs on through its start, so both ends of the strip meet there.
+  const loop = length > 28 && Math.hypot(path[path.length - 1].x - path[0].x, path[path.length - 1].z - path[0].z) < 1;
+  const reach = (at: number) => along(path, loop ? (at + length) % length : Math.min(length, Math.max(0, at)));
   const position: number[] = [];
   const color: number[] = [];
   const uv: number[] = [];
@@ -38,7 +41,7 @@ export function strip(terrain: Terrain, path: PathPoint[], { rails, above, fade 
   for (let row = 0; row < rows; row++) {
     const at = (length * row) / (rows - 1);
     const p = along(path, at);
-    const [a, b] = [along(path, Math.max(0, at - 14)), along(path, Math.min(length, at + 14))];
+    const [a, b] = [reach(at - 14), reach(at + 14)];
     const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     const [sx, sz] = [-(b.z - a.z) / run, (b.x - a.x) / run];
     const end = Math.min(1, fade > 0 ? at / fade : 1, fadeEnd > 0 ? (length - at) / fadeEnd : 1);

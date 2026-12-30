@@ -623,7 +623,8 @@ export class Resort {
     if (plan.path.length === 0) return plan;
     const { path } = plan;
     const slope = this.slopes.some(s => runsAlong(path, s.path, s.width / 2)) ? 'A slope is in the way' : null;
-    return { ...plan, problem: plan.problem ?? this.blocked(plan) ?? slope ?? this.besideTrail(plan) ?? this.refusal(this.trailCost(plan), 0, 0) };
+    const square = closest(path, this.village).away < TRAIL.square ? 'The village square is in the way' : null;
+    return { ...plan, problem: plan.problem ?? square ?? this.blocked(plan) ?? slope ?? this.besideTrail(plan) ?? this.refusal(this.trailCost(plan), 0, 0) };
   }
 
   /** Anything may cross a trail, but not take its place. */

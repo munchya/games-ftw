@@ -413,6 +413,7 @@ export class MountainView {
     this.town.sync(resort);
     const lines = [
       ...resort.slopes.map(s => ({ points: s.path as { x: number; z: number }[], width: s.width / 2 + 12 })),
+      ...resort.trails.map(t => ({ points: t.path as { x: number; z: number }[], width: t.width / 2 + 7 })),
       // Glades, where groups ski between the trees.
       ...resort.powder.map(l => ({ points: l.path as { x: number; z: number }[], width: 17 })),
       { points: resort.road, width: 24 },

@@ -19,6 +19,8 @@ export const TRAIL = {
   touch: 60,
   /** Parts of the same trail only count as two when they are this far apart along it. */
   apart: 90,
+  /** Meters it keeps from the middle of the village square, where people stand around the tree. */
+  square: 45,
   /** Meters each skier needs to feel free. */
   room: 45,
   costPerMeter: 45,

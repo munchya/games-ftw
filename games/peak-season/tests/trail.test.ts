@@ -24,6 +24,16 @@ describe('planning a trail', () => {
     expect(planTrail(ramp(0.02), [...around(500, 500), around(500, 500)[0]], anywhere).length).toBeCloseTo(path[path.length - 1].at, 3);
   });
 
+  it('bends as softly at its start as anywhere else', () => {
+    const { path } = planTrail(ramp(0.02), around(500, 500), anywhere);
+    const turn = (a: Point, b: Point, c: Point) => {
+      const by = Math.atan2(c.z - b.z, c.x - b.x) - Math.atan2(b.z - a.z, b.x - a.x);
+      return Math.abs(Math.atan2(Math.sin(by), Math.cos(by)));
+    };
+    const start = turn(path[path.length - 2], path[0], path[1]);
+    expect(start).toBeLessThan(Math.max(...path.slice(1, -1).map((p, i) => turn(path[i], p, path[i + 2]))) * 1.2);
+  });
+
   it('may go up and down', () => {
     const plan = planTrail(ramp(0.05), around(500, 500), anywhere);
     expect(plan).toMatchObject({ problem: null, width: TRAIL.width });
@@ -119,7 +129,7 @@ describe('trails of a resort', () => {
     expect(resort.slopes).toHaveLength(0);
     expect(resort.runOf(resort.trails[0].id)).toBe(resort.trails[0]);
     resort.business.money = 10;
-    expect(resort.planTrail(around(-500, -500, 1940, 3060)).problem).toBe('Not enough money');
+    expect(resort.planTrail(around(-500, -500, 1870, 3060)).problem).toBe('Not enough money');
   });
 
   it('cost less than a slope of the same length', () => {
@@ -153,7 +163,7 @@ describe('trails of a resort', () => {
     expect(again.trails[0].wear).toEqual(trail.wear);
     expect(JSON.parse(JSON.stringify(again.save()))).toEqual(saved);
     // What comes next gets a number and a name of its own.
-    again.addTrail(around(-500, -500, 1940, 3060));
+    again.addTrail(around(-500, -500, 1870, 3060));
     expect(again.trails[1].name).toBe('Trail 2');
     expect(again.trails[1].id).toBeGreaterThan(trail.id);
   });
@@ -194,13 +204,26 @@ describe('trails of a resort', () => {
   it('lose their snow at their lowest point first', () => {
     const resort = withTrail();
     // This one stays as high as the village.
-    expect(resort.addTrail(around(-450, 100, 1940, 3060)).problem).toBeNull();
+    expect(resort.addTrail(around(-450, 100, 1870, 3060)).problem).toBeNull();
     const [low, high] = resort.trails;
     const { weather, terrain } = resort;
     const lowest = Math.min(...low.path.map(p => terrain.height(p.x, p.z)));
     expect(resort.snowOn(low)).toBeCloseTo(weather.depthAt(lowest), 6);
     expect(lowest).toBeLessThan(terrain.height(low.path[0].x, low.path[0].z) - 10);
     expect(resort.snowOn(low)).toBeLessThan(resort.snowOn(high));
+  });
+
+  it.each(mountains)('can be built on %s, from inside the village', id => {
+    const { mountain, terrain, land } = real(id);
+    const resort = new Resort(terrain, mountain.village, 1, 'bluebird', { mountain, land });
+    // As clicks do: one next to the start would end it.
+    points(LOOPS[id]).forEach((p, i, all) => expect(i > 2 && distance(p, all[0]) <= TRAIL.closes).toBe(false));
+    expect(resort.addTrail(points(LOOPS[id])).problem).toBeNull();
+    expect(resort.trails).toHaveLength(1);
+  });
+
+  it('stay off the village square', () => {
+    expect(rich().planTrail(around(500, -500, 1990, 2960)).problem).toBe('The village square is in the way');
   });
 
   it('are sold for half their price', () => {
@@ -221,11 +244,11 @@ describe('trails of a resort', () => {
 
   it('keep their place', () => {
     const resort = withTrail();
-    expect(resort.planBuilding('rental', { x: 2160, z: 3062 }).problem).toBe('A trail is in the way');
+    expect(resort.planBuilding('rental', { x: 2160, z: 3005 }).problem).toBe('A trail is in the way');
     // A slope may cross them, but not take their place.
     const down = (list: [number, number][]) => resort.planSlope(points(list)).problem;
     expect(down([[2300, 2900], [2310, 3300]])).toBeNull();
-    expect(down([[2300, 2900], [2550, 3080], [2562, 3400]])).toBe('A trail is in the way');
+    expect(down([[2300, 2900], [2590, 3120], [2622, 3440]])).toBe('A trail is in the way');
     expect(resort.planTrail(around(500, -500, 2060, 3064)).problem).toBe('A trail is in the way');
   });
 

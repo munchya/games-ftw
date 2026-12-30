@@ -32,14 +32,14 @@ export function colorFor(grade: number): SlopeColor | null {
   return COLORS.find(color => grade < COLOR_LIMITS[color]) ?? null;
 }
 
-/** A smooth curve through every clicked point (centripetal Catmull-Rom, which never loops back). */
-function curve(points: Point[]): Point[] {
+/** A smooth curve through every clicked point (centripetal Catmull-Rom, which never loops back). A `closed` one ends at its first point and has no corner there. */
+function curve(points: Point[], closed = false): Point[] {
   const out: Point[] = [points[0]];
   for (let i = 0; i < points.length - 1; i++) {
     const p1 = points[i];
     const p2 = points[i + 1];
-    const p0 = points[i - 1] ?? { x: 2 * p1.x - p2.x, z: 2 * p1.z - p2.z };
-    const p3 = points[i + 2] ?? { x: 2 * p2.x - p1.x, z: 2 * p2.z - p1.z };
+    const p0 = points[i - 1] ?? (closed ? points[points.length - 2] : null) ?? { x: 2 * p1.x - p2.x, z: 2 * p1.z - p2.z };
+    const p3 = points[i + 2] ?? (closed ? points[1] : null) ?? { x: 2 * p2.x - p1.x, z: 2 * p2.z - p1.z };
     const t1 = Math.sqrt(distance(p0, p1));
     const t2 = t1 + Math.sqrt(distance(p1, p2));
     const t3 = t2 + Math.sqrt(distance(p2, p3));
@@ -74,6 +74,8 @@ function evenly(points: Point[]): PathPoint[] {
 
 /** An evenly spaced smooth path through some points. */
 export const smoothPath = (points: Point[]): PathPoint[] => evenly(curve(points));
+/** The same, through some points and back to the first one. */
+export const smoothLoop = (points: Point[]): PathPoint[] => evenly(curve([...points, points[0]], true));
 
 /** Position on a path, `at` meters from its start. */
 export function along(path: PathPoint[], at: number): Point {

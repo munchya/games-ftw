@@ -27,4 +27,6 @@ export function setPhoto(img: HTMLImageElement, pic: Pic): void {
   img.src = picUrl(pic);
 }
 
-export const slopePic = ({ use, color }: { use: SlopeUse; color: SlopeColor }): Pic => (use === 'park' || use === 'sledge' ? use : color);
+/** Until there is a photo of one. */
+export const TRAIL_PIC: Pic = 'green';
+export const slopePic = ({ use, color }: { use: SlopeUse; color: SlopeColor }): Pic => (use === 'park' || use === 'sledge' ? use : use === 'trail' ? TRAIL_PIC : color);

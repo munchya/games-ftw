@@ -47,8 +47,8 @@ export class MarkView {
       this.ring(lift.bottom, 20);
       this.ring(lift.top, 20);
     }
-    const slope = resort.slopes.find(s => s.id === id);
-    if (slope) this.line(slope.path, [-slope.width / 2 - 3, slope.width / 2 + 3], 5);
+    const slope = id === null ? undefined : resort.runOf(id);
+    if (slope) this.line(slope.path, [-slope.width / 2 - 3, slope.width / 2 + 3], slope.use === 'trail' ? 3 : 5);
   }
 
   private ring(at: Point, radius: number): void {

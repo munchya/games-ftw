@@ -13,7 +13,7 @@ import { onGround, strip } from './strips';
 import { box, dispose, FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } from './world';
 
 /** A texture that repeats downhill and is mirrored across. `draw` is called for a tile and its neighbors above and below. */
-function tile(background: string | null, draw: (c: CanvasRenderingContext2D) => void, sharp = 1): THREE.CanvasTexture {
+export function tile(background: string | null, draw: (c: CanvasRenderingContext2D) => void, sharp = 1): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512 * sharp;
   canvas.height = 1024 * sharp;

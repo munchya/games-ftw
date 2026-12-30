@@ -3,6 +3,7 @@ import { BUILDINGS, type BuildingType } from '../data/buildings';
 import { boards, CROWD, GUESTS } from '../data/guests';
 import { LIFT_TYPES, LIFTS } from '../data/lifts';
 import { LIFT_COSTS, RESALE, WEEKS_IN_WINTER } from '../data/money';
+import { TRAIL_GRADES, type TrailColor } from '../data/trail';
 import { type BuiltUse, COLORS, USES, WIDTHS } from '../data/slopes';
 import { WAYS } from '../data/travel';
 import { SKIES } from '../data/weather';
@@ -107,7 +108,7 @@ export class Hud {
   private readonly challenge: ChallengePanel;
   /** Says that slopes can be raced, until somebody did. */
   private readonly invite: HTMLButtonElement;
-  private readonly uses = new Map<BuiltUse, HTMLButtonElement>();
+  private readonly uses = new Map<BuiltUse | 'trail', HTMLButtonElement>();
   private readonly park: HTMLButtonElement;
   private readonly blast: HTMLButtonElement;
   private readonly stepper = el('div', 'choice');
@@ -326,9 +327,9 @@ export class Hud {
     this.widthTools.children[0].setAttribute('aria-label', 'Narrower slope');
     this.widthTools.children[2].setAttribute('aria-label', 'Wider slope');
     const kinds = el('div', 'kinds');
-    for (const use of (Object.keys(USES) as (keyof typeof USES)[]).filter(u => u !== 'trail')) {
+    for (const use of Object.keys(USES) as (keyof typeof USES)[]) {
       const pick = button('', () => tools.make(use));
-      pick.append(photo(use === 'ski' ? 'blue' : use), el('span', '', USES[use].name));
+      pick.append(photo(slopePic({ use, color: 'blue' })), el('span', '', USES[use].name));
       pick.title = USES[use].hint;
       this.uses.set(use, pick);
       kinds.append(pick);
@@ -524,7 +525,7 @@ export class Hud {
   }
 
   private describe(complaint: Complaint): { text: string; go: (() => void) | null } {
-    const { lifts, slopes } = this.resort;
+    const { lifts } = this.resort;
     const build = (shelf: Shelf) => () => {
       this.shelf = shelf;
       if (this.menu !== 'buildings') this.open('buildings');
@@ -533,7 +534,10 @@ export class Hud {
       case 'queue':
         return { text: `Queue too long at ${lifts.find(l => l.id === complaint.id)?.name}`, go: () => this.select({ lift: complaint.id }) };
       case 'crowded':
-        return { text: `${slopes.find(s => s.id === complaint.id)?.name} is too crowded. Make it wider or build another`, go: () => this.select({ slope: complaint.id }) };
+      {
+        const run = this.resort.runOf(complaint.id);
+        return { text: `${run?.name} is too crowded. ${run?.use === 'trail' ? 'Build another trail' : 'Make it wider or build another'}`, go: () => this.select({ slope: complaint.id }) };
+      }
       case 'noSlopes':
         return { text: `No good way around for ${GUESTS[complaint.guest].name.toLowerCase()}s`, go: null };
       case 'fewSlopes':
@@ -668,7 +672,8 @@ export class Hud {
       setPhoto(this.buildingPic, tools.active);
       setText(this.buildingName, isBuilding(tools.active) ? BUILDINGS[tools.active].name : LIFTS[tools.active].name);
     }
-    this.widthTools.hidden = tools.active !== 'slope' || tools.use === 'sledge';
+    this.widthTools.hidden = tools.active !== 'slope' || tools.use === 'sledge' || tools.use === 'trail';
+    setText(this.finish, tools.use === 'trail' ? 'Finish trail' : 'Finish slope');
     setText(this.widthText, `${tools.width} m wide`);
     this.statusButton.classList.toggle('alert', running(resort));
     for (const [node, on] of this.toggles) node.setAttribute('aria-pressed', `${on()}`);
@@ -764,13 +769,23 @@ export class Hud {
       week(lift.id);
       note = this.problemShown || (lift.broken !== null ? (lift.crew ? `The repair crew needs ${Math.ceil(lift.broken)} more seconds.` : 'It has stopped, with people on it. The crew is much faster than waiting.') : problem(lift.id));
     } else if (selected && 'slope' in selected) {
-      const slope = resort.slopes.find(s => s.id === selected.slope);
+      const slope = resort.runOf(selected.slope);
       if (!slope) return this.closePopup();
+      const trail = resort.trails.find(t => t === slope);
       title = slope.name;
       mark = slope.color;
       pic = slopePic(slope);
       heads.push([feel(resort.condition(slope)), `${Math.round(resort.condition(slope) * 100)}%`], ['Snow', `${Math.round(resort.snowOn(slope))} cm`], [`of ${roomOn(slope)} people`, `${slope.skiers * CROWD.each}`]);
-      facts.push(
+      if (trail) {
+        facts.push(
+          ['Grade', TRAIL_GRADES[trail.color as TrailColor].name],
+          ['Length', `${(trail.length / 1000).toFixed(1)} km`],
+          ['Climbs', `${Math.round(trail.climb)} m a lap`],
+          ['Steepest', `${Math.round(trail.steepest * 100)}%`],
+          ['Laps this week', `${(trail.runs[0] * CROWD.each).toLocaleString('en')}`],
+          ['Crowd', crowd(fullness(trail))],
+        );
+      } else facts.push(
         ['Color', slope.color],
         ['Length', `${Math.round(slope.length)} m`],
         ['Top', this.height(slope.path[0])],
@@ -810,8 +825,9 @@ export class Hud {
       const mood = guest.mood > 0.75 ? 'delighted' : guest.mood > 0.5 ? 'happy' : guest.mood > 0.3 ? 'so-so' : 'fed up';
       const hotel = resort.buildings.find(b => b.id === guest.hotel);
       facts.push([boards(guest) ? 'Snowboards' : 'Skis', guest.tour ? 'with touring skis' : { beginner: 'as a beginner', regular: 'well', expert: 'like a pro' }[guest.kind]], ['Mood', mood], ['Now', gone ? 'gone home' : asleep ? 'in the village for the night' : doing(guest)]);
+      if (guest.group === 'nordic') facts[0] = ['Skis cross-country', { beginner: 'as a beginner', regular: 'well', expert: 'like a pro' }[guest.kind]];
       if (gone) facts.push(['Gives you', guest.tour ? 'no rating' : `${gone.stars.toFixed(1)} ★`]);
-      else facts.push(['Lift rides', `${guest.runs}`], ['Came by', WAYS[guest.way].name.toLowerCase()], ['Stays', hotel ? `in the ${hotel.name.toLowerCase()}` : 'for the day']);
+      else facts.push([guest.group === 'nordic' ? 'Laps' : 'Lift rides', `${guest.runs}`], ['Came by', WAYS[guest.way].name.toLowerCase()], ['Stays', hotel ? `in the ${hotel.name.toLowerCase()}` : 'for the day']);
       if (!gone && !asleep && guest.doing === 'skiing') facts.push(['Speed', `${Math.round(guest.speed * 3.6)} km/h`]);
       if (!gone) note = `“${guest.thought}”`;
       this.followButton.hidden = gone !== null || asleep !== undefined;

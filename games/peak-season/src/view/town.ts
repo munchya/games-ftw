@@ -189,12 +189,12 @@ export class TownView {
   }
 
   /** Hides houses where an older resort has built, and those on the village square. */
-  sync({ slopes, buildings, village }: Resort): void {
+  sync({ groomed, buildings, village }: Resort): void {
     const gone = (this.gone = this.houses.map(
       h =>
         distance(h, village) < 40 ||
         buildings.some(b => distance(b.at, h) < BUILDINGS[b.type].radius * 0.8 + 4) ||
-        slopes.some(s => closest(s.path, h).away < s.width / 2),
+        groomed.some(s => closest(s.path, h).away < s.width / 2),
     ));
     const none = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const { mesh, which, matrices } of this.parts) {

@@ -2,6 +2,7 @@ import { ArrowHelper, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } 
 import { BUILDINGS, type BuildingType } from '../data/buildings';
 import { LIFTS, type LiftType } from '../data/lifts';
 import { type BuiltUse, SLOPE_WIDTH, USES, WIDTHS } from '../data/slopes';
+import { TRAIL_GRADES, type TrailColor } from '../data/trail';
 import type { VillageArea } from '../sim/area';
 import type { Work } from '../sim/land';
 import type { Resort } from '../sim/resort';
@@ -9,11 +10,12 @@ import { distance, type Point } from '../sim/terrain';
 import { type Way, waysUp } from '../sim/ways';
 import { LiftModel } from '../view/lifts';
 import { borderOnGround, ringOnGround, slopePreview } from '../view/slopes';
+import { trailPreview } from '../view/trails';
 import { houseModel } from '../view/village';
 import { wayArrow } from '../view/ways';
 import { dispose, FORBIDDEN, SCALE, toy } from '../view/world';
 import { euros } from './dom';
-import { fitLift, snap, stationAt } from './snap';
+import { closesLoop, fitLift, snap, stationAt } from './snap';
 import { describeWork, percent, roomOn, spotName } from './words';
 
 export type Tool = LiftType | 'slope' | BuildingType;
@@ -46,7 +48,7 @@ export class Tools {
   /** Meters across the next slope. */
   width = SLOPE_WIDTH;
   /** What kind of slope the next one is. */
-  use: BuiltUse = 'ski';
+  use: BuiltUse | 'trail' = 'ski';
   private points: Point[] = [];
   private hover: Point | null = null;
   private stale = true;
@@ -69,7 +71,8 @@ export class Tools {
   }
 
   get canFinish(): boolean {
-    return this.active === 'slope' && this.points.length > 1 && this.resort.planSlope(this.points, this.width, this.use).problem === null;
+    if (this.active === 'slope' && this.use === 'trail') return this.points.length > 2 && this.resort.planTrail(this.points).problem === null;
+    return this.active === 'slope' && this.points.length > 1 && this.use !== 'trail' && this.resort.planSlope(this.points, this.width, this.use).problem === null;
   }
 
   widen(by: number): void {
@@ -77,8 +80,10 @@ export class Tools {
     this.stale = true;
   }
 
-  /** Chooses between slope, snow park and sledge run. */
-  make(use: BuiltUse): void {
+  /** Chooses between slope, snow park, sledge run and cross-country trail. */
+  make(use: BuiltUse | 'trail'): void {
+    // A slope starts at the top and a trail in the village, so one can't go on as the other.
+    if ((use === 'trail') !== (this.use === 'trail')) this.points = [];
     this.use = use;
     this.stale = true;
   }
@@ -112,6 +117,8 @@ export class Tools {
       if (!resort.addLift(active, a.at, b.at).problem) this.finished(resort.lifts);
       return;
     }
+    const { use } = this;
+    if (use === 'trail') return this.addToTrail(p);
     const { at, to } = snap(resort, p);
     if (this.points.length === 0) {
       this.points = [at];
@@ -119,15 +126,28 @@ export class Tools {
     }
     if (distance(at, this.points[this.points.length - 1]) < 15) return;
     const next = [...this.points, at];
-    const { problem, length } = resort.planSlope(next, this.width, this.use);
+    const { problem, length } = resort.planSlope(next, this.width, use);
     // A short start is fine, there is more to come. Anything else has to be drawn differently.
     if (problem && !tooShort(problem)) return;
     this.points = next;
     if (to && !problem && length > 250) this.finish();
   }
 
+  /** The way back to the start changes with every click, so a problem there can wait until the end. */
+  private addToTrail(p: Point): void {
+    const { points, resort } = this;
+    if (points.length === 0 ? !resort.area.has(p) : !resort.terrain.inside(p)) return;
+    if (closesLoop(points, p)) return this.finish();
+    if (points.length === 0 || distance(p, points[points.length - 1]) >= 15) this.points = [...points, p];
+  }
+
   finish(): void {
     if (!this.canFinish) return;
+    if (this.use === 'trail') {
+      this.resort.addTrail(this.points);
+      this.finished(this.resort.trails);
+      return;
+    }
     this.resort.addSlope(this.points, this.width, this.use);
     this.finished(this.resort.slopes);
   }
@@ -148,7 +168,8 @@ export class Tools {
     this.hint = null;
     if (!this.active) return;
     if (isBuilding(this.active)) this.showBuilding(this.active);
-    else this.showLine(this.active);
+    else if (this.active === 'slope' && this.use === 'trail') this.showTrail();
+    else this.showLine(this.active, this.use as BuiltUse);
   }
 
   /** The arrows only change with the tool and with what stands on the mountain. */
@@ -204,7 +225,34 @@ export class Tools {
     for (let i = 0; i < lines; i++) this.preview.add(ringOnGround(this.resort.terrain, at, radius + i * 0.8, color));
   }
 
-  private showLine(tool: LiftType | 'slope'): void {
+  private showTrail(): void {
+    const { resort, hover, points } = this;
+    this.preview.add(this.border());
+    for (const p of points) this.preview.add(this.dot(p, 0x1d2b4a));
+    const closing = hover !== null && closesLoop(points, hover);
+    if (hover) this.preview.add(this.dot(closing ? points[0] : hover, closing ? 0xff9f1c : 0x1d2b4a));
+    if (!hover) return;
+    if (points.length === 0) {
+      this.hint = resort.area.has(hover) ? { text: 'Click where the trail starts, inside the village.', bad: false } : { text: 'Start it inside the orange line around the village.', bad: true };
+      return;
+    }
+    const plan = resort.planTrail(closing ? points : [...points, hover]);
+    const { path, colors, color, length, climb, work, problem } = plan;
+    const last = closing ? points[points.length - 1] : hover;
+    // Where the way back to the start begins.
+    const back = path.reduce((best, p) => (p.at > length * 0.3 && distance(p, last) < distance(best, last) ? p : best), path[path.length - 1] ?? { ...last, at: 0 }).at;
+    if (path.length > 1) this.preview.add(trailPreview(resort.terrain, path, i => colors[i], points.length > 1 || closing ? back : 0));
+    const open = problem?.startsWith('A loop needs') || tooShort(problem);
+    if (problem && !open) {
+      const later = problem.startsWith('Too steep') && path.every((p, i) => p.at > back || colors[i] !== null);
+      this.hint = { text: later ? 'The way back to the start is too steep. Go on around.' : `${problem}.`, bad: true };
+      return;
+    }
+    const facts = `${TRAIL_GRADES[color as TrailColor].name}, ${meters(length)}, climbs ${Math.round(climb)} m, ${euros(resort.trailCost(plan))}${also(work)}.`;
+    this.hint = { text: `${facts}${open ? ` ${problem}.` : closing ? ' Click to finish.' : points.length > 2 ? ' Click the start to finish.' : ''}`, bad: false };
+  }
+
+  private showLine(tool: LiftType | 'slope', use: BuiltUse): void {
     const { resort } = this;
     const { terrain } = resort;
     this.preview.add(this.border());
@@ -225,18 +273,18 @@ export class Tools {
     const joins = spot.to ? ` Joins ${spot.to}.` : inside ? ' Inside the village.' : '';
 
     if (this.points.length === 0) {
-      const first = tool === 'slope' ? `Click where the ${USES[this.use].name.toLowerCase()} starts, at the top.` : this.ways.length ? 'Click where the lift starts. The arrows show good ways up.' : 'Click one end of the lift.';
+      const first = tool === 'slope' ? `Click where the ${USES[use].name.toLowerCase()} starts, at the top.` : this.ways.length ? 'Click where the lift starts. The arrows show good ways up.' : 'Click one end of the lift.';
       this.hint = { text: first + joins + here, bad: false };
       return;
     }
     if (tool === 'slope') {
-      const plan = resort.planSlope([...this.points, spot.at], this.width, this.use);
+      const plan = resort.planSlope([...this.points, spot.at], this.width, use);
       const bad = plan.problem !== null && !tooShort(plan.problem);
       if (plan.path.length > 1) this.preview.add(slopePreview(terrain, plan.path, i => (bad && plan.drop <= 0 ? null : plan.colors[i]), plan.width));
       const finish = spot.to ? ` Click to finish at ${spot.to}.` : inside && !plan.problem ? ' Inside the village: click, then Finish slope.' : '';
       this.hint = bad
         ? { text: plan.problem! + '.' + here, bad: true }
-        : { text: `${this.use === 'ski' ? '' : `${USES[this.use].name}, `}${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${plan.width < this.width && this.use !== 'sledge' ? `only ${plan.width} m wide because of what stands there, ` : ''}room for ${roomOn({ ...plan, use: this.use })} people, ${euros(resort.slopeCost(plan, this.use))}${also(plan.work)}.${here}${finish}`, bad: false };
+        : { text: `${use === 'ski' ? '' : `${USES[use].name}, `}${plan.color}, ${meters(plan.length)}, drops ${meters(plan.drop)}, ${plan.width < this.width && use !== 'sledge' ? `only ${plan.width} m wide because of what stands there, ` : ''}room for ${roomOn({ ...plan, use })} people, ${euros(resort.slopeCost(plan, use))}${also(plan.work)}.${here}${finish}`, bad: false };
       return;
     }
     if (!fit) return;

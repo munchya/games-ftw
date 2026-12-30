@@ -1,5 +1,6 @@
 import { BUILDINGS } from '../data/buildings';
 import { CROWD } from '../data/guests';
+import { TRAIL_GRADES, type TrailColor } from '../data/trail';
 import { LIFTS } from '../data/lifts';
 import type { Meeting } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
@@ -66,6 +67,17 @@ export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; din
     const { name, capacity } = LIFTS[lift.type];
     const queue = lift.broken !== null ? (lift.crew ? 'Stopped. The repair crew is on its way.' : 'It has stopped! Click it to send the repair crew.') : resort.closing ? 'Closed for the night' : lift.queue.length > 0 ? `${people(lift.queue.length)} people waiting` : 'No queue';
     return { title: `${lift.name}, ${name.toLowerCase()}`, text: problem ?? `Takes ${capacity.toLocaleString('en')} people an hour, ${Math.round(lift.rise)} m up.`, facts: [queue], pic: lift.type, more: true };
+  }
+  const trail = resort.trails.find(t => t.id === id);
+  if (trail) {
+    const condition = resort.condition(trail);
+    return {
+      title: `${trail.name}, ${TRAIL_GRADES[trail.color as TrailColor].name.toLowerCase()}`,
+      text: `${(trail.length / 1000).toFixed(1)} km for cross-country skiers, climbs ${Math.round(trail.climb)} m.`,
+      facts: [`${feel(condition)}, ${Math.round(condition * 100)}%`, `${people(trail.skiers)} people on it, ${crowd(fullness(trail))}`],
+      pic: slopePic(trail),
+      more: true,
+    };
   }
   const slope = resort.slopes.find(s => s.id === id);
   if (!slope) return null;

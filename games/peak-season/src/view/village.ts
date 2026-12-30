@@ -204,14 +204,14 @@ export class VillageView {
 
   /** Follows what was built. Old houses give way to new things. */
   sync(): void {
-    const { lifts, slopes, buildings, village, road } = this.resort;
+    const { lifts, groomed, buildings, village, road } = this.resort;
     for (const [id, mesh] of this.built) {
       if (buildings.some(b => b.id === id)) continue;
       mesh.removeFromParent();
       this.built.delete(id);
     }
     for (const b of buildings) if (!this.built.has(b.id)) this.built.set(b.id, this.stand(houseModel(b.type, b.style), b.at, b.turn, b.type === 'parking'));
-    const paths = [...slopes.map(s => s.path), ...lifts.map(l => [{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }]), road.filter(p => p.at > 40)];
+    const paths = [...groomed.map(s => s.path), ...lifts.map(l => [{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }]), road.filter(p => p.at > 40)];
     for (const { mesh, at, room } of this.old) {
       mesh.visible = paths.every(path => closest(path, at).away > (room < 13 ? 4 + room : 28)) && buildings.every(b => distance(b.at, at) > BUILDINGS[b.type].radius + room);
     }

@@ -94,7 +94,7 @@ const SPECS: Spec[] = [
     more: 'groomer',
     fullIsGood: true,
     read: resort => {
-      const all = resort.slopes.reduce((sum, s) => sum + s.length * (s.width / SLOPE_WIDTH), 0) / 1000;
+      const all = resort.groomed.reduce((sum, s) => sum + s.length * (s.width / SLOPE_WIDTH), 0) / 1000;
       const room = groomingRoom(resort) / 1000;
       const used = Math.min(all, room);
       return { used, room: all, text: all ? `${used.toFixed(1)} of ${all.toFixed(1)} km` : 'No slopes yet' };

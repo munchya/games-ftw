@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { Resort } from '../src/sim/resort';
-import { fitLift, snap, stationAt } from '../src/ui/snap';
+import { TRAIL } from '../src/data/trail';
+import { closesLoop, fitLift, snap, stationAt } from '../src/ui/snap';
 import { hitGround } from '../src/view/picking';
 import { ramp } from './helpers';
 
@@ -64,4 +65,12 @@ test('a line of sight finds the ground, or nothing', () => {
   const slanted = hitGround(terrain, { x: 2500, y: 3000, z: 4500 }, { x: 0, y: -Math.SQRT1_2, z: -Math.SQRT1_2 })!;
   expect(terrain.height(slanted.x, slanted.z)).toBeCloseTo(3000 - (4500 - slanted.z), 0);
   expect(hitGround(terrain, { x: 2500, y: 4000, z: 2500 }, { x: 0, y: 1, z: 0 })).toBeNull();
+});
+
+test('a click on the start closes a loop, once it is one', () => {
+  const points = [{ x: 0, z: 0 }, { x: 500, z: 0 }, { x: 500, z: 500 }];
+  expect(closesLoop(points, { x: 30, z: 40 })).toBe(true);
+  expect(closesLoop(points.slice(0, 2), { x: 0, z: 0 })).toBe(false);
+  expect(closesLoop(points, { x: 0, z: TRAIL.closes + 1 })).toBe(false);
+  expect(closesLoop([], { x: 0, z: 0 })).toBe(false);
 });

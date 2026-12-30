@@ -1,6 +1,6 @@
 import { TRAIL, TRAIL_GRADES, type TrailColor } from '../data/trail';
 import { awayFrom, type Land, type Piece, workAlong } from './land';
-import { along, type PathPoint, type SlopePlan, smoothPath } from './slope';
+import { along, type PathPoint, type SlopePlan, smoothLoop } from './slope';
 import { distance, type Point, type Terrain } from './terrain';
 
 export interface TrailPlan extends SlopePlan {
@@ -43,7 +43,7 @@ export function planTrail(terrain: Terrain, clicked: Point[], inVillage: (p: Poi
   if (points.length < 2) {
     return { points, path: [], width, length: 0, drop: 0, climb: 0, lowest: 0, steepest: 0, colors: [], color: 'blue', problem: outside ?? 'Click where the trail goes next', work: null };
   }
-  const path = smoothPath([...points, points[0]]);
+  const path = smoothLoop(points);
   const heights = path.map(p => terrain.height(p.x, p.z));
   const length = path[path.length - 1].at;
   const lowest = Math.min(...heights);

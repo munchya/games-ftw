@@ -57,6 +57,7 @@ import { VillageView } from './view/village';
 import { WeatherView } from './view/weather';
 import { CLOSE, type Gear, RideView, TrailView, TREES } from './view/ride';
 import { mark, Solids } from './view/solids';
+import { TrailViews } from './view/trails';
 import { dispose, nightGlow, SCALE } from './view/world';
 import { cap } from './view/grain';
 import { finished, Ride, rideWorld, startOf } from './sim/ride';
@@ -164,6 +165,7 @@ class Session {
   private readonly group = new Group();
   private readonly lifts: LiftViews;
   private readonly slopes: SlopeViews;
+  private readonly trails: TrailViews;
   private readonly skiers: SkierViews;
   private readonly village: VillageView;
   private readonly nightlife: NightlifeView;
@@ -194,6 +196,7 @@ class Session {
     this.weather = new WeatherView(terrain);
     this.lifts = new LiftViews(terrain);
     this.slopes = new SlopeViews(terrain);
+    this.trails = new TrailViews(terrain);
     this.skiers = new SkierViews(terrain);
     this.village = new VillageView(terrain, resort);
     this.nightlife = new NightlifeView(resort);
@@ -216,9 +219,9 @@ class Session {
       if (!this.night.step(STEP)) resort.step();
     });
     this.tools = new Tools(resort, id => {
-      const { lifts, slopes } = resort;
+      const { lifts } = resort;
       sound.cue('built');
-      this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : slopes.some(s => s.id === id) ? { slope: id } : { building: id });
+      this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : resort.runOf(id) ? { slope: id } : { building: id });
     });
     this.hud = new Hud(resort, this.loop, this.tools, this.night, sound, {
       resetCamera: stage.resetCamera,
@@ -240,7 +243,7 @@ class Session {
     });
     for (const thing of [this.powder.group, this.trail.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview, this.tools.arrows]) mark(thing, 'soft');
     this.solids = new Solids(terrain, () => [this.group, mountain.houses]);
-    this.group.add(this.hazards.group, this.powder.group, this.trail.group, this.events.group, this.lifts.group, this.slopes.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview, this.tools.arrows);
+    this.group.add(this.hazards.group, this.powder.group, this.trail.group, this.events.group, this.lifts.group, this.slopes.group, this.trails.group, this.skiers.group, this.village.group, this.groomers.group, this.nightlife.group, this.townlife.group, this.travel.group, this.weather.group, this.use.group, this.marks.group, this.tools.preview, this.tools.arrows);
     stage.scene.add(this.group);
     this.places = this.name(terrain);
     this.hud.node.prepend(...this.places.map(p => p.node));
@@ -268,6 +271,7 @@ class Session {
     this.group.add(mark(view.group, 'soft'));
     mountain.resize(TREES);
     this.slopes.closeUp(true, resort.slopes);
+    this.trails.closeUp(true, resort.trails, resort.slopes);
     this.closeUp(true);
     this.trail.closeUp(true);
     this.trail.board = gear === 'board';
@@ -285,6 +289,7 @@ class Session {
     const course = kind ? courseOn(slope, kind, towers) : null;
     if (this.events.sync()) this.version = -1;
     this.slopes.update(0, CLOSE, false, this.night.dark);
+    this.trails.update(0, CLOSE, false, this.night.dark);
     this.solids.forget();
     const gates = course && new CourseView(resort.terrain, course, true);
     if (gates) {
@@ -477,6 +482,7 @@ class Session {
     this.hud.node.hidden = false;
     this.mountain.resize(1);
     this.slopes.closeUp(false, this.resort.slopes);
+    this.trails.closeUp(false, this.resort.trails, this.resort.slopes);
     this.closeUp(false);
     this.trail.closeUp(false);
     this.stage.refreshShadows();
@@ -725,7 +731,7 @@ class Session {
     this.events.end();
     this.powder.clear();
     // Models of buildings are shared between sessions, so only what belongs to this one goes.
-    for (const part of [this.lifts.group, this.slopes.group, this.tools.preview, this.tools.arrows]) dispose(part);
+    for (const part of [this.lifts.group, this.slopes.group, this.trails.group, this.tools.preview, this.tools.arrows]) dispose(part);
   }
 
   private world({ x, z }: Point, above = 0): Vector3 {
@@ -760,7 +766,7 @@ class Session {
       consider(this.world(lift.bottom, 10), { lift: lift.id }, -6);
       consider(this.world(lift.top, 10), { lift: lift.id }, -6);
     }
-    for (const slope of resort.slopes) for (const p of slope.path) consider(this.world(p), { slope: slope.id }, 6);
+    for (const slope of resort.groomed) for (const p of slope.path) consider(this.world(p), { slope: slope.id }, 6);
     return best;
   }
 
@@ -782,7 +788,7 @@ class Session {
       const building = resort.buildings.find(b => b.id === selected.building);
       return building ? this.world(building.at, 20) : null;
     }
-    const slope = resort.slopes.find(s => s.id === selected.slope);
+    const slope = resort.runOf(selected.slope);
     return slope ? this.world(slope.path[Math.floor(slope.path.length / 2)]) : null;
   }
 
@@ -828,6 +834,7 @@ class Session {
       this.version = resort.version;
       this.lifts.sync(resort.lifts);
       this.slopes.sync(resort.slopes);
+      this.trails.sync(resort.trails, resort.slopes);
       this.village.sync();
       this.travel.sync();
       this.nightlife.sync(this.village);
@@ -884,6 +891,8 @@ class Session {
     root.style.setProperty('--night', dark.toFixed(3));
     this.slopes.update(far, size, lining, dark);
     this.slopes.showWear(resort, now);
+    this.trails.update(far, size, lining, dark);
+    this.trails.showWear(resort, now);
     this.travel.update(clock, size);
     this.groomers.update(night, size);
     this.village.update(clock, size, dark);
@@ -945,7 +954,7 @@ class Session {
     const { tools, stage, resort, wayNodes } = this;
     const signs =
       tools.active === 'slope' && !tools.drawing
-        ? resort.lifts.map(l => ({ text: `▲ Top of ${l.name}`, at: this.world(l.top, 22) }))
+        ? tools.use === 'trail' ? [] : resort.lifts.map(l => ({ text: `▲ Top of ${l.name}`, at: this.world(l.top, 22) }))
         : tools.ways.map(w => ({ text: `↑ ${Math.round(w.rise / 10) * 10} m up, ${w.color} slope back`, at: this.nearEnd(w) }));
     while (wayNodes.length < signs.length) {
       const node = el('div', 'place way');

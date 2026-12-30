@@ -1,4 +1,5 @@
 import { JOIN, VILLAGE_JOIN } from '../data/slopes';
+import { TRAIL } from '../data/trail';
 import type { LiftType } from '../data/lifts';
 import { type LiftPlan, STATION_GAP } from '../sim/lift';
 import { closest } from '../sim/network';
@@ -33,6 +34,11 @@ export function snap(resort: Resort, p: Point): Snap {
   }
   if (!best.to && distance(p, resort.village) <= VILLAGE_JOIN) return { at: p, to: 'the village' };
   return best;
+}
+
+/** Whether a click brings a trail back to its start. */
+export function closesLoop(points: readonly Point[], p: Point): boolean {
+  return points.length > 2 && distance(points[0], p) <= TRAIL.closes;
 }
 
 /** Where a new station can stand for a click: beside the station that is there already, the closest to the pointer first. */
