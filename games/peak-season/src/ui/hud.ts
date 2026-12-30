@@ -26,7 +26,7 @@ import { SnowPanel } from './snow';
 import type { Sound } from './sound';
 import { type Gear, gearFor } from '../view/ride';
 import { BOARDS, fullName, SKIS } from '../data/brands';
-import { type LevelName, RACE_KINDS, type RaceKind, RACES } from '../data/race';
+import { type LevelName, NO_RACES, RACE_KINDS, type RaceKind, RACES } from '../data/race';
 import { ChallengePanel } from './challenge';
 import type { Graphics } from '../view/light';
 import { SkiPanel } from './skiing';
@@ -131,6 +131,7 @@ export class Hud {
   private readonly rides = new Map<Gear, HTMLButtonElement>();
   private readonly races = new Map<RaceKind, HTMLButtonElement>();
   private readonly raceRow = el('div', 'rides');
+  private readonly raceName = el('span', '', 'Race');
   private readonly brands = el('div', 'brands');
   private readonly wider: HTMLButtonElement;
   private readonly narrower: HTMLButtonElement;
@@ -257,12 +258,13 @@ export class Hud {
       actions.show(along(slope.path, slope.length / 2));
     });
     this.snow = new SnowPanel(resort, () => this.open(null));
-    this.event = new EventPanel(resort, () => this.open('event'), () => this.open(null), (slope, kind) => actions.ride(slope, 'skis', kind, 'world'));
+    this.event = new EventPanel(resort, () => this.open('event'), () => this.open(null), (slope, kind) => actions.ride(slope, 'skis', kind, 'world'), () => night.day);
     this.skiing = new SkiPanel(resort, {
       ride: actions.ride,
       close: () => this.open(null),
       draw: () => this.choose('slope'),
       show: slope => this.select({ slope }),
+      get day() { return night.day; },
       get graphics() { return actions.graphics; },
       set graphics(next) { actions.graphics = next; },
     });
@@ -377,7 +379,7 @@ export class Hud {
       this.rides.set(gear, go);
       rides.append(go);
     }
-    this.raceRow.append(el('span', '', 'Race'));
+    this.raceRow.append(this.raceName);
     for (const kind of RACE_KINDS) {
       const go = button(RACES[kind].name, () => actions.ride(slopeId(), 'skis', kind));
       go.title = RACES[kind].hint;
@@ -834,8 +836,10 @@ export class Hud {
       this.brands.hidden = slope.use === 'sledge';
       for (const [kind, go] of this.races) {
         go.hidden = !raceable(slope, kind);
-        go.disabled = slope.closed > 0;
+        go.disabled = slope.closed > 0 || !this.night.day;
+        go.title = this.night.day ? RACES[kind].hint : NO_RACES;
       }
+      setText(this.raceName, this.night.day ? 'Race' : 'Race, by day only');
       this.raceRow.hidden = [...this.races.values()].every(go => go.hidden);
       this.blast.hidden = slope.closed === 0;
       setText(this.blast, `Open it now by helicopter, ${euros(resort.helicopterCost)}`);

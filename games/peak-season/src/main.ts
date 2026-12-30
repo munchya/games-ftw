@@ -253,13 +253,15 @@ class Session {
   startRide(id: number, gear: Gear, kind?: RaceKind, level: LevelName = [...LEVEL_NAMES].reverse().find(l => this.resort.unlocked(l))!): void {
     const { resort, mountain, hud, loop } = this;
     const slope = resort.slopes.find(s => s.id === id);
-    if (!slope || slope.closed > 0) return;
+    // Groomers are out at night.
+    if (!slope || slope.closed > 0 || (kind && !this.night.day)) return;
     const before = this.riding?.before ?? { speed: loop.speed, paused: loop.paused };
     const panel = this.riding?.panel ?? new RidePanel(slope.name, { again: () => this.riding?.again(), end: () => this.endRide(), skip: () => this.arrive() });
     const { skis } = kind ? RACES[kind] : { skis: undefined };
     const view = new RideView(resort.terrain, gear, player({ ...this.liked, ...(skis ? { bib: 0, long: skis.length } : {}) }));
     this.riding?.view.end();
     this.endContest();
+    this.night.held = kind !== undefined;
     this.events.skier = { slope: id, racing: kind !== undefined };
     this.trail.pause();
     this.tools.choose(null);
@@ -269,7 +271,7 @@ class Session {
     root.append(panel.node);
     this.group.add(mark(view.group, 'soft'));
     mountain.resize(TREES);
-    this.slopes.closeUp(true, resort.slopes);
+    this.slopes.closeUp(true, resort.slopes, kind ? id : null);
     this.closeUp(true);
     this.trail.closeUp(true);
     this.trail.board = gear === 'board';
@@ -337,6 +339,7 @@ class Session {
     for (const ghost of contest.ghosts) ghost.end();
     contest.podium?.end();
     this.riding!.contest = null;
+    this.night.held = false;
   }
 
   /** Where this resort is saved. */

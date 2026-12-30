@@ -1,5 +1,5 @@
 import { EVENTS } from '../data/events';
-import { RACES, type RaceKind } from '../data/race';
+import { NO_RACES, RACES, type RaceKind } from '../data/race';
 import { inWeeks, raceKind, raceSlope } from '../sim/events';
 import type { Resort } from '../sim/resort';
 import { button, el, euros, setText } from './dom';
@@ -29,6 +29,7 @@ export class EventPanel {
     open: () => void,
     private readonly close: () => void,
     race: (slope: number, kind: RaceKind) => void,
+    private readonly day: () => boolean,
   ) {
     this.chip = button('', open, 'goal event');
     this.chip.append(icon('event'), this.name, this.state);
@@ -75,6 +76,8 @@ export class EventPanel {
     this.yes.hidden = this.no.hidden = next.accepted;
     const slope = next.kind === 'race' && next.ready ? raceSlope(this.resort) : undefined;
     this.go.hidden = !slope || slope.closed > 0;
+    this.go.disabled = !this.day();
+    this.go.title = this.go.disabled ? NO_RACES : '';
     this.problem.hidden = !this.problem.textContent || next.accepted;
     setText(this.yes, `Yes, for ${euros(events.cost(next.kind))}`);
   }

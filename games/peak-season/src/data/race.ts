@@ -29,6 +29,9 @@ export const RACES: Record<RaceKind, RaceSpec> = {
 };
 export const RACE_KINDS = Object.keys(RACES) as RaceKind[];
 
+/** Why nobody can race right now. */
+export const NO_RACES = 'No races at night, the groomers are out. They start again in the morning.';
+
 /** Seconds from the first beep to the start. */
 export const COUNTDOWN = 3;
 /** Pushing off with both poles. Times are in seconds, pushes in meters per second. */

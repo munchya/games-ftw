@@ -1281,7 +1281,7 @@ export class Resort {
   }
 
   /** Whether the evening before a night has come. */
-  private get lastCall(): boolean {
+  get lastCall(): boolean {
     const { weeks, elapsed } = this.business;
     const left = (NIGHT.every - (weeks % NIGHT.every)) * WEEK - elapsed;
     return left < NIGHT.lastCall && this.slopes.length > 0;
@@ -1312,7 +1312,7 @@ export class Resort {
     this.countGuests();
   }
 
-  /** Guests on their way home. Money and weather wait. Returns false once everyone is down. */
+  /** Guests on their way home, or while the evening waits for a race. Money and weather wait. Returns false once everyone is down. */
   stepClosing(): boolean {
     this.time += STEP;
     this.closedFor += STEP;
