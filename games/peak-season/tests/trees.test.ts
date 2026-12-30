@@ -27,6 +27,19 @@ it('grows three different shapes of each', () => {
     expect(new Set([a, b, c]).size).toBe(3);
   }
 });
+it('covers the dark inside of a spruce with branches, also seen from the side', () => {
+  for (const detail of ['near', 'middle'] as const) for (const shape of [0, 1, 2]) {
+    const { position, uv } = fir('spruce', detail, shape).attributes;
+    let [branches, inside] = [0, 0];
+    for (let i = 0; i < position.count; i += 3) {
+      const [ax, ay, bx, by] = [position.getX(i + 1) - position.getX(i), position.getY(i + 1) - position.getY(i), position.getX(i + 2) - position.getX(i), position.getY(i + 2) - position.getY(i)];
+      const seen = Math.abs(ax * by - ay * bx) / 2;
+      if (uv.getX(i) || uv.getY(i)) branches += seen;
+      else inside += seen;
+    }
+    expect(branches / inside, `${detail} ${shape}`).toBeGreaterThan(7);
+  }
+});
 it('makes a forest from several trees for far away', () => expect(triangles(clump('spruce'))).toBeLessThanOrEqual(360));
 it('still makes a spruce of any size', () => expect(triangles(spruce(3, 4))).toBeLessThan(triangles(spruce(11, 11))));
 it('plants what grows on each mountain', () => {

@@ -64,6 +64,35 @@ describe('Carving', () => {
     for (let i = 1; i < all.length; i++) expect(Math.abs(all[i].lean - all[i - 1].lean)).toBeLessThan(0.06);
   });
 
+  it('moves arms and poles smoothly, whatever keys are pressed', () => {
+    const goes: Record<string, (t: number) => Partial<Now>> = {
+      'a clean turn': t => ({ edge: t < 1 ? 1 : -1 }),
+      'quick taps': t => ({ edge: Math.floor(t / 0.15) % 2 ? 1 : -1 }),
+      'slower taps': t => ({ edge: Math.floor(t / 0.25) % 2 ? 1 : -1 }),
+      'right for a moment, then left': t => ({ edge: t < 0.2 ? 1 : -1 }),
+      'both keys at once': t => ({ edge: t < 0.2 ? 1 : 0 }),
+      'a jump': t => ({ edge: 1, air: t > 0.2 }),
+      'a tuck': t => ({ edge: 1, tucked: t > 0.2 }),
+    };
+    for (const [name, now] of Object.entries(goes)) {
+      const all = run(new Carver(), 3, t => ({ speed: 22, ...now(t) })).map(carve => solve({ gear: 'skis', low: 0.2, lean: carve.lean, carve }));
+      expect(all.some((j, i) => i && j.hands[0].distanceTo(all[i - 1].hands[0]) > 0.001)).toBe(true);
+      for (let i = 1; i < all.length; i++) for (const k of [0, 1]) {
+        expect(all[i].hands[k].distanceTo(all[i - 1].hands[k]), `hand in ${name} at ${i}`).toBeLessThan(0.05);
+        expect(all[i].grips[k]!.angleTo(all[i - 1].grips[k]!), `pole in ${name} at ${i}`).toBeLessThan(0.27);
+      }
+    }
+  });
+
+  it('never twists the chest around when sliding backwards', () => {
+    for (const drift of [Math.PI, -Math.PI, 2.8, -2.8, Math.PI / 2]) {
+      expect(Math.abs(run(new Carver(), 2, () => ({ drift, speed: 5 })).at(-1)!.counter)).toBeLessThanOrEqual(0.9);
+    }
+    // Straight back, where the angle jumps from one side to the other.
+    const all = run(new Carver(), 2, t => ({ drift: Math.floor(t * 60) % 20 < 10 ? 3.1 : -3.1, speed: 5 }));
+    for (const c of all) expect(Math.abs(c.counter)).toBeLessThan(0.1);
+  });
+
   it('looks the same at 30 and 120 pictures a second, and survives a pause', () => {
     const [slow, fast] = [swap(30), swap(120)];
     slow.forEach((c, i) => {

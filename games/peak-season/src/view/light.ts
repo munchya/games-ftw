@@ -66,6 +66,11 @@ export class SkyLight {
     return (['dawn', 'dusk', 'gray', 'dark'] as const).some(k => Math.abs(now[k] - before[k]) > 0.04);
   }
 
+  /** The graphics card lost its pictures, for example while the computer slept. */
+  forget(): void {
+    this.before = null;
+  }
+
   /** The light of the sky as it is now. `ground` is the color of the snow. */
   now(heaven: Heaven, look: SkyLook, ground: THREE.Color): THREE.Texture {
     if (this.target && !SkyLight.differs(this.before, look)) return this.target.texture;

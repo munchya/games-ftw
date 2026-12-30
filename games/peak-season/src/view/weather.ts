@@ -57,6 +57,9 @@ function summits(terrain: Terrain): THREE.Vector3[] {
   return found.map(({ x, y, z }) => new THREE.Vector3(x, y, z).multiplyScalar(SCALE));
 }
 
+/** How bright blown snow is. Next to someone skiing at night the sky is darker than on the map. */
+export const glow = (dark: number, close: boolean): number => 1 - dark * (close ? 0.88 : 0.6);
+
 /** Falling snow, shadows of clouds, snow blown off the peaks, and what comes out of the snow cannons. */
 export class WeatherView {
   readonly group = new THREE.Group();
@@ -104,8 +107,8 @@ export class WeatherView {
     clouds.value.z = this.shade * (1 - dark);
     clouds.value.w += (look.cover - clouds.value.w) * near;
 
-    const bright = 1 - dark * 0.6;
-    this.blow(time, bright);
+    const bright = glow(dark, false);
+    this.blow(time, glow(dark, close));
     this.flakes.visible = this.falling > 0.02;
     if (this.flakes.visible) {
       // Skiing through it, every flake counts; from above only the many.

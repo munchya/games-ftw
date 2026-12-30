@@ -63,6 +63,22 @@ describe('Persons', () => {
     expect([...persons.drawn].sort((a, b) => a - b)).toEqual(Array.from({ length: 90 }, (_, i) => i));
   });
 
+  it('do not let people at the edge of the crowd come and go', () => {
+    const persons = new Persons(everyone, 20);
+    let before = new Set<number>();
+    let changes = 0;
+    for (let t = 0; t < 120; t++) {
+      persons.begin(new THREE.Vector3());
+      // All of them sway a little, the ones at the edge past each other.
+      for (let i = 0; i < 26; i++) persons.add(at(0.6 + i * 0.01 + Math.sin(t * 0.4 + i * 2.1) * 0.02), joints, lookFor(i));
+      persons.end();
+      const now = new Set(persons.drawn);
+      if (t) changes += [...now].filter(id => !before.has(id)).length;
+      before = now;
+    }
+    expect(changes).toBe(0);
+  });
+
   it('draw each person once, and nobody from the picture before', () => {
     const persons = new Persons(everyone, 10);
     const many = () => persons.meshes.reduce((sum, m) => sum + (m.visible ? (m.geometry as THREE.InstancedBufferGeometry).instanceCount : 0), 0);

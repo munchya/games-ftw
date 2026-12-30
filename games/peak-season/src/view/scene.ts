@@ -107,6 +107,10 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
     if (next === 'simple') simple = true;
   };
   const skylight = new SkyLight(renderer);
+  canvas.addEventListener('webglcontextrestored', () => {
+    skylight.forget();
+    renderer.shadowMap.needsUpdate = true;
+  });
   let picture: Picture | null = null;
   const heaven = new Heaven();
   heaven.around(id);

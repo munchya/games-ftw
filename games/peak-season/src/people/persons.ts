@@ -190,7 +190,11 @@ export class Persons {
 
   end(): void {
     for (const part of this.parts.values()) part.count = 0;
-    if (this.entries.length > this.most) this.entries.sort((a, b) => a.away - b.away).length = this.most;
+    if (this.entries.length > this.most) {
+      // Who was in the last picture stays a little longer, so nobody at the edge comes and goes.
+      const far = ({ look, away }: Entry) => (this.known.has(look.id) ? away * 0.9 : away);
+      this.entries.sort((a, b) => far(a) - far(b)).length = this.most;
+    }
     this.drawn.length = 0;
     const before = new Map(this.known);
     this.known.clear();

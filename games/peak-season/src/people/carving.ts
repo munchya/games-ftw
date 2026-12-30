@@ -15,7 +15,7 @@ export interface Carve {
   /** -1 standing tall between turns, 1 deep in the turn. */
   flex: number;
   /** The inside pole touching the snow: 1 is the right one. */
-  plant: { side: -1 | 1; part: number } | null;
+  plant: { side: -1 | 1; part: number; /** How much of this movement is left after a change of mind, 0 to 1. */ much: number } | null;
 }
 export interface Steering {
   /** From -1, full left, to 1. */
@@ -39,7 +39,9 @@ const TAKES = { feet: 0.2, hips: 0.35, chest: 0.45 };
 const FEET = 0.65;
 const GATE = { feet: 0.12, near: 6, far: 16 };
 /** Seconds that a pole touches the snow, and the least between two times. */
-const PLANT = { long: 0.42, pause: 0.45 };
+const PLANT = { long: 0.42, pause: 0.45, fade: 0.25 };
+/** How far the chest turns from the skis at most. */
+const TWIST = 0.9;
 
 /** Follows a goal without overshooting. It is worked out exactly, so it doesn't matter how long a step takes. */
 class Spring {
@@ -75,6 +77,9 @@ export class Carver {
   private busy = 0;
   private turning = 0;
   private since = Infinity;
+  /** The hand that sets the pole, and how much it does so. */
+  private hand: -1 | 1 = 1;
+  private much = 0;
 
   step({ edge, speed, drift, air, tucked, gate }: Steering, seconds: number): Carve {
     const { feet, hips, roll, counter } = this;
@@ -89,7 +94,10 @@ export class Carver {
     hips.step(apart - out, seconds);
     const lean = Math.asin(Math.max(-1, Math.min(1, (feet.value + hips.value) / LEGS)));
     roll.step(goal * 0.3, seconds);
-    counter.step(air ? 0 : drift * 0.75 + goal * 0.15, seconds);
+    // Whoever slides backwards faces the other end of the skis' line, not over their own shoulder.
+    const off = Math.asin(Math.max(-1, Math.min(1, Math.sin(drift))));
+    counter.step(air ? 0 : Math.max(-TWIST, Math.min(TWIST, off * 0.75 + goal * 0.15)), seconds);
+    counter.limit(TWIST);
 
     const deep = Math.min(1, Math.abs(lean) / MOST);
     this.busy = Math.max(deep, this.busy * Math.exp(-seconds * 1.6));
@@ -97,13 +105,14 @@ export class Carver {
     this.since += seconds;
     if (side !== 0 && side !== this.turning) {
       this.turning = side;
-      if (this.since > PLANT.long + PLANT.pause * 0.5 && speed > 5 && !air && !tucked) this.since = 0;
+      if (this.since > PLANT.long + PLANT.pause * 0.5 && speed > 5 && !air && !tucked) [this.since, this.hand, this.much] = [0, side as -1 | 1, 1];
     } else if (side === 0 && Math.abs(lean) < 0.05) this.turning = 0;
-    if (air || tucked) this.since = Math.max(this.since, PLANT.long);
+    // The same hand finishes what it began, or lets go of it softly.
+    if (air || tucked || this.turning !== this.hand) this.much = Math.max(0, this.much - seconds / PLANT.fade);
     return {
       lean, hips: hips.value, feet: feet.value, upright: lean - roll.value, counter: counter.value,
       flex: this.busy * (deep * 2 - 1),
-      plant: this.since < PLANT.long ? { side: this.turning as -1 | 1, part: this.since / PLANT.long } : null,
+      plant: this.since < PLANT.long && this.much > 0 ? { side: this.hand, part: this.since / PLANT.long, much: this.much } : null,
     };
   }
 }
@@ -126,7 +135,7 @@ export function carveAt(phase: number, much: number, skill: GuestKind): Carve {
   const lean = Math.asin((hips + feet) / LEGS);
   // A turn to the right begins in the middle of the way from right to left, and one to the left half a round later.
   const [right, left] = [p - Math.PI + 0.1, (p + 0.1) % ROUND];
-  const begun = right >= 0 && right < 0.75 ? { side: 1 as const, part: right / 0.75 } : left < 0.75 ? { side: -1 as const, part: left / 0.75 } : null;
+  const begun = right >= 0 && right < 0.75 ? { side: 1 as const, part: right / 0.75, much: 1 } : left < 0.75 ? { side: -1 as const, part: left / 0.75, much: 1 } : null;
   return {
     lean, hips, feet, upright: lean * quiet, counter: (Math.cos(p) * 0.3 * quiet + lean * 0.15) * much,
     flex: (Math.abs(Math.sin(p)) * 2 - 1) * much * (most / MOST), plant: poles && much > 0.3 ? begun : null,

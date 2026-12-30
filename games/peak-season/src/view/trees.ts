@@ -235,7 +235,7 @@ export function spruce(tiers: number, branches: number, shape = 0): THREE.Buffer
       // Old branches hang, young ones at the top reach for the light.
       const [rise, sag] = [0.05 + f * 0.75, 0.75 - f * 0.45];
       const wide = Math.max(long * (fine ? 0.82 : 1.25), ((Math.PI * 2 * reach(f)) / count) * (fine ? 0.9 : 1.15));
-      tree.branch('spruce', v(0, y, 0), angle, long, wide, s => rise * s - sag * s * s, { steps: tiers > 5 ? 2 : 1, fold: fine ? 0.16 : 0, dim: 0.85 + own * 0.35 });
+      tree.branch('spruce', v(0, y, 0), angle, long, wide, s => rise * s - sag * s * s, { steps: tiers > 5 ? 2 : 1, fold: fine ? 0.16 : 0, spin: fine ? 0 : (i % 2 ? 1 : -1) * (0.35 + own * 0.5), dim: 0.85 + own * 0.35 });
     }
   }
   tree.branch('spruce', v(0, 0.37, 0), shape, 0.018, 0.02, s => s * 2.6, { steps: 1 });

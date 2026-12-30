@@ -192,7 +192,7 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
       ? reach(s * (0.52 + air * 0.12), 0.24 + s * lean * 0.18 + wave + air * 0.18, 0.16 + low * 0.1)
       : reach(s * (0.42 - low * 0.32 + air * 0.2), 0.2 + low * 0.4 + wave + air * 0.12 - s * lean * (carve ? 0 : 0.06), 0.4 + low * 0.03 - air * 0.12);
     // The hand on the inside goes forward to set the pole.
-    const plant = carve?.plant && !onBoard && carve.plant.side === -s ? Math.sin(carve.plant.part * Math.PI) ** 2 : 0;
+    const plant = carve?.plant && !onBoard && carve.plant.side === -s ? Math.sin(carve.plant.part * Math.PI) ** 2 * carve.plant.much : 0;
     if (plant > 0) hand.lerp(vec(shoulder.x + s * 0.16, shoulder.y - 0.27, shoulder.z + 0.4), plant);
     if (flail > 0) hand.lerp(reach(s * (0.5 + wild(7) * 0.18), 0.42 + wild(8) * 0.4, 0.12 + wild(9) * 0.4), flail);
     if (sit > 0) hand.lerp(vec(s * 0.17, 0.72, 0.24), sit);
