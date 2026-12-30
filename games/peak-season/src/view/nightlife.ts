@@ -5,7 +5,8 @@ import { ICE, type Meeting, meetings, type Outing, planNight, poseAt } from '../
 import type { Resort } from '../sim/resort';
 import type { Point, Terrain } from '../sim/terrain';
 import { gather, isClose, LAMPS, REAL, type Spot, spotsOf } from './closeup';
-import { MEETING } from './houses';
+import { burning, fire } from './air';
+import { LOW, MEETING, nearby } from './houses';
 import { People } from './people';
 import type { VillageView } from './village';
 import { snowbank } from './snowbank';
@@ -40,7 +41,13 @@ export function tilt(terrain: Terrain, { x, z }: Point): THREE.Quaternion {
 export const iceHeight = (terrain: Terrain, { at }: Meeting): number => Math.max(...[-1, 0, 1].flatMap(i => [-1, 0, 1].map(k => terrain.height(at.x + i * 14, at.z + k * 14)))) + 0.6;
 
 /** The fence and the lights of the ice are this much lower for someone on skis. */
-export const ICE_LOW = 0.45;
+export const ICE_LOW = LOW;
+
+/** The ice with everything around it. */
+export const rinkFor = (close: boolean): THREE.BufferGeometry => {
+  const build = () => MEETING.rink(ICE.x * SCALE, ICE.z * SCALE);
+  return close ? nearby(build) : build();
+};
 
 /** The stalls of a market. */
 export const stallsOf = ({ at, turn }: Meeting): Point[] => [-8.5, 8.5].map(x => ({ x: at.x + Math.cos(turn) * x - Math.sin(turn) * 9, z: at.z - Math.sin(turn) * x - Math.cos(turn) * 9 }));
@@ -121,12 +128,12 @@ export class NightlifeView {
       const { what, at, turn, tables, seats } = place;
       if (what === 'fire') {
         stand(MEETING.bonfire(), at);
-        this.flames.push(stand(MEETING.flame(), at));
+        this.flames.push(stand(MEETING.flame(), at, 0, undefined, fire));
         // The square has light of its own.
         if (place.building !== undefined) light(at, 24);
       }
       if (what === 'rink') {
-        stand(MEETING.rink(ICE.x * SCALE, ICE.z * SCALE), at, turn, iceHeight(terrain, place)).scale.set(1, close ? ICE_LOW : 1, 1);
+        stand(rinkFor(close), at, turn, iceHeight(terrain, place)).scale.set(1, close ? ICE_LOW : 1, 1);
         stand(snowbank(terrain, place, iceHeight(terrain, place)), { x: 0, z: 0 }, 0, 0);
       }
       if (what === 'market') {
@@ -139,8 +146,8 @@ export class NightlifeView {
       }
       for (const seat of seats) if (seat.sits) stand(MEETING.stool(), gather(seat, this.gathered)).scale.y = close ? REAL.stool : 1;
     }
-    const [fire] = places;
-    if (fire?.what === 'fire') this.fireLight.position.set(fire.at.x * SCALE, (terrain.height(fire.at.x, fire.at.z) + 12) * SCALE, fire.at.z * SCALE);
+    const [first] = places;
+    if (first?.what === 'fire') this.fireLight.position.set(first.at.x * SCALE, (terrain.height(first.at.x, first.at.z) + 12) * SCALE, first.at.z * SCALE);
   }
 
   /** Where no trees should stand. */
@@ -150,6 +157,7 @@ export class NightlifeView {
 
   update(night: Night, time: number, size: number, dark: number): void {
     const near_ = isClose(size);
+    burning.value = time;
     this.glow.opacity = dark * (near_ ? LAMPS.pool : 1);
     this.fireLight.intensity = this.places[0]?.what === 'fire' ? dark * (near_ ? LAMPS.fire : 1) * (0.5 + Math.sin(time * 11) * 0.08 + Math.sin(time * 17.3) * 0.06) : 0;
     this.flames.forEach((mesh, i) => {

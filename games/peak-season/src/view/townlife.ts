@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { ICE, type Meeting } from '../sim/nightlife';
+import type { Meeting } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { carAt, roomOf, Townlife } from '../sim/townlife';
 import type { Hovered } from '../ui/peek';
 import { CALM, gather, isClose, LAMPS, REAL, type Spot, spotsOf } from './closeup';
+import { fire } from './air';
 import { car, lamp, MEETING, PROPS } from './houses';
-import { flicker, glowing, ICE_LOW, iceHeight, type NightlifeView, pool, stallsOf, tilt } from './nightlife';
+import { flicker, glowing, ICE_LOW, rinkFor, iceHeight, type NightlifeView, pool, stallsOf, tilt } from './nightlife';
 import { People } from './people';
 import type { VillageView } from './village';
 import { snowbank } from './snowbank';
@@ -94,11 +95,11 @@ export class TownlifeView {
     const [fires, markets, rinks, tables] = [all('fire'), all('market'), all('rink'), all('table')];
     many(MEETING.bonfire(), fires);
     this.fires = fires.map(m => m.at);
-    this.flames = many(MEETING.flame(), fires);
+    this.flames = many(MEETING.flame(), fires, 1, fire);
     this.flames.castShadow = false;
     const stalls = markets.flatMap(m => stallsOf(m).map(at => ({ at: gather(at, this.gathered), turn: m.turn })));
     for (const style of [0, 1, 2]) many(MEETING.stall(style), stalls.filter((_, i) => i % 3 === style), 1.25);
-    many(MEETING.rink(ICE.x * SCALE, ICE.z * SCALE), rinks.map(m => ({ ...m, height: iceHeight(terrain, m) })), 1, toy, close ? ICE_LOW : 1);
+    many(rinkFor(close), rinks.map(m => ({ ...m, height: iceHeight(terrain, m) })), 1, toy, close ? ICE_LOW : 1);
     for (const rink of rinks) {
       const bank = new THREE.Mesh(snowbank(terrain, rink, iceHeight(terrain, rink)), toy);
       bank.castShadow = bank.receiveShadow = true;

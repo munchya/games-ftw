@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { grained } from './grain';
+import { surfaced } from './surfaces';
 
 /** World units per meter: one unit is 100 m. */
 export const SCALE = 0.01;
@@ -59,7 +60,7 @@ function toyMaterial(still: boolean, snowy = still): THREE.MeshStandardMaterial 
       totalEmissiveRadiance += vColor.rgb * nightGlow * 1.3 * ${glass};`,
     );
   };
-  return grained(material, { name: still ? 'still' : snowy ? 'snowy' : 'toy', look: 'thing', still, where: `1.0 - ${glass}`, caps: snowy ? 'roof' : undefined });
+  return grained(surfaced(material), { name: still ? 'still' : snowy ? 'snowy' : 'toy', look: 'thing', still, where: `1.0 - ${glass}`, caps: snowy ? 'roof' : undefined });
 }
 export const toy = toyMaterial(false);
 export const stillToy = toyMaterial(true);

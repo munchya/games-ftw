@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BuildingType } from '../data/buildings';
-import { box, GLASS, merged, painted } from './world';
+import { flameShape } from './air';
+import { bone, box, GLASS, merged, painted } from './world';
 
 type Geometry = THREE.BufferGeometry;
 
@@ -9,8 +10,12 @@ const DARK_WOOD = 0x5c3a24;
 const PLASTER = 0xf3ead8;
 const STONE = 0x8f8b86;
 const NIGHT_GLASS = 0x5d7898;
+const METAL = 0x9298a2;
 const SNOW = 0xffffff;
 const FLOOR = 0.085;
+
+/** Whether a house is being built for someone on skis: then it has more details, and the small things at it are smaller. */
+let near = false;
 
 /** An upside-down V, `thick` deep, with its ridge along z. */
 function chevron(width: number, height: number, depth: number, thick: number, y: number, hex: number): Geometry {
@@ -20,6 +25,15 @@ function chevron(width: number, height: number, depth: number, thick: number, y:
   );
   // Shapes have to run counterclockwise to face outward; three.js sorts that out itself.
   return painted(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }).translate(0, y, -depth / 2), hex);
+}
+
+/** The same as thick, settled snow with round edges. */
+function blanket(width: number, height: number, depth: number, thick: number, y: number): Geometry {
+  const w = width / 2;
+  const round = Math.min(thick * 0.42, 0.009);
+  const shape = new THREE.Shape([[-w, 0], [0, height], [w, 0], [w, -thick], [0, height - thick], [-w, -thick]].map(([a, b]) => new THREE.Vector2(a, b)));
+  const snow = new THREE.ExtrudeGeometry(shape, { depth: depth - round * 2, bevelEnabled: true, bevelThickness: round, bevelSize: round, bevelOffset: -round, bevelSegments: 3 });
+  return painted(snow.translate(0, y, -depth / 2 + round), SNOW);
 }
 
 function gable(width: number, height: number, depth: number, y: number, hex: number): Geometry {
@@ -33,6 +47,21 @@ function pyramid(w: number, d: number, height: number, y: number, hex: number): 
   const piece = painted(cone, hex);
   piece.computeVertexNormals();
   return piece;
+}
+
+/** Beams under a roof, where it reaches over the walls. */
+function rafters(across: number, rise: number, deep: number, top: number): Geometry[] {
+  const count = Math.max(4, Math.round(deep / 0.035));
+  const lean = Math.atan2(rise + 0.032, across / 2 + 0.045);
+  return Array.from({ length: count }, (_, i) => [-1, 1].map(side => painted(new THREE.BoxGeometry(0.05, 0.007, 0.006).rotateZ(-side * lean).translate(side * (across / 2 + 0.018), top + 0.002, ((i + 0.5) / count - 0.5) * (deep + 0.06)), DARK_WOOD))).flat();
+}
+/** Ice hanging from both edges of the snow. */
+function icicles(aside: number, y: number, deep: number): Geometry[] {
+  return Array.from({ length: Math.round(deep / 0.009) }, (_, i) => {
+    const own = (Math.sin(i * 78.2 + deep * 91) * 43758.5) % 1;
+    const long = 0.004 + Math.abs(own) ** 2 * 0.02;
+    return painted(new THREE.ConeGeometry(0.0011, long, 4, 1, true).rotateX(Math.PI).translate((i % 2 ? 1 : -1) * (aside - 0.002), y - long / 2, ((i * 0.618) % 1 - 0.5) * (deep + 0.06)), 0xc4dcec);
+  });
 }
 
 interface House {
@@ -53,6 +82,29 @@ interface House {
   balcony?: number;
   /** Turns the roof so its long side faces the front. */
   wide?: boolean;
+}
+
+/** Turned posts and a rail, as at every alpine house. */
+const railing = (w: number, y: number, z: number, hex: number): Geometry[] => {
+  const count = Math.round(w / 0.0105);
+  return [box(w, 0.0035, 0.006, 0, y + 0.0275, z, hex), box(w, 0.003, 0.004, 0, y + 0.0105, z, hex), ...Array.from({ length: count }, (_, i) => box(i % 6 === 0 ? 0.0045 : 0.0062, i % 6 === 0 ? 0.026 : 0.0155, i % 6 === 0 ? 0.0045 : 0.0022, ((i + 0.5) / count - 0.5) * w, y + (i % 6 === 0 ? 0.016 : 0.019), z, hex))];
+};
+const FRAME = 0xf0ece2;
+/** A window with two wings. `side` is 0 for the front, PI for the back, and 1 or -1 for the sides. */
+function window(at: number, y: number, out: number, side: number, lit: boolean): Geometry[] {
+  const hex = lit ? GLASS : NIGHT_GLASS;
+  const parts = near
+    ? [
+        ...[-1, 1].map(s => box(0.0145, 0.033, 0.005, s * 0.0078, 0, 0, hex)),
+        // The frame stands out in front of the glass.
+        ...[-1, 1].flatMap(s => [box(0.0035, 0.041, 0.009, s * 0.0178, 0, 0, FRAME), box(0.039, 0.0035, 0.009, 0, s * 0.0188, 0, FRAME)]),
+        box(0.0018, 0.034, 0.007, 0, 0, 0, FRAME), box(0.031, 0.0012, 0.0062, 0, 0.004, 0, FRAME),
+        box(0.044, 0.003, 0.014, 0, -0.0222, 0.003, DARK_WOOD), box(0.04, 0.0035, 0.009, 0, -0.019, 0.0045, SNOW),
+      ]
+    : [box(0.04, 0.042, 0.006, 0, 0, 0, FRAME), box(0.031, 0.033, 0.009, 0, 0, 0, hex)];
+  if (side === 0) return parts.map(p => p.translate(at, y, out));
+  if (side === Math.PI) return parts.map(p => p.rotateY(Math.PI).translate(at, y, out));
+  return parts.map(p => p.rotateY((side * Math.PI) / 2).translate(side * out, y, at));
 }
 
 /** An alpine house facing +z, with rows of windows. */
@@ -87,7 +139,8 @@ function chalet(house: House): Geometry[] {
       gable(across, rise, deep, top, wall),
       chevron(across + 0.09, rise + 0.032, deep + 0.09, 0.016, top, roof),
       // Snow slides off the lower edge first, which leaves the tiles showing.
-      chevron((across + 0.09) * snow, (rise + 0.032) * snow, deep + 0.075, 0.016, top + 0.016 + (rise + 0.032) * (1 - snow), SNOW),
+      blanket((across + 0.09) * snow, (rise + 0.032) * snow, deep + 0.075, 0.02, top + 0.016 + (rise + 0.032) * (1 - snow)),
+      ...(near ? [...rafters(across, rise, deep, top), ...icicles(((across + 0.09) / 2) * snow, top + 0.002 + (rise + 0.032) * (1 - snow), deep)] : []),
     ];
     if (wide) for (const part of roofParts) part.rotateY(Math.PI / 2);
     parts.push(...roofParts);
@@ -105,18 +158,17 @@ function chalet(house: House): Geometry[] {
         parts.push(box(0.042, 0.06, 0.008, x, 0.03, d / 2 + 0.002, DARK_WOOD), box(0.06, 0.006, 0.03, x, 0.066, d / 2 + 0.014, roof));
         continue;
       }
-      parts.push(box(0.04, 0.042, 0.006, x, y, d / 2 + 0.001, SNOW), box(0.031, 0.033, 0.009, x, y, d / 2 + 0.001, lit ? GLASS : NIGHT_GLASS));
-      parts.push(box(0.031, 0.033, 0.009, x, y, -d / 2 - 0.001, lit ? NIGHT_GLASS : GLASS));
+      parts.push(...window(x, y, d / 2 + 0.001, 0, lit), ...window(x, y, -d / 2 - 0.001, Math.PI, !lit));
       if (shutters !== undefined) for (const side of [-1, 1]) parts.push(box(0.011, 0.038, 0.008, x + side * 0.026, y, d / 2 + 0.002, shutters));
     }
     for (let i = 0; i < rows; i++) {
       const z = ((i + 0.5) / rows - 0.5) * d;
-      for (const side of [-1, 1]) parts.push(box(0.009, 0.033, 0.031, side * (w / 2 + 0.001), y, z, (i + floor) % 2 ? GLASS : NIGHT_GLASS));
+      for (const side of [-1, 1]) parts.push(...window(z, y, w / 2 + 0.001, side, (i + floor) % 2 === 1));
     }
     if (balconies && floor > 0) {
       parts.push(
         box(w * 0.94, 0.008, 0.035, 0, floor * FLOOR + 0.004, d / 2 + 0.017, DARK_WOOD),
-        box(w * 0.94, 0.02, 0.005, 0, floor * FLOOR + 0.019, d / 2 + 0.034, balcony),
+        ...(near ? railing(w * 0.94, floor * FLOOR, d / 2 + 0.034, balcony) : [box(w * 0.94, 0.02, 0.005, 0, floor * FLOOR + 0.019, d / 2 + 0.034, balcony)]),
         box(w * 0.94, 0.006, 0.01, 0, floor * FLOOR + 0.032, d / 2 + 0.034, SNOW),
       );
     }
@@ -133,14 +185,12 @@ function tower(x: number, z: number, radius: number, floors: number, wall: numbe
     painted(new THREE.ConeGeometry(radius * 1.35, radius * 2.5, 14).translate(x, height + radius * 1.25, z), roof),
     painted(new THREE.ConeGeometry(radius * 0.7, radius * 1.3, 14).translate(x, height + radius * 1.89, z), SNOW),
   ];
-  for (let floor = 0; floor < floors; floor++) parts.push(box(0.03, 0.036, 0.008, x, (floor + 0.55) * FLOOR, z + radius, floor % 2 ? NIGHT_GLASS : GLASS));
+  for (let floor = 0; floor < floors; floor++) parts.push(...(near ? window(x, (floor + 0.55) * FLOOR, z + radius - 0.001, 0, floor % 2 === 0) : [box(0.03, 0.036, 0.008, x, (floor + 0.55) * FLOOR, z + radius, floor % 2 ? NIGHT_GLASS : GLASS)]));
   return parts;
 }
 
 const moved = (parts: Geometry[], x: number, z: number, turn = 0): Geometry[] => parts.map(p => p.rotateY(turn).translate(x, 0, z));
 
-/** Whether a house is being built for someone on skis: then the small things at it are smaller, too. */
-let near = false;
 /** Builds a house with small things of real size. The house itself gets smaller later. */
 export function nearby(house: () => Geometry): Geometry {
   near = true;
@@ -160,17 +210,32 @@ function terrace(w: number, d: number, z: number, parasol: number): Geometry[] {
   for (const [x, at] of spots) {
     const table = [
       box(0.05, 0.004, 0.05, x, 0.045, at, DARK_WOOD),
-      box(0.006, 0.12, 0.006, x, 0.07, at, STONE),
-      painted(new THREE.ConeGeometry(0.052, 0.03, 8).translate(x, 0.14, at), parasol),
+      painted(new THREE.CylinderGeometry(0.0022, 0.0022, 0.12, 6).translate(x, 0.07, at), METAL),
+      painted(new THREE.ConeGeometry(0.052, 0.022, 8).translate(x, 0.144, at), parasol), painted(new THREE.CylinderGeometry(0.052, 0.052, 0.008, 8, 1, true).translate(x, 0.129, at), parasol),
     ];
     parts.push(...(near ? smaller(table, 0.5, x, 0.014, at) : table));
   }
   return parts;
 }
 
-const flag = (x: number, z: number, hex: number): Geometry[] => [box(0.008, 0.32, 0.008, x, 0.16, z, STONE), box(0.07, 0.045, 0.004, x + 0.037, 0.29, z, hex)];
+const flag = (x: number, z: number, hex: number): Geometry[] => {
+  if (!near) return [box(0.008, 0.32, 0.008, x, 0.16, z, METAL), box(0.07, 0.045, 0.004, x + 0.037, 0.29, z, hex)];
+  // Cloth in the wind, on a slim pole.
+  const cloth = new THREE.PlaneGeometry(0.07, 0.04, 14, 1);
+  const { position } = cloth.attributes;
+  for (let i = 0; i < position.count; i++) position.setZ(i, Math.sin((position.getX(i) + 0.035) * 130) * 0.0035 * (0.3 + (position.getX(i) + 0.035) * 14));
+  const back = cloth.clone().rotateY(Math.PI).scale(-1, 1, -1);
+  back.setIndex([...back.index!.array].reverse());
+  cloth.computeVertexNormals();
+  back.computeVertexNormals();
+  return [painted(new THREE.CylinderGeometry(0.0014, 0.0024, 0.318, 8).translate(x, 0.159, z), METAL), painted(new THREE.SphereGeometry(0.003, 8, 6).translate(x, 0.317, z), 0xc9a227), ...[cloth, back].map(c => painted(c.translate(x + 0.037, 0.292, z), hex))];
+};
 
-const sign = (y: number, z: number, hex: number, w = 0.14): Geometry[] => [box(w, 0.035, 0.008, 0, y, z, hex)];
+const sign = (y: number, z: number, hex: number, w = 0.14): Geometry[] => [
+  box(w, 0.035, 0.008, 0, y, z, hex),
+  // A light frame, and lamps that shine on it.
+  ...(near ? [...[-1, 1].flatMap(s => [box(w - 0.004, 0.0016, 0.0095, 0, y + s * 0.0145, z, FRAME), box(0.0016, 0.0305, 0.0095, s * (w / 2 - 0.0028), y, z, FRAME)]), ...[-0.3, 0, 0.3].flatMap(f => [box(0.0012, 0.0012, 0.006, f * w, y + 0.0165, z + 0.0035, 0x2a2f3c), painted(new THREE.ConeGeometry(0.0022, 0.003, 8).translate(f * w, y + 0.0155, z + 0.006), 0x2a2f3c)])] : []),
+];
 
 const RED = 0xa8402f;
 const SLATE = 0x3d4856;
@@ -250,7 +315,7 @@ export const HOUSES: Record<BuildingType, (() => Geometry)[]> = {
     () => merged(...moved(chalet({ w: 0.24, d: 0.2, floors: 1, plaster: 1, base: 0x2b3350, shape: 'flat', roof: 0xc9a227, snow: 0.6, balconies: false }), 0, -0.05), ...tower(0.12, -0.05, 0.055, 3, 0xf7f1e3, 0x2b3350), box(0.07, 0.006, 0.13, 0, 0.004, 0.115, 0xa3263f), ...sign(FLOOR + 0.012, 0.055, 0xc9a227)),
   ],
   bar: [
-    () => merged(...moved(chalet({ w: 0.24, d: 0.17, floors: 1, plaster: 0, wall: DARK_WOOD, roof: 0xb5318c, snow: 0.35 }), 0, -0.05), ...sign(FLOOR + 0.02, 0.045, 0xf23fa8, 0.16), ...terrace(0.26, 0.11, 0.1, 0xffd23f), ...[-0.12, -0.06, 0, 0.06, 0.12].map((x, i) => box(0.012, 0.012, 0.012, x, 0.115, 0.155, [0xf23fa8, 0xffd23f, 0x3fd0f2][i % 3])), box(0.26, 0.003, 0.003, 0, 0.122, 0.155, 0x2a2f3c), ...[-0.13, 0.13].map(x => box(0.005, 0.122, 0.005, x, 0.061, 0.155, 0x2a2f3c))),
+    () => merged(...moved(chalet({ w: 0.24, d: 0.17, floors: 1, plaster: 0, wall: DARK_WOOD, roof: 0xb5318c, snow: 0.35 }), 0, -0.05), ...sign(FLOOR + 0.02, 0.045, 0xf23fa8, 0.16), ...terrace(0.26, 0.11, 0.1, 0xffd23f), ...[-0.12, -0.06, 0, 0.06, 0.12].map((x, i) => painted(new THREE.SphereGeometry(near ? 0.0045 : 0.007, 10, 8).translate(x, 0.115, 0.155), [0xf23fa8, 0xffd23f, 0x3fd0f2][i % 3])), box(0.26, 0.003, 0.003, 0, 0.122, 0.155, 0x2a2f3c), ...[-0.13, 0.13].map(x => box(0.005, 0.122, 0.005, x, 0.061, 0.155, 0x2a2f3c))),
     () => merged(...moved(chalet({ w: 0.22, d: 0.18, floors: 1, plaster: 1, base: 0x3b2a5c, shape: 'hip', roof: 0xf2a71b, snow: 0.35, balconies: false }), 0, -0.05), ...sign(FLOOR + 0.012, 0.047, 0x3fd0f2, 0.15), ...terrace(0.26, 0.11, 0.11, 0xf2a71b)),
   ],
   spa: [
@@ -345,7 +410,7 @@ export const cottage = (style: number): Geometry => {
 
 export function church(): Geometry {
   const wall = 0xfaf5ea;
-  const roof = [chevron(0.2, 0.13, 0.32, 0.016, 0.15, 0x54382c), chevron(0.185, 0.13, 0.31, 0.02, 0.17, SNOW), gable(0.15, 0.1, 0.28, 0.15, wall)];
+  const roof = [chevron(0.2, 0.13, 0.32, 0.016, 0.15, 0x54382c), blanket(0.185, 0.13, 0.31, 0.02, 0.17), gable(0.15, 0.1, 0.28, 0.15, wall)];
   return merged(
     box(0.15, 0.36, 0.28, 0, -0.03, 0, wall),
     ...roof,
@@ -360,7 +425,11 @@ export function church(): Geometry {
   );
 }
 
-export const lamp = (): Geometry => merged(box(0.006, 0.12, 0.006, 0, 0.06, 0, 0x2a2f3c), box(0.02, 0.02, 0.02, 0, 0.128, 0, GLASS), box(0.026, 0.005, 0.026, 0, 0.141, 0, 0x2a2f3c));
+export const lamp = (): Geometry =>
+  merged(
+    painted(new THREE.CylinderGeometry(0.0022, 0.0034, 0.118, 8).translate(0, 0.059, 0), 0x2a2f3c), painted(new THREE.CylinderGeometry(0.0055, 0.0065, 0.012, 8).translate(0, 0.006, 0), 0x2a2f3c),
+    painted(new THREE.CylinderGeometry(0.0105, 0.0065, 0.02, 6).translate(0, 0.128, 0), GLASS), painted(new THREE.ConeGeometry(0.014, 0.008, 6).translate(0, 0.142, 0), 0x2a2f3c), painted(new THREE.CylinderGeometry(0.0075, 0.0075, 0.002, 6).translate(0, 0.118, 0), 0x2a2f3c),
+  );
 
 export const car = (): Geometry =>
   merged(
@@ -372,13 +441,26 @@ export const car = (): Geometry =>
 // Small things around the village
 
 const STALLS = [0xd9482b, 0x35a853, 0xf2a71b, 0x2f7de1];
-const stall = (style: number): Geometry =>
-  merged(
-    box(0.09, 0.035, 0.045, 0, 0.0175, 0, WOOD), ...[-0.042, 0.042].map(x => box(0.005, 0.085, 0.005, x, 0.042, 0.02, DARK_WOOD)),
-    ...[-2, -1, 0, 1, 2].map(i => painted(new THREE.BoxGeometry(0.021, 0.004, 0.075).rotateX(0.3).translate(i * 0.021, 0.09, 0.005), i % 2 ? SNOW : STALLS[style % STALLS.length])),
-    ...[-0.025, 0, 0.025].map((x, i) => box(0.014, 0.012, 0.014, x, 0.041, 0.008, [0xe0402f, 0xf2c200, 0x8d5fb0][i])),
-    box(0.01, 0.01, 0.01, 0, 0.076, 0.012, GLASS),
+const stall = (style: number): Geometry => {
+  const cloth = STALLS[style % STALLS.length];
+  const goods = [0xe0402f, 0xf2c200, 0x8d5fb0, 0xc07a35, 0x35a853];
+  return merged(
+    // A counter with a shelf below it and a wall behind.
+    box(0.09, 0.0035, 0.022, 0, 0.0335, 0.0115, 0xb98a5a), box(0.086, 0.029, 0.004, 0, 0.0165, 0.0195, WOOD), box(0.086, 0.066, 0.003, 0, 0.033, -0.0205, DARK_WOOD), box(0.08, 0.002, 0.012, 0, 0.052, -0.014, WOOD),
+    ...[-0.0425, 0.0425].flatMap(x => [box(0.004, 0.086, 0.004, x, 0.043, 0.0205, DARK_WOOD), box(0.004, 0.072, 0.004, x, 0.036, -0.0205, DARK_WOOD), box(0.0025, 0.03, 0.038, x, 0.0165, 0, WOOD)]),
+    // Striped cloth, with a border that hangs down in front, and snow on it.
+    ...[-2, -1, 0, 1, 2].flatMap(i => {
+      const hex = i % 2 ? 0xf6f2ea : cloth;
+      return [painted(new THREE.BoxGeometry(0.021, 0.0025, 0.0745).rotateX(0.3).translate(i * 0.021, 0.09, 0.005), hex), painted(new THREE.CylinderGeometry(0.0105, 0.0105, 0.0015, 12, 1, false, 0, Math.PI).rotateZ(-Math.PI / 2).rotateY(-Math.PI / 2).scale(1, 0.9, 1).translate(i * 0.021, 0.0785, 0.0405), hex)];
+    }),
+    painted(new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.046, 0.0055, 0.026).rotateX(0.3).translate(0, 0.0935, -0.006), SNOW),
+    // Fruit, jars and gingerbread.
+    ...Array.from({ length: 24 }, (_, i) => painted(new THREE.SphereGeometry(0.0021, 6, 5).translate(-0.036 + (i % 8) * 0.0052 + (i > 15 ? 0.0026 : 0), 0.0372 + (i > 15 ? 0.003 : 0), 0.007 + (Math.floor(i / 8) % 2) * 0.0052), goods[(i + style) % 2 ? 0 : 4])),
+    ...Array.from({ length: 6 }, (_, i) => painted(new THREE.CylinderGeometry(0.0022, 0.0022, 0.006, 8).translate(0.012 + i * 0.0052, 0.0385, 0.007 + (i % 2) * 0.006), goods[(i + style) % 5])),
+    ...Array.from({ length: 9 }, (_, i) => painted(new THREE.CylinderGeometry(0.0023, 0.0023, 0.0065, 8).translate(-0.034 + i * 0.0085, 0.0563, -0.014), goods[(i * 2 + style) % 5])),
+    painted(new THREE.SphereGeometry(0.0042, 8, 6).translate(0, 0.076, 0.012), GLASS), box(0.0008, 0.012, 0.0008, 0, 0.083, 0.012, 0x2a2f3c),
   );
+};
 
 const festiveTree = (): Geometry =>
   merged(
@@ -425,27 +507,32 @@ const bonfire = (): Geometry =>
     ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => painted(new THREE.DodecahedronGeometry(0.009).translate(Math.cos(i * 0.785) * 0.034, 0.005, Math.sin(i * 0.785) * 0.034), STONE)),
     ...[0, 1, 2, 3].map(i => painted(new THREE.CylinderGeometry(0.0055, 0.0055, 0.05, 6).rotateZ(0.95).translate(0.012, 0.016, 0).rotateY(i * 1.57), i % 2 ? WOOD : DARK_WOOD)),
   );
-const flame = (): Geometry =>
-  merged(...[[0, 0, 0.021, 0.07], [0.012, 0.006, 0.013, 0.045], [-0.01, 0.01, 0.012, 0.04], [0, -0.013, 0.012, 0.05]].map(([x, z, r, h]) => painted(new THREE.ConeGeometry(r, h, 6).translate(x, h / 2 + 0.008, z), GLASS)));
+const flame = (): Geometry => flameShape(0.085).translate(0, 0.006, 0);
 const table = (): Geometry =>
   merged(
     painted(new THREE.CylinderGeometry(0.026, 0.026, 0.004, 14).translate(0, 0.036, 0), 0xb98a5a), box(0.006, 0.036, 0.006, 0, 0.018, 0, DARK_WOOD), box(0.007, 0.012, 0.007, 0, 0.044, 0, GLASS),
     ...[0, 1, 2].map(i => painted(new THREE.CylinderGeometry(0.0045, 0.0035, 0.007, 8).translate(Math.sin(i * 2.1 + 0.4) * 0.017, 0.0415, Math.cos(i * 2.1 + 0.4) * 0.017), [0xd9482b, 0xf4f6fa, 0x8d5fb0][i])),
   );
 const stool = (): Geometry => merged(painted(new THREE.CylinderGeometry(0.014, 0.014, 0.005, 10).translate(0, 0.021, 0), WOOD), box(0.005, 0.02, 0.005, 0, 0.01, 0, DARK_WOOD));
+/** How much lower than wide the ice's fence and lights are drawn for someone on skis. */
+export const LOW = 0.45;
 /** Ice with a low fence and lights on strings. `x` and `z` are half its size. */
 const rink = (x: number, z: number): Geometry => {
   const posts = [[-x, -z], [x, -z], [x, z], [-x, z]];
   return merged(
     box(x * 2 + 0.02, 0.16, z * 2 + 0.02, 0, -0.077, 0, 0xf3f7fc), box(x * 2, 0.004, z * 2, 0, 0.004, 0, 0xa9d6ee),
     ...[-z, z].map(side => box(x * 2, 0.016, 0.005, 0, 0.012, side, WOOD)), box(0.005, 0.016, z * 2, x, 0.012, 0, WOOD), box(0.005, 0.016, z * 1.3, -x, 0.012, -z * 0.35, WOOD),
-    ...posts.map(([px, pz]) => box(0.006, 0.13, 0.006, px, 0.065, pz, 0x2a2f3c)),
+    ...posts.map(([px, pz]) => (near ? painted(new THREE.CylinderGeometry(0.001, 0.0014, 0.13, 8).translate(px, 0.065, pz), 0x2a2f3c) : box(0.006, 0.13, 0.006, px, 0.065, pz, 0x2a2f3c))),
     ...posts.flatMap(([px, pz], i) => {
       const [qx, qz] = posts[(i + 1) % 4];
-      return Array.from({ length: 9 }, (_, k) => {
-        const f = (k + 0.5) / 9;
-        return box(0.007, 0.007, 0.007, px + (qx - px) * f, 0.128 - Math.sin(f * Math.PI) * 0.025, pz + (qz - pz) * f, GLASS);
-      });
+      const at = (f: number): [number, number, number] => [px + (qx - px) * f, 0.13 - Math.sin(f * Math.PI) * 0.025, pz + (qz - pz) * f];
+      // Whoever stands below sees the bulbs and their wire. From above, larger lights have to do.
+      const count = near ? 22 : 9;
+      return Array.from({ length: count }, (_, k) => {
+        const [bx, by, bz] = at((k + 0.5) / count);
+        if (!near) return [box(0.007, 0.007, 0.007, bx, by - 0.002, bz, GLASS)];
+        return [painted(new THREE.SphereGeometry(0.0009, 8, 6).scale(1, 1 / LOW, 1).translate(bx, by - 0.0028, bz), GLASS), bone(at(k / count), at((k + 1) / count), 0.00016, 0.00016, 0x2a2f3c, 4)];
+      }).flat();
     }),
   );
 };

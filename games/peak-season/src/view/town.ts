@@ -5,7 +5,9 @@ import type { House, Land } from '../sim/land';
 import { closest } from '../sim/network';
 import type { Resort } from '../sim/resort';
 import { distance, type Terrain } from '../sim/terrain';
+import { puffs } from './air';
 import { grained } from './grain';
+import { surfaced } from './surfaces';
 import { box, GLASS, merged, painted, SCALE, stillToy } from './world';
 
 const WALLS = [0xf1e6d2, 0xe9d3b0, 0xf4ead8, 0xdcc3a0, 0xf6f1e7, 0xe5c6b4, 0xcfd6d8, 0xf0dcae];
@@ -17,7 +19,7 @@ const LARGE = 520;
 const FLOOR = 3.4;
 /** Houses near the middle of the view whose chimneys smoke, and puffs for each. */
 const SMOKING = 34;
-const PUFFS = 5;
+const PUFFS = 7;
 
 type Geometry = THREE.BufferGeometry;
 
@@ -43,10 +45,10 @@ function openings({ long, deep, tall, columns, side, rows }: Size, look: number)
   const random = seeded(40 + look);
   const parts: Geometry[] = [box(1.012, 0.38, 1.016, 0, -0.12, 0, STONE)];
   /** The same flat piece on two walls facing away from each other, `out` meters from them. */
-  const pair = (front: boolean, at: number, y: number, w: number, h: number, out: number, hexes: [number, number]) => {
+  const pair = (front: boolean, at: number, y: number, w: number, h: number, out: number, hexes: [number, number], aside = 0) => {
     const [across, away] = front ? [long, deep] : [deep, long];
     hexes.forEach((hex, back) => {
-      const piece = new THREE.PlaneGeometry(w / across, h / tall).translate(at, y, 0.5 + out / away);
+      const piece = new THREE.PlaneGeometry(w / across, h / tall).translate(at + aside / across, y, 0.5 + out / away);
       parts.push(painted(piece.rotateY((front ? 0 : Math.PI / 2) + back * Math.PI), hex));
     });
   };
@@ -65,7 +67,10 @@ function openings({ long, deep, tall, columns, side, rows }: Size, look: number)
         }
         if (rows === 2) pair(front, at, y, 2.5, 1.4, 0.12, [shutter, shutter]);
         pair(front, at, y, 1.5, 1.6, 0.2, [WHITE, WHITE]);
-        pair(front, at, y, 1.14, 1.24, 0.28, [glass(), glass()]);
+        // Two wings in a frame, above a sill with snow on it.
+        const panes: [number, number] = [glass(), glass()];
+        for (const wing of [-0.32, 0.32]) pair(front, at, y, 0.56, 1.24, 0.28, panes, wing);
+        pair(front, at, y - 0.86 / tall, 1.7, 0.16, 0.3, [SNOW, SNOW]);
       }
     }
   }
@@ -103,11 +108,7 @@ export class TownView {
   private gone: boolean[] = [];
   private smoking: THREE.Vector3[] = [];
   private looked = -Infinity;
-  private readonly smoke = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(0.024, 1),
-    new THREE.MeshStandardMaterial({ color: 0xc6ceda, transparent: true, opacity: 0.3, depthWrite: false }),
-    SMOKING * PUFFS,
-  );
+  private readonly smoke = puffs(0.038, 0xc6ceda, 0.42, SMOKING * PUFFS);
 
   constructor(
     terrain: Terrain,
@@ -153,7 +154,7 @@ export class TownView {
         .scale(new THREE.Vector3(x * SCALE, y * SCALE, z * SCALE))
         .setPosition((h.x + c * along + s * front) * SCALE, (up + above) * SCALE, (h.z - s * along + c * front) * SCALE);
     };
-    const wall = (name: string) => grained(new THREE.MeshStandardMaterial({ roughness: 0.85 }), { name, look: 'thing', still: true });
+    const wall = (name: string) => grained(surfaced(new THREE.MeshStandardMaterial({ roughness: 0.85 })), { name, look: 'thing', still: true });
     const paint = wall('walls');
     const bodies = add(walls(), paint, all, i => pose(i, 0, place[i].long, place[i].tall, place[i].deep));
     place.forEach(({ hue, wood, boards, h }, i) => bodies.setColorAt(i, new THREE.Color(h.church ? WHITE : boards > 0.86 && !flat(i) ? wood : hue)));
@@ -184,7 +185,6 @@ export class TownView {
       add(balcony(), stillToy, which, i => pose(i, (place[i].tall / Math.max(2, Math.floor(place[i].floors))) * row + 0.1, (place[i].long * 0.74) / BALCONY, 1, 1, 0, place[i].deep / 2)).castShadow = false;
     }
     this.smoke.count = 0;
-    this.smoke.frustumCulled = false;
     this.group.add(this.smoke);
   }
 

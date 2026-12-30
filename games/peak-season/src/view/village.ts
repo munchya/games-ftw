@@ -6,6 +6,7 @@ import type { Resort } from '../sim/resort';
 import { along, smoothPath } from '../sim/slope';
 import { distance, type Point, type Terrain } from '../sim/terrain';
 import { isClose, LAMPS, REAL } from './closeup';
+import { puffs } from './air';
 import { car, church, cottage, HOUSES, lamp, nearby, PROPS } from './houses';
 import { grained } from './grain';
 import { mark } from './solids';
@@ -113,12 +114,7 @@ export class VillageView {
     this.cars.frustumCulled = false;
     for (let i = 0; i < CARS; i++) this.cars.setColorAt(i, new THREE.Color(CAR_COLORS[i % CAR_COLORS.length]));
     this.group.add(mark(this.cars, 'moving'));
-    this.smoke = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(0.026, 2),
-      new THREE.MeshStandardMaterial({ color: 0xdfe5ee, transparent: true, opacity: 0.2, depthWrite: false }),
-      SMOKES * PUFFS,
-    );
-    this.smoke.frustumCulled = false;
+    this.smoke = puffs(0.04, 0xdfe5ee, 0.34, SMOKES * PUFFS);
     this.glow.position.set(village.x * SCALE, (terrain.height(village.x, village.z) + 55) * SCALE, village.z * SCALE);
     this.group.add(this.smoke, this.glow);
   }
