@@ -66,4 +66,13 @@ describe('The bodies of everyone', () => {
       expect(triangles((await loadBodies()).shape('man', 'jacket', 'map'))).toBeGreaterThan(50);
     });
   });
+
+  it('has heads and shoulders where the game puts them', () => {
+    for (const body of ['woman', 'man'] as const) {
+      const { skull, shoulderL, neck } = bodies.rest(body);
+      expect(Math.abs(skull.y - 0.69)).toBeLessThan(0.03);
+      expect(Math.abs(shoulderL.y - 0.41)).toBeLessThan(0.03);
+      expect(neck.y).toBeLessThan(0.54);
+    }
+  });
 });

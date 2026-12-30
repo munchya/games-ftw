@@ -201,6 +201,12 @@ function dress(sex) {
   }
   P = P.map(ours);
   for (const k in J) J[k] = ours(J[k]);
+  // Everyone has thighs as long as in the game, which must not make the rest of them taller than the game thinks.
+  const tall = Math.min(1, 0.625 / J.head[1]);
+  const fitted = (p, head, hand, s) => (p[1] <= 0 && !hand ? p : [p[0] * mix(1, tall, head), hand ? mix(p[1] * tall, p[1] + (tall - 1) * wrists[s], hand) : p[1] * tall, p[2] * mix(1, tall, head)]);
+  const wrists = { L: J.wristL[1], R: J.wristR[1] };
+  P = P.map((p, i) => fitted(p, WEIGHTS[i][B.head] + WEIGHTS[i][B.neck], Math.min(1, WEIGHTS[i][B.handL] + WEIGHTS[i][B.handR]), p[0] > 0 ? 'L' : 'R'));
+  for (const k in J) J[k] = fitted(J[k], ['neck', 'head', 'crown'].includes(k) ? 1 : 0, /^(wrist|index|pinky|palm)/.test(k) ? 1 : 0, k.endsWith('R') ? 'R' : 'L');
   /** The middle of the skull, and how large it is next to a usual one. */
   const big = (J.crown[1] - J.head[1]) / 0.16;
   const skull = (J.skull = add(J.head, [0, 0.078 * big, -0.008 * big]));
