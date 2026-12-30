@@ -38,7 +38,7 @@ export class Strider {
   phase = 2;
   /** The leg that pushed last: -1 is the left one. */
   side: -1 | 1 = 1;
-  /** How often the legs pushed so far, and both poles. */
+  /** How often the legs pushed so far, and both poles. When a leg pushes twice, the other one counts as well, so odd ones are always left. */
   strokes = 0;
   polings = 0;
   /** Others on the trail, who have to be passed. */
@@ -81,11 +81,16 @@ export class Strider {
 
   /** Where there is room: in the tracks on the right, in the middle, or else in the tracks on the left. */
   private lane(): number {
-    const { ahead, behind, room } = STRIDE.pass;
-    if (tight(d => this.point(this.at + d))) return 0;
+    const { behind, room } = STRIDE.pass;
     const { ride, at } = this;
-    const near = this.others.filter(o => distance(o, ride) < ahead + TRAIL.width);
-    if (near.length === 0) return TRAIL.tracks;
+    const hairpin = tight(d => this.point(at + d));
+    const close = (all: readonly Point[], reach: number) => all.filter(o => distance(o, ride) < reach + TRAIL.width);
+    // Towers never make way, so skiers look out for them earlier the faster they are.
+    const far = STRIDE.pass.ahead + ride.speed;
+    const towers = close(ride.world.towers ?? [], far);
+    const ahead = towers.length > 0 ? far : STRIDE.pass.ahead;
+    const near = hairpin ? towers : [...towers, ...close(this.others, STRIDE.pass.ahead)];
+    if (near.length === 0) return hairpin ? 0 : TRAIL.tracks;
     const free = (aside: number) => {
       for (let d = -behind; d <= ahead; d += 1.5) {
         const p = this.spot(at + d, aside);
@@ -93,7 +98,7 @@ export class Strider {
       }
       return true;
     };
-    return [TRAIL.tracks, 0, -TRAIL.tracks].find(free) ?? 0;
+    return (hairpin ? [0, TRAIL.tracks, -TRAIL.tracks] : [TRAIL.tracks, 0, -TRAIL.tracks]).find(free) ?? 0;
   }
 
   step({ left, right, pole, brake }: StrideInput, seconds: number): Stroke | null {
@@ -104,7 +109,7 @@ export class Strider {
     let stroke: Stroke | null = null;
     if (ride.fallen > 0 || brake || tuck) this.rest = 0;
     else if (pole) stroke = this.since >= STRIDE.poling ? this.push('pole') : null;
-    else if (left || right) stroke = this.push(left && right ? (-this.side as -1 | 1) : left ? -1 : 1);
+    else if ((left || right) && this.since >= STRIDE.together) stroke = this.push(left && right ? (-this.side as -1 | 1) : left ? -1 : 1);
 
     // The speed comes while they push.
     if (this.rest > 0) {
@@ -146,9 +151,10 @@ export class Strider {
   /** One stroke with a leg, or with both poles. */
   private push(what: -1 | 1 | 'pole'): Stroke {
     const { since, ride } = this;
-    if (what === this.side) return 'same';
-    const { beat, window, power, cost, least, empty, tired } = STRIDE;
-    const how: Stroke = what === 'pole' ? 'pole' : since < beat - window ? 'early' : since <= beat + window || since > beat * 3 ? 'good' : 'late';
+    const { beat, pause, window, power, cost, least, empty, tired } = STRIDE;
+    const again = what === this.side;
+    if (again && since <= beat * pause) return 'same';
+    const how: Stroke = what === 'pole' ? 'pole' : since < beat - window ? 'early' : since <= beat + window || since > beat * pause ? 'good' : 'late';
     const kind = what === 'pole' ? 'pole' : 'stride';
     const fresh = empty + (1 - empty) * Math.min(1, this.energy / tired);
     // A shorter glide leaves less time for the next push, so in rhythm quicker is not faster.
@@ -158,7 +164,7 @@ export class Strider {
     if (what === 'pole') this.polings++;
     else {
       this.side = what;
-      this.strokes++;
+      this.strokes += again ? 2 : 1;
     }
     this.style = kind;
     this.since = 0;

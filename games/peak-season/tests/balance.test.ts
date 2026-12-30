@@ -76,3 +76,15 @@ describe.each(Object.keys(LOOPS) as MountainId[])('a cross-country trail on %s',
     expect(profit(lifts.business.last!)).toBeGreaterThan(100_000);
   });
 });
+
+test('a trail has skiers in a big resort, too, where the car park is always full', () => {
+  let [weeks, busy] = [0, 0];
+  const orders: Order[] = [['trail', ...LOOPS.niseko], ...sensible('niseko')];
+  play({ mountain: 'niseko', mode: 'bluebird', orders, reserve: 0, pass: 1 }, 24, 1, resort => {
+    if (resort.stranded <= 0) return;
+    weeks++;
+    if (resort.trails[0].runs.some(laps => laps > 0)) busy++;
+  });
+  expect(weeks).toBeGreaterThan(8);
+  expect(busy).toBeGreaterThan(weeks * 0.8);
+});

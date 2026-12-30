@@ -23,7 +23,7 @@ import { COUNTDOWN, LEVEL_NAMES, type LevelName, LEVELS, type RaceKind, RACES, S
 import { raceKind, raceSlope } from './sim/events';
 import { cleanRun, courseOn, gridOf, type InTheWay, type Placed, Race, rivalFor, standings, startHill, trailCourse } from './sim/race';
 import { type Tip, Scout } from './sim/scout';
-import { Recorder, type Track } from './sim/track';
+import { filmOf, type Recorder, type Track } from './sim/track';
 import { medalFor, medalPoints, Show, trickOf } from './sim/tricks';
 import { WIDTHS } from './data/slopes';
 import { type Push, Start } from './sim/start';
@@ -309,7 +309,9 @@ class Session {
       this.group.add(gates.group);
     }
     const crew = gates?.house?.people.map(({ matrix }) => ({ x: matrix.elements[12] / SCALE, z: matrix.elements[14] / SCALE, r: RIDE.person })) ?? [];
-    const plain = rideWorld(resort, p => someone(p) ?? crew.find(c => distance(c, p) < c.r) ?? mountain.obstacle(p) ?? this.solids.hit(p), kickers);
+    // The stations at both ends stand too far from a trail to matter.
+    const posts = trail ? resort.lifts.flatMap(({ id }) => (this.lifts.models.get(id)?.towers ?? []).slice(1, -1)) : [];
+    const plain = { ...rideWorld(resort, p => someone(p) ?? crew.find(c => distance(c, p) < c.r) ?? mountain.obstacle(p) ?? this.solids.hit(p), kickers), towers: posts };
     const hill = course && !trail && startHill(course, resort.terrain);
     const world = hill ? { ...plain, ramp: (p: Point) => Math.max(plain.ramp(p), hill(p)) } : plain;
     const blocked = (p: Point) => plain.obstacle(p) !== null;
@@ -333,7 +335,7 @@ class Session {
       ];
       this.group.add(...ghosts.map(g => g.group));
       const compare = own ? { gates: own.gates, whose: 'your best' } : !best && rival && par ? { gates: par.gates.map(t => (t * rival.time) / par.time), whose: rival.name.replace(/^The /, 'the ') } : null;
-      contest = { race: new Race(course, ride, strider && (() => strider.at)), view: gates, wait: COUNTDOWN, start: new Start(ride), pressed: false, par, level, field, ghosts, compare, film: new Recorder(), clock: 0, home: 0, stopped: false, winners: null, podium: null };
+      contest = { race: new Race(course, ride, strider && (() => strider.at)), view: gates, wait: COUNTDOWN, start: new Start(ride), pressed: false, par, level, field, ghosts, compare, film: filmOf(kind), clock: 0, home: 0, stopped: false, winners: null, podium: null };
       this.sound.cue('beep');
     }
     this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest, up: null, strider, goal: slope.length, scout: new Scout(), show: slope.use === 'park' ? new Show() : null, again };

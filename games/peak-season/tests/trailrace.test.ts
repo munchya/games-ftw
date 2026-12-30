@@ -6,7 +6,7 @@ import { cleanLap, courseOn, gridOf, Race, raceable, standings, trailCourse } fr
 import { Resort } from '../src/sim/resort';
 import { Ride, rideWorld } from '../src/sim/ride';
 import { distance } from '../src/sim/terrain';
-import { isTrack, trackAt } from '../src/sim/track';
+import { filmOf, isTrack, trackAt } from '../src/sim/track';
 import { pace, type StrideInput, Strider } from '../src/sim/stride';
 import { ramp, real } from './helpers';
 import { LOOPS } from './trails';
@@ -145,6 +145,25 @@ describe('a race on a trail', () => {
       expect(distance(before, after)).toBeLessThan(2);
       expect(distance(before, after)).toBeGreaterThan(0.05);
     }
+  });
+
+  it('keeps the ghost of a slow player small, too, and in the right places', () => {
+    const { trail, world } = places.get('stmoritz')!;
+    const course = trailCourse(trail, 'distance');
+    const ride = new Ride(world, ...gridOf(course), RACES.distance.skis);
+    const strider = new Strider(ride, course.path, course.start);
+    const film = filmOf('distance');
+    const seen: { time: number; x: number; z: number }[] = [];
+    for (let i = 0; i < 60 * 1500; i++) {
+      const time = i * DT;
+      strider.step(pace(strider), DT);
+      film.note(ride, time);
+      if (i % 6000 === 100) seen.push({ time, x: ride.x, z: ride.z });
+    }
+    const track = film.done(ride, 1500, []);
+    expect(JSON.stringify(track).length).toBeLessThan(120_000);
+    for (const { time, x, z } of seen) expect(distance(trackAt(track, time), { x, z })).toBeLessThan(2);
+    expect(JSON.stringify(filmOf('downhill').done(ride, 1, []))).not.toContain('rate');
   });
 
   it('still reads ghosts from before', () => {

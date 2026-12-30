@@ -5,7 +5,6 @@ export class Strokes {
   private readonly held = new Set<Side>();
   /** Pressed since somebody last asked. */
   private readonly fresh = new Set<Side>();
-  private last: Side | null = null;
 
   press(side: Side): void {
     if (!this.held.has(side)) this.fresh.add(side);
@@ -21,11 +20,10 @@ export class Strokes {
     this.fresh.clear();
   }
 
-  /** What was pressed since the last question. Of both at once, only the one that was not last counts. */
+  /** What was pressed since the last question. */
   take(): { left: boolean; right: boolean } {
-    const side = this.fresh.size > 1 ? (this.last === 'left' ? 'right' : 'left') : ([...this.fresh][0] ?? null);
+    const now = { left: this.fresh.has('left'), right: this.fresh.has('right') };
     this.fresh.clear();
-    this.last = side ?? this.last;
-    return { left: side === 'left', right: side === 'right' };
+    return now;
   }
 }

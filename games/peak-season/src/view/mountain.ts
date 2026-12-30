@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { seeded } from '../../../shared/random';
 import { BUILDINGS } from '../data/buildings';
 import type { Mountain } from '../data/mountains';
+import { TRAIL } from '../data/trail';
 import type { Land } from '../sim/land';
 import type { Resort } from '../sim/resort';
 import { colorFor } from '../sim/slope';
 import { distance, type Point, type Terrain } from '../sim/terrain';
 import type { Weather } from '../sim/weather';
+import { type Cleared, Clearing } from './clearing';
 import { paintGround } from './paint';
 import { type Stem, Thicket, TRUNK } from './thicket';
 import { breeze, clump, fir, foliage, FORESTS } from './trees';
@@ -129,7 +131,6 @@ const DETAILED = 8;
 /** The same for someone skiing, for whom a few trees stand in the place of one. */
 const CLUMPS = 8.5;
 
-const CLEAR = 20;
 const NEAR = 40;
 const square = (x: number, z: number, side: number): number => Math.round(z / side) * 10_000 + Math.round(x / side);
 
@@ -175,8 +176,8 @@ export class MountainView {
   private hidden: { mesh: THREE.InstancedMesh; i: number }[] = [];
   private readonly rocks: { mesh: THREE.InstancedMesh; spots: Spot[] }[] = [];
   private readonly crags: Spot[] = [];
-  /** Ground that has been cleared, in squares of `CLEAR` meters. */
-  private taken = new Set<number>();
+  /** Ground that has been cleared. */
+  private cleared = new Clearing([]);
   /** How large trees and rocks are drawn. */
   private scale = 1;
   /** Trees and rocks by the square of `NEAR` meters they stand in, for running into them. */
@@ -272,7 +273,7 @@ export class MountainView {
       terrain,
       ground,
       needles,
-      p => !this.taken.has(square(p.x, p.z, CLEAR)),
+      p => !this.cleared.has(p),
       forests.flatMap(({ kind, part }) => [0, 1, 2].map(shape => ({ fine: keep(fir(kind, 'near', shape)), rest: keep(fir(kind, 'middle', shape)), part: part / 3 }))),
     );
     floor.receiveShadow = true;
@@ -411,9 +412,9 @@ export class MountainView {
   /** Clears the trees from everything that has been built. */
   clearFor(resort: Resort, meeting: { x: number; z: number }[] = [], town: { x: number; z: number }[] = [], event: { x: number; z: number }[] = []): void {
     this.town.sync(resort);
-    const lines = [
+    const lines: Cleared[] = [
       ...resort.slopes.map(s => ({ points: s.path as { x: number; z: number }[], width: s.width / 2 + 12 })),
-      ...resort.trails.map(t => ({ points: t.path as { x: number; z: number }[], width: t.width / 2 + 7 })),
+      ...resort.trails.map(t => ({ points: t.path as { x: number; z: number }[], width: t.width / 2 + TRAIL.trees, narrow: true })),
       // Glades, where groups ski between the trees.
       ...resort.powder.map(l => ({ points: l.path as { x: number; z: number }[], width: 17 })),
       { points: resort.road, width: 24 },
@@ -432,20 +433,7 @@ export class MountainView {
       { points: town, width: 22 },
       { points: event, width: 30 },
     ];
-    // Marks the ground near each line, so thousands of trees need only one lookup each.
-    const cell = CLEAR;
-    const taken = (this.taken = new Set<number>());
-    for (const { points, width } of lines) {
-      for (const p of points) {
-        const reach = Math.ceil(width / cell);
-        const [cx, cz] = [Math.round(p.x / cell), Math.round(p.z / cell)];
-        for (let dz = -reach; dz <= reach; dz++) {
-          for (let dx = -reach; dx <= reach; dx++) {
-            if (distance({ x: (cx + dx) * cell, z: (cz + dz) * cell }, p) <= width) taken.add((cz + dz) * 10_000 + cx + dx);
-          }
-        }
-      }
-    }
+    this.cleared = new Clearing(lines);
     this.plantAll();
   }
 
@@ -453,13 +441,13 @@ export class MountainView {
   private plantAll(): void {
     this.hidden = [];
     this.thicket.replant();
-    const { taken, scale } = this;
+    const { cleared: ground, scale } = this;
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const plant = (mesh: THREE.InstancedMesh, spots: Spot[], sink: number) => {
       spots.forEach(({ x, z, size, turn: angle }, i) => {
-      const cleared = taken.has(square(x, z, CLEAR));
+      const cleared = ground.has({ x, z });
       turn.setFromAxisAngle(up, angle);
       const s = cleared ? 0 : size * scale;
       matrix.compose(
@@ -513,7 +501,7 @@ export class MountainView {
     for (const { mesh, spots, middle } of this.woods) {
       if (Math.hypot(middle.x / SCALE - p.x, middle.z / SCALE - p.z) > SQUARE + reach) continue;
       spots.forEach((spot, i) => {
-        if (Math.hypot(spot.x - p.x, spot.z - p.z) > reach || this.taken.has(square(spot.x, spot.z, CLEAR))) return;
+        if (Math.hypot(spot.x - p.x, spot.z - p.z) > reach || this.cleared.has(spot)) return;
         found.push({ x: spot.x, z: spot.z, size: spot.size * this.scale, turn: spot.turn, luck: spot.luck });
         this.hidden.push({ mesh, i });
         resize(mesh, i, 0, spot);
@@ -526,7 +514,7 @@ export class MountainView {
   /** A tree or rock someone would run into at a spot. */
   obstacle(p: Point & { y?: number }): { x: number; z: number; r: number } | null {
     if (p.y !== undefined && p.y > this.terrain.height(p.x, p.z) + 9) return null;
-    const { standing, taken, scale } = this;
+    const { standing, cleared, scale } = this;
     if (standing.size === 0) {
       const add = ({ x, z }: Spot, r: number) => {
         const key = square(x, z, NEAR);
@@ -540,7 +528,7 @@ export class MountainView {
     }
     for (const dz of [-NEAR, 0, NEAR]) {
       for (const dx of [-NEAR, 0, NEAR]) {
-        const hit = standing.get(square(p.x + dx, p.z + dz, NEAR))?.find(o => distance(o, p) < o.r && !taken.has(square(o.x, o.z, CLEAR)));
+        const hit = standing.get(square(p.x + dx, p.z + dz, NEAR))?.find(o => distance(o, p) < o.r && !cleared.has(o));
         if (hit) return { ...hit, r: hit.r + 0.2 };
       }
     }

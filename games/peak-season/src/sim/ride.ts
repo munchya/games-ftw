@@ -58,6 +58,8 @@ export interface RideWorld {
   ramp(p: Point): number;
   /** The jump or rail that someone stands on or comes close to. */
   kicker?(p: Point): Kicker | null;
+  /** Towers of lifts, which skiers on a trail go around. */
+  towers?: readonly Point[];
 }
 
 const mix = (a: number, b: number, f: number): number => a + (b - a) * f;
@@ -199,7 +201,7 @@ export class Ride {
   met: number | null = null;
 
   constructor(
-    private readonly world: RideWorld,
+    readonly world: RideWorld,
     start: Point,
     toward: Point,
     private readonly tune: Tune = { turn: 1, drag: 1, edging: 1 },

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ALL_GROUPS, GROUP_IDS } from '../src/data/groups';
 import { boards, CROWD } from '../src/data/guests';
 import { WEEK } from '../src/data/money';
-import { NORDIC } from '../src/data/trail';
+import { NORDIC, TRAIL } from '../src/data/trail';
+import { PARKING } from '../src/data/travel';
 import { Night, NIGHT } from '../src/sim/night';
 import { type Guest, Resort, type Saved, STEP } from '../src/sim/resort';
 import { doing } from '../src/ui/words';
@@ -64,7 +65,8 @@ describe('cross-country skiers', () => {
     let groomed = false;
     for (let i = 0; i < (WEEK * (NIGHT.every + 1) + NIGHT.closing + NIGHT.seconds) / STEP && !(groomed && !night.active); i++) {
       if (!night.step(STEP)) resort.step();
-      if (!night.active && !groomed) worn = trail.worn;
+      // Fresh snow may cover the tracks again before the evening.
+      if (!night.active && !groomed) worn = Math.max(worn, trail.worn);
       groomed ||= night.groomers.some(g => g.slope === trail);
     }
     expect(worn).toBeGreaterThan(0);
@@ -146,12 +148,24 @@ describe('cross-country skiers', () => {
     expect(resort.nordicDemand).toBeLessThanOrEqual(2);
   });
 
-  it('leave the places in the car park to the others', () => {
+  it('park at the trail when the car park is full, and take no place from the others', () => {
     const resort = open(valley(), true);
-    Object.defineProperty(resort, 'rooms', { get: () => ({ car: 12, bus: 0, train: 0, plane: 0 }) });
-    run(resort, 90);
-    expect(resort.nordics).toBe(0);
-    expect(resort.guests.length).toBeGreaterThan(8);
+    expect(resort.rooms.car).toBe(PARKING.village + TRAIL.parking);
+    Object.defineProperty(resort, 'rooms', { get: () => ({ car: 12 + TRAIL.parking, bus: 0, train: 0, plane: 0 }) });
+    let [most, others] = [0, 0];
+    run(resort, 90, () => {
+      most = Math.max(most, resort.nordics);
+      others = Math.max(others, resort.guests.length - resort.nordics);
+    });
+    expect(most).toBeGreaterThan(2);
+    expect(most).toBeLessThanOrEqual(TRAIL.parking);
+    expect(others).toBe(12);
+  });
+
+  it('do not make a car park that is too small look big enough', () => {
+    const [plain, trail] = [new Resort(valley(), village, 6), open()];
+    for (const resort of [plain, trail]) Object.defineProperty(resort, 'demand', { get: () => 200 });
+    expect(trail.stranded).toBe(plain.stranded);
   });
 
   it('climb slower and glide faster', () => {

@@ -70,6 +70,8 @@ export function planTrail(terrain: Terrain, clicked: Point[], inVillage: (p: Poi
   else if (points.length > 2 && runsAlong(path, path, width + 4)) problem = 'Part of it runs along itself';
   const work = land && workAlong(land, path, width, 0, true);
   problem ??= work?.problem ?? null;
+  // Slopes are wide enough to get past a corner, but here the tracks are at the edge.
+  for (let at = 0; land && !problem && at < length; at += 2) if (land.houseNear(along(path, at), width / 2 + TRAIL.houses)) problem = 'Houses are in the way';
   // What is not finished yet matters least.
   if (points.length < 3) problem ??= 'A loop needs at least 3 points';
   else if (length < TRAIL.least) problem ??= `Too short: needs at least ${TRAIL.least} m`;

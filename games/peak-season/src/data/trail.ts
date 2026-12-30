@@ -23,6 +23,14 @@ export const TRAIL = {
   apart: 90,
   /** Meters it keeps from the middle of the village square, where people stand around the tree. */
   square: 45,
+  /** Meters between its edge and the walls of houses. */
+  houses: 1,
+  /** Meters between its edge and the forest. */
+  trees: 7,
+  /** Meters between its edge and the middle of a lift station. */
+  station: 22,
+  /** Places to park at each trail, only for those who come to ski it. */
+  parking: 8,
   /** Meters each skier needs to feel free. */
   room: 45,
   costPerMeter: 55,
@@ -63,6 +71,10 @@ export const STRIDE = {
   /** Seconds from one stroke to the next, and how much earlier or later still is in rhythm. */
   beat: 0.55,
   window: 0.14,
+  /** Two sides pressed within so many seconds are meant to be one stroke: no two fingers land at the same moment. */
+  together: 0.08,
+  /** After this many beats either leg may go on. */
+  pause: 3,
   /** Seconds between two pushes with both poles. */
   poling: 0.8,
   /** Seconds in which a stroke gives its speed. */

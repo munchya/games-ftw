@@ -8,7 +8,7 @@ import { Start } from './start';
 import { pace as skier, Strider } from './stride';
 import type { Point, Terrain } from './terrain';
 import { TRAIL } from '../data/trail';
-import { Recorder, type Track } from './track';
+import { filmOf, type Track } from './track';
 
 /** A place on a slope: the unit vectors downhill (f) and to the right (r) of someone who skis there. */
 export interface Frame extends Point {
@@ -290,7 +290,7 @@ export function cleanRun(course: Course, world: RideWorld): Track | null {
     const ride = new Ride(world, ...gridOf(course), RACES[course.kind].skis);
     const race = new Race(course, ride);
     const go = new Start(ride);
-    const film = new Recorder();
+    const film = filmOf(course.kind);
     while (!race.done && race.missed === null && ride.time < 600) {
       if (go.since >= START.beat) go.push();
       go.step(step);
@@ -310,7 +310,7 @@ export function cleanLap(course: Course, world: RideWorld): Track | null {
   const ride = new Ride(world, ...gridOf(course), RACES[course.kind].skis);
   const strider = new Strider(ride, course.path, course.start);
   const race = new Race(course, ride, () => strider.at);
-  const film = new Recorder(course.kind === 'distance' ? 4 : undefined);
+  const film = filmOf(course.kind);
   while (!race.done) {
     if (ride.time > 3600) return null;
     strider.step(skier(strider), step);

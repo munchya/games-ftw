@@ -5,6 +5,7 @@ const CATCH = 16;
 export class Legs {
   /** Strokes so far, with the part of the one going on now. Before the first one the last one is over. */
   private at = 1;
+  private strokes = 0;
 
   /** From 0 to 1 one leg pushes, and up to 2 it comes back. */
   get phase(): number {
@@ -15,8 +16,10 @@ export class Legs {
     return Math.floor(this.at) % 2 ? -1 : 1;
   }
 
-  /** `strokes` counts them, and `phase` is that of the last one. */
+  /** `strokes` counts them, and `phase` is that of the last one. When it grows by two, the same leg goes on after a glide, in which both stand still. */
   step(strokes: number, phase: number, seconds: number): void {
+    if (strokes - this.strokes === 2) this.at++;
+    this.strokes = strokes;
     const goal = strokes + Math.min(2, phase) / 2;
     this.at += (goal - this.at) * (1 - Math.exp(-seconds * CATCH));
   }

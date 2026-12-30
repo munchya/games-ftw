@@ -31,17 +31,12 @@ describe('keys that are legs', () => {
     expect(strokes.take()).toEqual(NONE);
   });
 
-  it('takes the side that was not last when both come at once', () => {
+  it('tells when both came at once, so the skier picks the leg whose turn it is', () => {
     const strokes = new Strokes();
     strokes.press('left');
-    strokes.take();
-    strokes.release('left');
-    strokes.press('left');
     strokes.press('right');
-    expect(strokes.take()).toEqual({ left: false, right: true });
-    for (const side of ['left', 'right'] as const) strokes.release(side);
-    for (const side of ['right', 'left'] as const) strokes.press(side);
-    expect(strokes.take()).toEqual({ left: true, right: false });
+    expect(strokes.take()).toEqual({ left: true, right: true });
+    expect(strokes.take()).toEqual(NONE);
   });
 
   it('forgets everything when the window loses the keyboard', () => {
@@ -56,6 +51,20 @@ describe('keys that are legs', () => {
 });
 
 describe('legs that follow the strokes', () => {
+  it('show the leg that pushes, whichever comes first', () => {
+    for (const strokes of [1, 2]) {
+      const legs = new Legs();
+      for (let i = 0; i < 30; i++) legs.step(0, 2, 1 / 60);
+      legs.step(strokes, 0, 1 / 60);
+      for (let i = 1; i < 12; i++) {
+        legs.step(strokes, i / 15, 1 / 60);
+        // Two at once: the other leg let its turn go by.
+        expect(legs.side).toBe(strokes === 1 ? -1 : 1);
+        expect(legs.phase).toBeLessThan(1);
+      }
+    }
+  });
+
   it('swing without a jump, even when the next stroke comes early', () => {
     const legs = new Legs();
     let [strokes, phase, last] = [0, 2, 0];

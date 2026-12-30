@@ -124,12 +124,14 @@ describe('striding', () => {
   it('gives nothing for the same side twice, and little for an early stroke', () => {
     const strider = on(0);
     go(strider, 10, rhythm);
+    go(strider, STRIDE.together, still);
     const { side } = strider;
     const again = { ...REST, [side < 0 ? 'left' : 'right']: true };
     expect(strider.step(again, DT)).toBe('same');
     expect(strider.side).toBe(side);
     expect(go(strider, STRIDE.beat + 0.3, still).strokes).toEqual([]);
     expect(strider.step({ ...REST, [side < 0 ? 'right' : 'left']: true }, DT)).toBe('late');
+    go(strider, STRIDE.together, still);
     expect(strider.step({ ...REST, [side < 0 ? 'left' : 'right']: true }, DT)).toBe('early');
     expect(strider.side).toBe(side);
   });
@@ -139,6 +141,51 @@ describe('striding', () => {
     const { strokes, speed } = go(strider, 40, s => (s.ready ? { left: true, right: true } : {}));
     expect(new Set(strokes)).toEqual(new Set(['good']));
     expect(speed).toBeGreaterThan(7.5);
+  });
+
+  it.each([1, 2, 3, 4])('takes both sides as one stroke when one comes %i pictures after the other', gap => {
+    for (const first of ['left', 'right'] as const) {
+      const strider = on(0);
+      const beat = Math.round(STRIDE.beat / DT);
+      const second = first === 'left' ? 'right' : 'left';
+      const { strokes, speed } = go(strider, 30, (_, time) => {
+        const i = Math.round(time / DT) % beat;
+        return i === 0 ? { [first]: true } : i === gap ? { [second]: true } : {};
+      });
+      expect(strokes).not.toContain('early');
+      expect(speed).toBeGreaterThan(7);
+      expect(strider.energy).toBeGreaterThan(0.8);
+    }
+  });
+
+  it('starts with either leg, and goes on with either after a long glide', () => {
+    for (const first of ['left', 'right'] as const) {
+      const strider = on(0);
+      expect(strider.step({ ...REST, [first]: true }, DT)).toBe('good');
+      expect(strider.side).toBe(first === 'left' ? -1 : 1);
+      go(strider, STRIDE.beat * 3 + 0.1, still);
+      expect(strider.step({ ...REST, [first]: true }, DT)).toBe('good');
+      expect(strider.side).toBe(first === 'left' ? -1 : 1);
+    }
+  });
+
+  it('goes around the towers of a lift', () => {
+    for (const aside of [-TRAIL.tracks, 0, TRAIL.tracks]) {
+      for (const way of [rhythm, poling]) {
+        const tower = { x: 2500 + aside, z: 600 };
+        const hit = (p: { x: number; z: number }) => (distance(p, tower) < 0.9 ? { ...tower, r: 0.9 } : null);
+        const world: RideWorld = { terrain: ramp(way === poling ? 0.08 : 0), surface: () => ({ ...SURFACES.groomed, bumps: 0, soft: 0, onSlope: 1 }), obstacle: hit, ramp: () => 0, towers: [tower] };
+        const path = smoothPath([{ x: 2500, z: 300 }, { x: 2500, z: 4700 }]);
+        const strider = new Strider(new Ride(world, { x: 2500 - TRAIL.tracks, z: 300 }, { x: 2500 - TRAIL.tracks, z: 310 }, STRIDE.skis), path);
+        let near = Infinity;
+        for (let i = 0; i < 60 * 60; i++) {
+          strider.step({ ...REST, ...way(strider, i * DT) }, DT);
+          near = Math.min(near, distance(strider.ride, tower));
+        }
+        expect(strider.at).toBeGreaterThan(350);
+        expect(near).toBeGreaterThan(1.2);
+      }
+    }
   });
 
   it('stops soon when braking', () => {

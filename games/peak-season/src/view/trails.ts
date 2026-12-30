@@ -142,6 +142,30 @@ export function trailPreview(terrain: Terrain, path: PathPoint[], colorAt: (i: n
   return group;
 }
 
+/** So many meters to the right of a spot on a trail. */
+function beside(path: PathPoint[], at: number, off: number): Point {
+  const [p, a, b] = [along(path, at), along(path, at - 6), along(path, at + 6)];
+  const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  return { x: p.x - ((b.z - a.z) / run) * off, z: p.z + ((b.x - a.x) / run) * off };
+}
+
+type Line = Pick<SlopeState, 'id' | 'path' | 'width' | 'length'>;
+/** Where the posts of a trail stand: not on a slope, another trail or a later part of the same one. */
+export function postsOf(trail: Line, all: readonly Line[]): Point[] {
+  const free = (p: Point, at: number) =>
+    all.every(other => {
+      if (other.id !== trail.id) return closest(other.path, p).away > other.width / 2 + 1;
+      return other.path.every(q => Math.abs(q.at - at) < 45 || Math.hypot(q.x - p.x, q.z - p.z) > HALF + 11);
+    });
+  const posts: Point[] = [];
+  for (let at = POSTS; at < trail.length - POSTS / 2; at += POSTS) {
+    const p = beside(trail.path, at, HALF + 1.1);
+    // On the inside of a hairpin that is the trail again.
+    if (closest(trail.path, p).away > HALF + 0.7 && free(p, at)) posts.push(p);
+  }
+  return posts;
+}
+
 interface Model {
   key: string;
   group: THREE.Group;
@@ -204,17 +228,8 @@ export class TrailViews {
     line.renderOrder = 2.6;
     group.add(line);
 
-    const spots: THREE.Vector3[] = [];
-    const beside = (at: number, off: number): Point => {
-      const [p, a, b] = [along(path, at), along(path, at - 6), along(path, at + 6)];
-      const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-      return { x: p.x - ((b.z - a.z) / run) * off, z: p.z + ((b.x - a.x) / run) * off };
-    };
     const put = (p: Point) => new THREE.Vector3(p.x * SCALE, terrain.height(p.x, p.z) * SCALE, p.z * SCALE);
-    for (let at = POSTS; at < length - POSTS / 2; at += POSTS) {
-      const p = beside(at, HALF + 1.1);
-      if (this.clear(trail, p, at)) spots.push(put(p));
-    }
+    const spots = postsOf(trail, this.all).map(put);
     const hex = SLOPE_COLORS[trail.color];
     const post = close
       ? merged(painted(new THREE.CylinderGeometry(0.0022, 0.0022, 0.055, 8).translate(0, 0.0275, 0), 0x8a6a48), painted(new THREE.CylinderGeometry(0.0025, 0.0025, 0.013, 8).translate(0, 0.054, 0), hex))
@@ -233,7 +248,7 @@ export class TrailViews {
       ),
       toy,
     );
-    sign.position.copy(put(beside(8, -HALF - 3)));
+    sign.position.copy(put(beside(path, 8, -HALF - 3)));
     const [a, b] = [along(path, 0), along(path, 20)];
     sign.rotation.y = Math.atan2(a.x - b.x, a.z - b.z);
     sign.castShadow = true;
@@ -242,14 +257,6 @@ export class TrailViews {
     const { color: shade } = worn.geometry.attributes;
     this.models.set(id, { key, group, posts, spots, sign, worn, full: Array.from({ length: shade.count }, (_, i) => shade.getW(i)), shown: '' });
     this.group.add(group);
-  }
-
-  /** Whether a post would not stand on a slope, another trail or a later part of the same one. */
-  private clear(trail: SlopeState, p: Point, at: number): boolean {
-    return this.all.every(other => {
-      if (other.id !== trail.id) return closest(other.path, p).away > other.width / 2 + 1;
-      return other.path.every(q => Math.abs(q.at - at) < 45 || Math.hypot(q.x - p.x, q.z - p.z) > HALF + 11);
-    });
   }
 
   /** For someone standing on them, the ground is followed more closely and posts are thinner. */

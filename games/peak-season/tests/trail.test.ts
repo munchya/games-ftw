@@ -7,6 +7,7 @@ import { tonight } from '../src/sim/grooming';
 import { workAlong } from '../src/sim/land';
 import { Resort, type Saved, STEP } from '../src/sim/resort';
 import { distance, type Point } from '../src/sim/terrain';
+import { along } from '../src/sim/slope';
 import { planTrail } from '../src/sim/trail';
 import { made, ramp, real } from './helpers';
 import { LOOPS } from './trails';
@@ -220,6 +221,34 @@ describe('trails of a resort', () => {
     points(LOOPS[id]).forEach((p, i, all) => expect(i > 2 && distance(p, all[0]) <= TRAIL.closes).toBe(false));
     expect(resort.addTrail(points(LOOPS[id])).problem).toBeNull();
     expect(resort.trails).toHaveLength(1);
+  });
+
+  it.each(mountains)('keep off the walls of the houses on %s', id => {
+    const { terrain, land } = real(id);
+    const path = planTrail(terrain, points(LOOPS[id]), anywhere, land);
+    expect(path.problem).toBeNull();
+    for (let at = 0; at < path.length; at += 2) expect(land.houseNear(along(path.path, at), TRAIL.width / 2 + 0.8)).toBeUndefined();
+  });
+
+  it('and the stations of lifts keep away from each other, but cables may cross a trail', () => {
+    const [at, top] = [{ x: 2160, z: 3005 }, { x: 2160, z: 1900 }];
+    const resort = withTrail();
+    const { x, z } = resort.trails[0].path.reduce((best, p) => (distance(p, at) < distance(best, at) ? p : best));
+    const spot = { x, z };
+    expect(resort.planLift('chair', spot, { ...top, x: spot.x }).problem).toBe('A trail is in the way');
+    const other = rich();
+    expect(other.addLift('chair', spot, { ...top, x: spot.x }).problem).toBeNull();
+    expect(other.planTrail(resort.trails[0].points).problem).toBe('A lift station is in the way');
+  });
+
+  it('are not swallowed by a slope that gets wider', () => {
+    const resort = withTrail();
+    const { path } = resort.trails[0];
+    const beside = path.filter(p => p.at > 40 && p.at < 400);
+    expect(beside.length).toBeGreaterThan(3);
+    const slope = { id: 900, name: 'Beside', use: 'ski', width: 36, length: 360, price: 0, points: beside, path: beside.map((p, i) => ({ ...p, x: p.x + 24, at: i ? p.at - beside[0].at : 0 })) };
+    resort.slopes.push(slope as unknown as (typeof resort.slopes)[number]);
+    expect(resort.setWidth(900, 72)).toBe('A trail is in the way');
   });
 
   it('stay off the village square', () => {

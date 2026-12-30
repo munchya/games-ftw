@@ -48,7 +48,7 @@ The game has its own guide for new players: **New here?** on the start screen, a
   Other guests ski there, too: time runs as slowly as in real life meanwhile, and running into someone hurts both of you.
 - **Cross-country:** pick **Slope**, then **Cross-country trail**, and click a loop that starts and ends in the village. A click on the start, Enter or **Finish**
   closes it. It may be 800 m to 6 km long and at most 18% steep; how steep it is and how much it climbs make it easy, medium or hard. Trails need no lift and cost less than
-  slopes. Cross-country skiers come as soon as there is one. They pay 40% of a ski pass and want ski rental and a restaurant.
+  slopes. Cross-country skiers come as soon as there is one. They park at the trail, pay 40% of a ski pass and want ski rental and a restaurant.
 - Click a trail to ski it, or to race: the **Sprint** is 1.2 km at most, the **Distance** race at least 3 km, in laps. ← and → (or A and D) push off with one leg after
   the other. A steady rhythm is fastest; hurrying is slow and tiring. Hold ↑ to push with both poles, and to tuck downhill. ↓ brakes. The skier follows the tracks and passes others alone. The bar shows
   how much energy is left: climbs take more, and gliding gives it back. On a phone, tap left and right in turn and hold **Double pole**.

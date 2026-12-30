@@ -1,8 +1,11 @@
+import type { RaceKind } from '../data/race';
 import type { Ride } from './ride';
 
 /** Samples each second, if a track does not say otherwise, and numbers in each of them. */
 const RATE = 8;
 const EACH = 6;
+/** Samples in the longest track. With more, every other one goes, so nobody is slow enough to fill the storage. */
+const MOST = 2800;
 
 /** Somebody's way down, to be shown again. */
 export interface Track {
@@ -30,14 +33,17 @@ const short = (n: number, part: number): number => Math.round(n * part) / part;
 
 /** Writes down where a racer is, a few times a second. */
 export class Recorder {
-  private readonly spots: number[] = [];
+  private spots: number[] = [];
 
-  constructor(private readonly rate = RATE) {}
+  constructor(private rate = RATE) {}
 
   /** `time` is the time of the race, which stands still until the start. */
   note(ride: Ride, time: number): void {
     if (time * this.rate < this.spots.length / EACH) return;
     this.add(ride);
+    if (this.spots.length < MOST * EACH) return;
+    this.spots = this.spots.filter((_, i) => Math.floor(i / EACH) % 2 === 0);
+    this.rate /= 2;
   }
   private add({ x, z, y, heading, edge, tucked, air, fallen }: Ride): void {
     this.spots.push(short(x, 100), short(z, 100), short(y, 100), short(heading, 1000), short(edge, 100), (fallen > 0 ? 1 : tucked ? 1 : 0.25) + (air ? 2 : 0));
@@ -47,6 +53,9 @@ export class Recorder {
     return { time, gates: gates.map(t => short(t, 1000)), spots: this.spots, ...(this.rate === RATE ? {} : { rate: this.rate }) };
   }
 }
+
+/** For a race of this kind. A distance race takes minutes, so it needs fewer samples. */
+export const filmOf = (kind: RaceKind): Recorder => new Recorder(kind === 'distance' ? RATE / 2 : RATE);
 
 /** Where they were at a moment. `total` stretches or shortens the whole run to another time. */
 export function trackAt({ time, spots, rate = RATE }: Track, at: number, total = time): Seen {
