@@ -20,7 +20,7 @@ export interface Stage {
   camera: THREE.PerspectiveCamera;
   controls: MapControls;
   /** Moves everything over to another mountain. */
-  show(terrain: Terrain, village: Point): void;
+  show(terrain: Terrain, village: Point, id: MountainId): void;
   resetCamera(): void;
   /** Moves the view a bit closer to a spot, keeping its angle. `part` is how much of the way, `closer` also zooms in. */
   follow(at: THREE.Vector3, part: number, closer: boolean): void;
@@ -167,7 +167,8 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
     scene,
     camera,
     controls,
-    show(next, where) {
+    show(next, where, which) {
+      if (which !== id) heaven.around((id = which));
       [terrain, village] = [next, where];
       light();
       renderer.shadowMap.needsUpdate = true;

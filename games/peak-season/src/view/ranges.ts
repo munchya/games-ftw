@@ -25,7 +25,7 @@ interface Around {
 }
 /** What can be seen from each mountain. */
 export const ALL: Record<MountainId, Around> = {
-  kopaonik: { seed: 5, peaks: 4.3, hills: 0.5, sharp: 0.45 },
+  kopaonik: { seed: 5, peaks: 6, hills: 0.5, sharp: 0.45 },
   stmoritz: { seed: 17, peaks: 7.4, hills: 0.75, sharp: 1 },
   arosa: { seed: 29, peaks: 6.8, hills: 0.8, sharp: 0.9 },
   // Mount Yotei stands across the valley from Niseko.

@@ -1094,7 +1094,7 @@ function start(stage: Stage, first: Place): void {
   const begin = (resort: Resort, playing: boolean) => {
     session?.end();
     // Older resorts have their village somewhere else.
-    stage.show(place.terrain, resort.village);
+    stage.show(place.terrain, resort.village, place.mountain.id);
     session = new Session(resort, stage, view, sound, menu, () => resort.winters.length && review(), () => pauseFor(guideScreen));
     session.playing = playing;
     // What was over before it was saved has been seen.

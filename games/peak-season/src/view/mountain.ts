@@ -8,11 +8,12 @@ import { colorFor } from '../sim/slope';
 import { distance, type Point, type Terrain } from '../sim/terrain';
 import type { Weather } from '../sim/weather';
 import { paintGround } from './paint';
-import { clump, spruce, type Stem, Thicket, TRUNK } from './thicket';
+import { type Stem, Thicket, TRUNK } from './thicket';
+import { breeze, clump, fir, foliage, FORESTS } from './trees';
 import { TownView } from './town';
 import { grained } from './grain';
 import { COVERED } from './snow';
-import { BELOW, dispose, FORBIDDEN, HEIGHT_COLORS, merged, painted, SCALE, SLOPE_COLORS } from './world';
+import { BELOW, dispose, FORBIDDEN, HEIGHT_COLORS, painted, SCALE, SLOPE_COLORS } from './world';
 
 const SNOW = new THREE.Color(0xfbfdff);
 const SHADE = new THREE.Color(0xdce8f8);
@@ -90,49 +91,6 @@ function surroundings(terrain: Terrain): (x: number, z: number) => number {
   };
 }
 
-/** A fir with drooping, uneven branches and snow on them. */
-function fir(simple = false): THREE.BufferGeometry {
-  const parts = [painted(new THREE.CylinderGeometry(0.012, 0.018, 0.08, 5, 1, true).translate(0, 0.03, 0), 0x5a4030)];
-  const [dark, light, snow] = [new THREE.Color(0x1d4a39), new THREE.Color(0x4b8a63), new THREE.Color(0xf4f8fc)];
-  const tone = new THREE.Color();
-  const TIERS = [[0.122, 0.15, 0.045], [0.103, 0.14, 0.12], [0.082, 0.125, 0.19], [0.058, 0.11, 0.258], [0.034, 0.095, 0.325]];
-  if (simple) {
-    // From far away only the outline and the snow count.
-    const cones = [[0.118, 0.2, 0.05], [0.09, 0.18, 0.16], [0.05, 0.15, 0.28]].map(([radius, height, y], tier) => {
-      const cone = painted(new THREE.ConeGeometry(radius, height, 6, 1, true).rotateY(tier * 0.9).translate(0, y + height / 2, 0), 0xffffff);
-      const { position, color } = cone.attributes;
-      for (let i = 0; i < position.count; i++) {
-        const top = position.getY(i) > y + height / 2;
-        tone.copy(top ? snow : dark).lerp(light, top ? 0.55 : 0.35 + tier * 0.1);
-        if (!top && Math.floor(i / 3) % 3 === tier % 3) tone.lerp(snow, 0.25);
-        color.setXYZ(i, tone.r, tone.g, tone.b);
-      }
-      return cone;
-    });
-    return merged(...cones);
-  }
-  TIERS.forEach(([radius, height, y], tier) => {
-    const cone = painted(new THREE.ConeGeometry(radius, height, 9, 2, true), 0xffffff);
-    const { position, color } = cone.attributes;
-    for (let i = 0; i < position.count; i++) {
-      const [px, py, pz] = [position.getX(i), position.getY(i), position.getZ(i)];
-      const down = 0.5 - py / height;
-      const angle = Math.atan2(pz, px);
-      // Every other branch reaches further and hangs lower.
-      const branch = Math.round((angle / (Math.PI * 2)) * 9 + 9) % 9;
-      const reach = 1 + down * (branch % 2 ? 0.13 : -0.13) + down * Math.sin(branch * 2.3 + tier * 1.7) * 0.08;
-      position.setXYZ(i, px * reach, py + y + height / 2 - (branch % 2 ? 0.016 : 0) * down, pz * reach);
-      const white = down < 0.75 && Math.sin(branch * 1.9 + tier * 2.6) + tier * 0.28 > (down < 0.25 ? -0.2 : 0.35);
-      tone.copy(dark).lerp(light, down * 0.75 + tier * 0.06);
-      if (white) tone.lerp(snow, 0.9);
-      color.setXYZ(i, tone.r, tone.g, tone.b);
-    }
-    cone.computeVertexNormals();
-    parts.push(cone.rotateY(tier * 0.9));
-  });
-  return merged(...parts);
-}
-
 const GRASS = new THREE.Color(0x9c9a6c);
 const EARTH = new THREE.Color(0x8b7b5e);
 
@@ -163,13 +121,13 @@ function boulder(sort: number): THREE.BufferGeometry {
 /** Boulders: rough stone, with snow on whatever faces the sky. */
 const stony = grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), { name: 'stony', look: 'thing', still: true, amount: 1.5, caps: 'stone' });
 /** Trees, which turn white after snowfall and green when it thaws. */
-const needles = grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), { name: 'needles', look: 'thing', still: true, amount: 2.1, caps: 'tree' });
-/** Single branches, which can also be seen from below. */
-const branches = grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), { name: 'branches', look: 'thing', still: true, amount: 1.2, caps: 'tree' });
+const needles = foliage();
 
 /** Meters along one square of forest, and units to its middle within which its trees are detailed. */
 const SQUARE = 700;
-const DETAILED = 13;
+const DETAILED = 8;
+/** The same for someone skiing, for whom a few trees stand in the place of one. */
+const CLUMPS = 8.5;
 
 const CLEAR = 20;
 const NEAR = 40;
@@ -178,6 +136,14 @@ const square = (x: number, z: number, side: number): number => Math.round(z / si
 interface Spot extends Point {
   size: number;
   turn: number;
+  luck: number;
+}
+
+/** One kind of tree for looking down on it from close by and from far away, and for the forest around someone skiing. */
+interface Looks {
+  close: THREE.BufferGeometry;
+  far: THREE.BufferGeometry;
+  clump: THREE.BufferGeometry;
 }
 
 export class MountainView {
@@ -200,13 +166,9 @@ export class MountainView {
   /** Colors for the height above the village, made when they are first needed. */
   private levels: { home: number; colors: THREE.BufferAttribute } | null = null;
   /** The forest in squares, so that only what is close by needs detailed trees, and nothing is drawn behind the camera. */
-  private readonly woods: { mesh: THREE.InstancedMesh; spots: Spot[]; middle: THREE.Vector3 }[] = [];
-  private readonly near = fir();
-  private readonly far = fir(true);
-  private readonly fine = spruce(11, 11);
-  private readonly slim = spruce(6, 7);
-  private readonly clump = clump();
-  private readonly tiny = spruce(3, 4);
+  private readonly woods: { mesh: THREE.InstancedMesh; spots: Spot[]; middle: THREE.Vector3; looks: Looks }[] = [];
+  /** Every shape of tree, to be thrown away at the end. */
+  private readonly shapes: THREE.BufferGeometry[] = [];
   private readonly thicket: Thicket;
   private readonly floor: THREE.Mesh;
   /** Trees that are drawn with every branch instead, while the player skis past them. */
@@ -226,6 +188,8 @@ export class MountainView {
     ground: Land,
   ) {
     const { side, cell, heights, size } = terrain;
+    const forests = FORESTS[mountain.id];
+    const keep = (shape: THREE.BufferGeometry) => (this.shapes.push(shape), shape);
     const woods = patches(11, 420);
     const detail = patches(12, 130);
     const land = surroundings(terrain);
@@ -304,22 +268,30 @@ export class MountainView {
     // Lakes stay smoother than snow, and rock is rougher. The help colors stay clear.
     grained(surface, { name: 'ground', look: 'snow', where: '(1.0 - onMap.b * 0.55) * (1.0 - lines * 0.6)' });
     const floor = (this.floor = new THREE.Mesh(this.ground, surface));
-    this.thicket = new Thicket(terrain, ground, branches, p => !this.taken.has(square(p.x, p.z, CLEAR)), this.fine, this.slim);
+    this.thicket = new Thicket(
+      terrain,
+      ground,
+      needles,
+      p => !this.taken.has(square(p.x, p.z, CLEAR)),
+      forests.flatMap(({ kind, part }) => [0, 1, 2].map(shape => ({ fine: keep(fir(kind, 'near', shape)), rest: keep(fir(kind, 'middle', shape)), part: part / 3 }))),
+    );
     floor.receiveShadow = true;
     floor.castShadow = true;
 
     this.group.add(floor, this.town.group, this.outland(land, forest), this.thicket.group);
 
     const random = seeded(5);
+    // On its own, so that all trees stay where they were.
+    const luck = seeded(6);
     const spots: Spot[] = [];
     const gap = 46;
     for (let z = gap; z < size - gap; z += gap) {
       for (let x = gap; x < size - gap; x += gap) {
-        const spot = { x: x + (random() - 0.5) * gap, z: z + (random() - 0.5) * gap, size: 0.75 + random() * 0.6, turn: random() * 6 };
+        const spot = { x: x + (random() - 0.5) * gap, z: z + (random() - 0.5) * gap, size: 0.75 + random() * 0.6, turn: random() * 6, luck: 0 };
         const kind = ground.at(spot);
         if ((kind === 'rock' && random() < 0.75) || (kind === 'scree' && random() < 0.18)) this.crags.push({ ...spot, size: spot.size * (kind === 'rock' ? 1 : 0.45) });
         if (random() > forest(spot.x, spot.z) * 0.94) continue;
-        if (!ground.houseNear(spot, 14) && !ground.roadNear(spot, 12) && !ground.streamNear(spot, 8)) spots.push(spot);
+        if (!ground.houseNear(spot, 14) && !ground.roadNear(spot, 12) && !ground.streamNear(spot, 8)) spots.push({ ...spot, luck: luck() });
       }
     }
     // Bluish, yellowish, lighter and darker ones.
@@ -327,19 +299,26 @@ export class MountainView {
     const tinted = (mesh: THREE.InstancedMesh, count: number) => {
       for (let i = 0; i < count; i++) mesh.setColorAt(i, shade.setHSL(0.17 + random() * 0.4, 0.35 * random(), 0.72 + random() * 0.2).multiplyScalar(1.25));
     };
+    let until = 0;
+    const kinds = forests.map(({ kind, part }) => {
+      const shape = keep(fir(kind, 'map'));
+      return { until: (until += part), looks: { close: keep(fir(kind, 'middle')), far: shape, clump: keep(clump(kind)) } };
+    });
+    const kindOf = (spot: Spot) => Math.max(0, kinds.findIndex(k => spot.luck < k.until));
     const squares = new Map<string, Spot[]>();
     for (const spot of spots) {
-      const key = `${Math.floor(spot.x / SQUARE)},${Math.floor(spot.z / SQUARE)}`;
+      const key = `${Math.floor(spot.x / SQUARE)},${Math.floor(spot.z / SQUARE)},${kindOf(spot)}`;
       const square = squares.get(key);
       if (square) square.push(spot);
       else squares.set(key, [spot]);
     }
     for (const square of squares.values()) {
-      const mesh = new THREE.InstancedMesh(this.far, needles, square.length);
+      const { looks } = kinds[kindOf(square[0])];
+      const mesh = new THREE.InstancedMesh(looks.far, needles, square.length);
       tinted(mesh, square.length);
       mesh.castShadow = true;
       const [x, z] = [square.reduce((sum, s) => sum + s.x, 0) / square.length, square.reduce((sum, s) => sum + s.z, 0) / square.length];
-      this.woods.push({ mesh, spots: square, middle: new THREE.Vector3(x, terrain.height(x, z), z).multiplyScalar(SCALE) });
+      this.woods.push({ mesh, spots: square, middle: new THREE.Vector3(x, terrain.height(x, z), z).multiplyScalar(SCALE), looks });
       this.group.add(mesh);
     }
 
@@ -366,7 +345,7 @@ export class MountainView {
         outside.push(new THREE.Matrix4().makeRotationY(random() * 6).scale(new THREE.Vector3(s, s, s)).setPosition(px * SCALE, (land(px, pz) - 3) * SCALE, pz * SCALE));
       }
     }
-    const others = new THREE.InstancedMesh(this.far, needles, outside.length);
+    const others = new THREE.InstancedMesh(kinds[0].looks.far, needles, outside.length);
     outside.forEach((matrix, i) => others.setMatrixAt(i, matrix));
     tinted(others, outside.length);
     others.frustumCulled = false;
@@ -534,7 +513,7 @@ export class MountainView {
       if (Math.hypot(middle.x / SCALE - p.x, middle.z / SCALE - p.z) > SQUARE + reach) continue;
       spots.forEach((spot, i) => {
         if (Math.hypot(spot.x - p.x, spot.z - p.z) > reach || this.taken.has(square(spot.x, spot.z, CLEAR))) return;
-        found.push({ x: spot.x, z: spot.z, size: spot.size * this.scale, turn: spot.turn });
+        found.push({ x: spot.x, z: spot.z, size: spot.size * this.scale, turn: spot.turn, luck: spot.luck });
         this.hidden.push({ mesh, i });
         resize(mesh, i, 0, spot);
       });
@@ -572,18 +551,19 @@ export class MountainView {
     return this.town.group;
   }
 
-  /** Smoke over the old houses. */
+  /** Smoke over the old houses, and wind in the trees. */
   live(time: number, middle: THREE.Vector3, far: number, wind: number): void {
     this.town.update(time, middle, far, wind);
+    breeze.value.set(time, 0.25 + Math.min(1, wind) * 0.75);
   }
 
   /** Detailed trees only where they can be seen as such. */
   showDetail(camera: THREE.Vector3): void {
-    if (this.scale !== 1) {
-      for (const { mesh, middle } of this.woods) mesh.geometry = camera.distanceTo(middle) < DETAILED * 0.65 ? this.clump : this.tiny;
-      return;
+    const riding = this.scale !== 1;
+    for (const { mesh, middle, looks } of this.woods) {
+      const close = camera.distanceTo(middle) < (riding ? CLUMPS : DETAILED);
+      mesh.geometry = close ? (riding ? looks.clump : looks.close) : looks.far;
     }
-    for (const { mesh, middle } of this.woods) mesh.geometry = camera.distanceTo(middle) < DETAILED ? this.near : this.far;
   }
 
   /** Lets grass and earth show where there is little snow. */
@@ -614,7 +594,7 @@ export class MountainView {
     this.paint.mask.dispose();
     dispose(this.group);
     this.thicket.dispose();
-    for (const shape of [this.near, this.far, this.fine, this.slim, this.clump, this.tiny]) shape.dispose();
+    for (const shape of this.shapes) shape.dispose();
   }
 
   showLines(on: boolean): void {
