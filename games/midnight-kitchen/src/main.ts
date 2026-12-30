@@ -11,7 +11,7 @@ import { Panel } from './ui/panel';
 import { loadGame, storeGame } from './ui/save';
 import { Sound } from './ui/sound';
 import { Effects } from './view/effects';
-import { pickTile, spotAt } from './view/picking';
+import { pickTile, spotAt, tileAt } from './view/picking';
 import { createKitchen, type Kitchen } from './view/scene';
 import { type Selection, World } from './view/world';
 
@@ -121,13 +121,20 @@ function start(kitchen: Kitchen): void {
       return;
     }
     if (sel.build) {
-      const place = pickTile(...onCanvas(event), kitchen.camera, game.towers);
+      // The tile the preview stands on, even where a tower in front of it covers it.
+      const place = tileAt(...onCanvas(event), kitchen.camera);
       if (place) panel.place(place);
       return;
     }
     const tile = pickTile(...onCanvas(event), kitchen.camera, game.towers);
     panel.select(tile && game.track.isBuildable(tile.x, tile.y) ? tile : null);
   });
+
+  // A right click anywhere puts back the chosen tower or power, and closes the popup.
+  stage.addEventListener('pointerdown', event => {
+    if (event.button === 2) panel.select(null);
+  });
+  stage.addEventListener('contextmenu', event => event.preventDefault());
 
   new ResizeObserver(() => kitchen.resize(stage.clientWidth, stage.clientHeight)).observe(stage);
   kitchen.resize(stage.clientWidth, stage.clientHeight);

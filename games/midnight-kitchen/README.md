@@ -57,8 +57,8 @@ spilled syrup to the last slice of cake. They also turn up at a picnic and insid
 | Boiling Kettle | Wave 6 | Scalds every bug in a circle, right through shells |
 | Sugar Rush | Wave 9 | All towers fire twice as fast for 6 seconds |
 
-Drag to turn the camera and scroll to zoom. Space pauses, 1 to 3 pick a power, Escape
-clears the selection.
+Drag to turn the camera and scroll to zoom. Space pauses, 1 to 3 pick a power, and a
+right click or Escape cancels building and clears the selection.
 
 ## Code
 

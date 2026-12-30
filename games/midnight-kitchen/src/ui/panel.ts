@@ -171,13 +171,11 @@ export class Panel {
     this.sel.build = chosen;
   }
 
-  /** Places the chosen tower; a click on one that already stands there opens it instead. */
+  /** Places the chosen tower. On a tile that is taken nothing happens, so a click slightly off does not put it back. */
   place(tile: Point): void {
     const { build } = this.sel;
-    if (!build) return;
-    if (this.game().towerAt(tile.x, tile.y)) this.select(tile);
     // It stays chosen for the next one, as long as there are crumbs for it.
-    else this.game().build(build, tile.x, tile.y);
+    if (build) this.game().build(build, tile.x, tile.y);
   }
 
   /** Uses the chosen power on a spot. */
@@ -246,7 +244,7 @@ export class Panel {
     const zone = aim && this.game().track.zoneAt(Math.round(aim.x), Math.round(aim.y))?.zone;
     if (kind === 'frost' && zone === 'stove') return MELTS;
     if (kind === 'sniper' && zone === 'frost') return TOO_COLD;
-    return `Click an outlined tile to place the ${TOWER_NAMES[kind]}. Click its button again to stop.`;
+    return `Click an outlined tile to place the ${TOWER_NAMES[kind]}. Right-click to cancel.`;
   }
 
   /** How to play before the first wave, and later who is new in the next one. */
@@ -268,7 +266,7 @@ export class Panel {
     this.root.classList.toggle('aiming-power', this.sel.power !== null);
     this.aiming.hidden = this.sel.power === null && this.sel.build === null;
     if (this.sel.build) setText(this.aiming, this.placingHint(this.sel.build));
-    if (this.sel.power) setText(this.aiming, `${POWER_HINTS[this.sel.power]} Escape cancels.`);
+    if (this.sel.power) setText(this.aiming, `${POWER_HINTS[this.sel.power]} Right-click or Escape cancels.`);
     for (const { kind, use, note } of this.powers) {
       const { cost, cooldown, unlockAfter } = POWERS[kind];
       const state = game.powerState(kind);
