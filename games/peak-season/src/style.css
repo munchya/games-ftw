@@ -2933,3 +2933,129 @@ button.stat {
     z-index: 1;
   }
 }
+
+/* How cross-country skiing works, all the time. Fingers go through it. */
+.lesson {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  width: 17rem;
+  padding: 0.7rem;
+  border-radius: 12px;
+  background: #113f3ce0;
+  color: #fff;
+  line-height: 1.25;
+  transform: translateY(-50%);
+}
+
+.lesson[hidden],
+.lesson [hidden] {
+  display: none;
+}
+
+.lesson h2 {
+  margin: 0 0 0.35rem 0.5rem;
+  font: 750 1.25rem/1.2 var(--sign);
+}
+
+.lesson p {
+  margin: 0 0.5rem 0.4rem;
+}
+
+.lesson-row {
+  display: grid;
+  grid-template-columns: 4.2rem 1fr;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.45rem 0.5rem;
+  border-radius: 8px;
+}
+
+.lesson-row.now {
+  background: var(--snow);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.lesson small {
+  display: block;
+  font-weight: 400;
+}
+
+.lesson .keys {
+  display: flex;
+  gap: 0.3rem;
+  justify-content: center;
+}
+
+.lesson kbd {
+  min-width: 1.9rem;
+  padding: 0.2rem 0.35rem;
+  border: 2px solid currentcolor;
+  border-radius: 6px;
+  font: 700 1rem/1.2 var(--sign);
+  text-align: center;
+}
+
+.lesson kbd.now {
+  background: var(--lamp);
+}
+
+.lesson .keys i {
+  width: 3rem;
+  height: 0.7rem;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #ff8a1f 30%, #0a2b2a99 30%);
+}
+
+.lesson .lesson-more {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  margin: 0.45rem 0.5rem 0;
+}
+
+.lesson-more span {
+  margin-right: 0.35rem;
+}
+
+/* On phones it keeps clear of the buttons and the skier. */
+@media (max-width: 700px), (max-height: 420px) {
+  .lesson {
+    top: 64px;
+    width: 10.5rem;
+    padding: 0.35rem;
+    font-size: 0.8rem;
+    transform: none;
+  }
+
+  .lesson h2,
+  .lesson small {
+    display: none;
+  }
+
+  .lesson-row {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+    padding: 0.3rem 0.4rem;
+  }
+
+  .lesson .keys {
+    justify-content: start;
+  }
+
+  .lesson kbd {
+    min-width: 0;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.85rem;
+  }
+
+  .lesson .keys i {
+    display: none;
+  }
+
+  /* The words for the start need the room of the last row. */
+  .lesson.starting .lesson-row:nth-last-of-type(1) {
+    display: none;
+  }
+}

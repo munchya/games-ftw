@@ -7,6 +7,7 @@ import type { Push, Start } from '../sim/start';
 import type { Strider } from '../sim/stride';
 import { STRIDE } from '../data/trail';
 import { button, el, euros, setText } from './dom';
+import { LessonCard } from './lesson';
 import { Strokes } from './strokes';
 
 type Action = 'left' | 'right' | 'tuck' | 'brake' | 'jump';
@@ -94,6 +95,8 @@ export class RidePanel {
   private readonly energy = el('div', 'ride-energy');
   private readonly turns = { left: el('b'), right: el('b') };
   private readonly help = el('p', 'ride-help');
+  /** On a trail this stays instead. */
+  private readonly lesson = new LessonCard();
   private readonly card = el('section', 'ride-card');
   private readonly result = el('p');
   private readonly pads = el('div', 'pads');
@@ -180,7 +183,7 @@ export class RidePanel {
     bar.append(zone, this.fill);
     this.meter.append(this.praise, bar);
     this.meter.hidden = true;
-    this.node.append(meter, stop, this.meter, this.clock, this.help, this.big, this.wrong, this.trick, this.skip, this.pads, this.card);
+    this.node.append(meter, stop, this.meter, this.clock, this.help, this.lesson.node, this.big, this.wrong, this.trick, this.skip, this.pads, this.card);
   }
 
   private press(action: Action): void {
@@ -296,6 +299,7 @@ export class RidePanel {
     this.strokes.clear();
     this.energy.hidden = !nordic;
     this.grip.hidden = nordic;
+    this.lesson.node.hidden = !nordic;
     this.pushed = this.flying = this.aboard = false;
     this.fresh.clear();
     this.card.hidden = this.trick.hidden = this.skip.hidden = true;
@@ -465,8 +469,10 @@ export class RidePanel {
     this.grip.style.setProperty('--strain', ride.strain.toFixed(3));
     setText(this.speed, `${Math.round(ride.speed * 3.6)}`);
     setText(this.more, `${this.name}${left !== null && this.card.hidden ? `, ${Math.max(0, Math.round(left / 10) * 10)} m to go` : ''}`);
-    setText(this.help, strider && !this.starting ? (this.touch ? 'Tap left and right in turn, in rhythm. Hold Double pole for both arms, or to tuck.' : '← → in turn, in rhythm   ↑ double pole, tuck downhill   ↓ brake   R again   Esc stop') : park && !this.starting ? (this.touch ? 'Off a jump: hold a side to spin, Backflip to flip, Grab for more points. Let go before you land.' : 'Off a jump: ← → spin   ↓ backflip   ↑ front flip   hold Space to grab. Let go before you land. On a rail, ← → slides sideways.') : this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Tap a side to slide around, hold it to carve. Let go before the bar is full, or you fall.' : '← → tap to slide, hold to carve, let go before the bar is full   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
-    this.help.hidden = (!this.starting && ride.time > (park || strider ? HELP * 2 : HELP)) || !this.card.hidden;
+    setText(this.help, park && !this.starting ? (this.touch ? 'Off a jump: hold a side to spin, Backflip to flip, Grab for more points. Let go before you land.' : 'Off a jump: ← → spin   ↓ backflip   ↑ front flip   hold Space to grab. Let go before you land. On a rail, ← → slides sideways.') : this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Tap a side to slide around, hold it to carve. Let go before the bar is full, or you fall.' : '← → tap to slide, hold to carve, let go before the bar is full   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
+    this.help.hidden = strider !== null || (!this.starting && ride.time > (park ? HELP * 2 : HELP)) || !this.card.hidden;
+    this.lesson.node.hidden = strider === null || !this.card.hidden;
+    if (strider) this.lesson.show(strider, this.touch, this.starting);
   }
 
   /** The bar of energy, and whose turn it is. */
