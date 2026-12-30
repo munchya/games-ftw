@@ -568,7 +568,7 @@ class Session {
     }
     riding.close.company.step(seconds, !this.night.active && !this.night.closing);
     ride.met = null;
-    this.trail.draw(ride);
+    this.trail.draw(ride, view.aside);
     this.mountain.surround(ride);
     const { close } = riding;
     close.at = { x: ride.x, z: ride.z };
@@ -576,6 +576,8 @@ class Session {
     close.people.length = 0;
     close.spray = (x, z, outX, outZ, strong) => view.other(x, z, outX, outZ, strong, seconds);
     view.hidden = party !== null;
+    const gate = contest && !contest.race.done ? contest.race.course.gates[contest.race.next] : null;
+    view.gate = gate && !gate.finish ? Math.max(0, (gate.x - ride.x) * gate.fx + (gate.z - ride.z) * gate.fz) : Infinity;
     party?.update(seconds);
     view.update(ride, seconds, dark, () => {
       party?.add(view.riders);

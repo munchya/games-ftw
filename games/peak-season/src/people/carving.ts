@@ -1,0 +1,107 @@
+/** How someone holds themselves in a turn. Everything is in meters and radians, and positive in a turn to the right. */
+export interface Carve {
+  /** Of the legs, at most 0.66. */
+  lean: number;
+  /** How far the hips move from the line of travel into the turn. */
+  hips: number;
+  /** How far the feet swing out to the other side, at most 0.35. */
+  feet: number;
+  /** How much straighter than the legs the upper body stays. */
+  upright: number;
+  /** How far the chest stays turned from the skis toward the way they go. */
+  counter: number;
+  /** -1 standing tall between turns, 1 deep in the turn. */
+  flex: number;
+  /** The inside pole touching the snow: 1 is the right one. */
+  plant: { side: -1 | 1; part: number } | null;
+}
+export interface Steering {
+  /** From -1, full left, to 1. */
+  edge: number;
+  /** Meters a second. */
+  speed: number;
+  /** The angle between the skis and the way they go. */
+  drift: number;
+  air: boolean;
+  tucked: boolean;
+  /** Meters to the next gate, or Infinity without a course. */
+  gate: number;
+}
+
+const MOST = 0.66;
+/** Meters from the feet to the hips, as far as leaning is concerned. */
+const LEGS = 0.8;
+/** Seconds the parts of the body take to follow: the feet lead, then the hips, then the chest. */
+const TAKES = { feet: 0.2, hips: 0.35, chest: 0.45 };
+/** Of the way between hips and feet, the part that the feet move. */
+const FEET = 0.65;
+const GATE = { feet: 0.12, near: 6, far: 16 };
+/** Seconds that a pole touches the snow, and the least between two times. */
+const PLANT = { long: 0.42, pause: 0.45 };
+
+/** Follows a goal without overshooting. It is worked out exactly, so it doesn't matter how long a step takes. */
+class Spring {
+  value = 0;
+  private speed = 0;
+  private readonly rate: number;
+  constructor(takes: number) {
+    this.rate = 2 / takes;
+  }
+  step(goal: number, seconds: number): number {
+    const { rate } = this;
+    const off = this.value - goal;
+    const push = this.speed + rate * off;
+    const fade = Math.exp(-rate * seconds);
+    this.value = goal + (off + push * seconds) * fade;
+    this.speed = (this.speed - rate * push * seconds) * fade;
+    return this.value;
+  }
+  limit(most: number): void {
+    if (Math.abs(this.value) <= most) return;
+    this.value = Math.sign(this.value) * most;
+    this.speed = 0;
+  }
+}
+
+/** Turns steering into the movement of a skier: the legs swing from side to side under a quiet upper body. */
+export class Carver {
+  private readonly feet = new Spring(TAKES.feet);
+  private readonly hips = new Spring(TAKES.hips);
+  private readonly roll = new Spring(TAKES.chest);
+  private readonly counter = new Spring(TAKES.chest);
+  /** How much they have been turning lately, 0 to 1. */
+  private busy = 0;
+  private turning = 0;
+  private since = Infinity;
+
+  step({ edge, speed, drift, air, tucked, gate }: Steering, seconds: number): Carve {
+    const { feet, hips, roll, counter } = this;
+    const fast = Math.min(1, (Math.max(0, speed) / 15) ** 1.25);
+    const goal = air ? 0 : Math.max(-1, Math.min(1, edge)) * fast * MOST * (tucked ? 0.8 : 1);
+    const apart = Math.sin(goal) * LEGS;
+    // Poles stand where the feet want to go, so close to a gate the hips move more instead.
+    const room = GATE.feet + (0.35 - GATE.feet) * Math.min(1, Math.max(0, (gate - GATE.near) / (GATE.far - GATE.near)));
+    const out = Math.sign(apart) * Math.min(Math.abs(apart) * FEET, room);
+    feet.step(out, seconds);
+    feet.limit(room);
+    hips.step(apart - out, seconds);
+    const lean = Math.asin(Math.max(-1, Math.min(1, (feet.value + hips.value) / LEGS)));
+    roll.step(goal * 0.3, seconds);
+    counter.step(air ? 0 : drift * 0.75 + goal * 0.15, seconds);
+
+    const deep = Math.min(1, Math.abs(lean) / MOST);
+    this.busy = Math.max(deep, this.busy * Math.exp(-seconds * 1.6));
+    const side = Math.abs(edge) > 0.25 ? Math.sign(edge) : 0;
+    this.since += seconds;
+    if (side !== 0 && side !== this.turning) {
+      this.turning = side;
+      if (this.since > PLANT.long + PLANT.pause * 0.5 && speed > 5 && !air && !tucked) this.since = 0;
+    } else if (side === 0 && Math.abs(lean) < 0.05) this.turning = 0;
+    if (air || tucked) this.since = Math.max(this.since, PLANT.long);
+    return {
+      lean, hips: hips.value, feet: feet.value, upright: lean - roll.value, counter: counter.value,
+      flex: this.busy * (deep * 2 - 1),
+      plant: this.since < PLANT.long ? { side: this.turning as -1 | 1, part: this.since / PLANT.long } : null,
+    };
+  }
+}

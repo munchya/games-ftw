@@ -4,6 +4,7 @@ import type { Ride } from '../sim/ride';
 import type { Terrain } from '../sim/terrain';
 import { Crowd, SLEDGER } from './figures';
 import { FALLS, fallPose, type FallKind, pickFall } from './falls';
+import { type Carve, Carver } from '../people/carving';
 import { type Look, Riders, type Stance } from './riders';
 import { LIFE } from './skiers';
 import { ABOVE } from './slopes';
@@ -107,7 +108,10 @@ export class RideView {
   private readonly streaks: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly places = Float32Array.from({ length: STREAKS * 3 }, () => Math.random() * BOX);
   private low = 0;
-  private lean = 0;
+  private carver = new Carver();
+  private carve: Carve | null = null;
+  /** Meters to the next gate of a course. */
+  gate = Infinity;
   private air = 0;
   /** How far the arms are in the pose for pushing, and how far back they are. */
   private poling = 0;
@@ -152,6 +156,11 @@ export class RideView {
     return 0.03 + ride.ground.onSlope * (ABOVE.close + 0.02) - ride.ground.soft * 0.07;
   }
 
+  /** How far the feet are from the line of travel, in meters to the left. */
+  get aside(): number {
+    return this.gear === 'sledge' ? 0 : ((this.carve?.feet ?? 0) * LIFE) / SCALE;
+  }
+
   /** `others` draws everyone else, once the player is in place. */
   update(ride: Ride, seconds: number, dark: number, others: () => void): void {
     const { terrain } = this;
@@ -178,21 +187,25 @@ export class RideView {
       this.dig(ride, lift);
     }
     if (poles && poles.count > 0) this.tips -= (speed * seconds) / (LIFE / SCALE);
-    this.lean += (ride.edge * Math.min(1, speed / 15) * 0.8 + (ride.braking ? this.side * 0.34 : 0) - this.lean) * near(14);
+const way = speed > 1 ? Math.atan2(ride.vx, ride.vz) : heading;
+    const drift = Math.atan2(Math.sin(way - heading - this.yaw), Math.cos(way - heading - this.yaw));
+    // Skis that brake stand on their upper edges, so the body leans away from where it is going.
+    const carve = (this.carve = this.carver.step({ edge: ride.braking ? -this.side * 0.7 : ride.edge, speed, drift: speed > 1 ? drift : 0, air: ride.air || ride.fallen > 0 || ride.onRail, tucked: ride.tucked, gate: this.gate }, seconds));
     const angle = heading + this.yaw;
     const d = 3;
     const slant = (a: number) => Math.atan2(terrain.height(x - Math.sin(a) * d, z - Math.cos(a) * d) - terrain.height(x + Math.sin(a) * d, z + Math.cos(a) * d), 2 * d);
     const pitch = ride.air ? Math.max(-0.2, Math.min(0.5, -ride.vy * 0.03)) : ride.ramp > 0.2 ? -Math.atan2(ride.vy, Math.max(4, speed)) : slant(angle);
     const sledge = this.gear === 'sledge';
-    const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, sledge ? this.lean * 0.4 : 0, 'YXZ'));
+    const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, sledge ? carve.lean * 0.4 : 0, 'YXZ'));
     const spot = new THREE.Vector3(x, y, z);
-    let stance: Stance = { gear: this.gear === 'board' ? 'board' : 'skis', low: this.low, lean: this.lean, air: this.air, time: ride.time, stroke: this.stroke, poling: this.poling < 0.02 ? 0 : this.poling, push: { phase, count: poles?.count ?? 0, wind: poles?.wind ?? 0, tips: this.tips } };
+    let stance: Stance = { gear: this.gear === 'board' ? 'board' : 'skis', low: this.low, lean: carve.lean, carve, air: this.air, time: ride.time, stroke: this.stroke, poling: this.poling < 0.02 ? 0 : this.poling, push: { phase, count: poles?.count ?? 0, wind: poles?.wind ?? 0, tips: this.tips } };
     if (ride.fallen > 0) {
       const { crash } = ride;
       if (this.fall?.count !== ride.falls) {
         const kind = (this.lastFall = pickFall(crash.reason, crash.speed, this.gear !== 'skis', Math.random(), this.lastFall));
         this.fall = { kind, side: Math.random() < 0.5 ? -1 : 1, count: ride.falls, loose: this.gear === 'skis' ? this.shed(FALLS[kind].loses, ride, spot, turn) : [] };
-        this.yaw = this.lean = this.air = 0;
+        this.yaw = this.air = 0;
+        this.carver = new Carver();
       }
       const { kind, side, loose } = this.fall;
       const at = 1 - ride.fallen / RIDE.fall;
@@ -204,7 +217,7 @@ export class RideView {
       const lying = Math.min(1, at / 0.06, (1 - at) / 0.08);
       turn.slerp(pose.turn, lying);
       spot.addScaledVector(pose.offset, lying);
-      stance = { ...stance, ...pose.stance, air: 0, poling: 0, lost: [-1, 1].map(s => loose.some(l => l.side === s)) };
+      stance = { ...stance, ...pose.stance, carve: undefined, air: 0, poling: 0, lost: [-1, 1].map(s => loose.some(l => l.side === s)) };
     } else this.fall = null;
     const { stunt, twist } = ride;
     this.grab += ((stunt?.grabbing ? 1 : 0) - this.grab) * near(16);
@@ -215,7 +228,7 @@ export class RideView {
       spot.add(middle.clone().sub(middle.clone().applyQuaternion(flip)).applyQuaternion(turn));
       turn.multiply(flip).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), twist));
       const busy = stunt ? Math.min(1, (Math.abs(stunt.spinning) + Math.abs(stunt.flipping)) / 6) : 0;
-      stance = { ...stance, grab: this.grab, low: Math.max(stance.low, busy * 0.5, ride.onRail ? 0.4 : 0), lean: ride.onRail ? 0 : stance.lean, poling: 0 };
+      stance = { ...stance, grab: this.grab, low: Math.max(stance.low, busy * 0.5, ride.onRail ? 0.4 : 0), poling: 0 };
     }
     const matrix = new THREE.Matrix4().compose(
       spot.clone().multiplyScalar(SCALE),
@@ -316,6 +329,7 @@ export class RideView {
     const [fx, fz] = [Math.sin(heading), Math.cos(heading)];
     // Snow flies to the outside of the turn, which is where the skis push.
     const out = Math.abs(edge) > 0.1 ? Math.sign(edge) : 0;
+    const [sx, sz] = [ride.x + fz * this.aside, ride.z - fx * this.aside];
     const wild = down ? 6 : 1.8;
     const count = Math.floor(many) + (Math.random() < many % 1 ? 1 : 0);
     for (let i = 0; i < count; i++) {
@@ -323,7 +337,7 @@ export class RideView {
       const back = Math.random() * 1.1;
       const push = 1 + Math.random() * (1.5 + speed * 0.2);
       this.spray.add(
-        ride.x - fx * back + spread() * 0.7, ride.y + lift + 0.05 + Math.random() * 0.15, ride.z - fz * back + spread() * 0.7,
+        sx - fx * back + spread() * 0.7, ride.y + lift + 0.05 + Math.random() * 0.15, sz - fz * back + spread() * 0.7,
         ride.vx * 0.45 + fz * out * push + spread() * wild, 0.6 + Math.random() * (1.2 + speed * 0.1), ride.vz * 0.45 - fx * out * push + spread() * wild, Math.random() < (down ? 0.03 : 0.16),
       );
     }
@@ -344,7 +358,7 @@ export class RideView {
     const going = speed > 3 && ride.fallen <= 0 ? Math.atan2(ride.vx, ride.vz) : ride.heading;
     if (!this.started) this.way = going;
     const turn = Math.atan2(Math.sin(going - this.way), Math.cos(going - this.way));
-    this.way += turn * (1 - Math.exp(-seconds * 4.5));
+    this.way += turn * (1 - Math.exp(-seconds * 3.2));
     const [fx, fz] = [Math.sin(this.way), Math.cos(this.way)];
     const fast = Math.min(1, speed / 38);
     this.wideShot += ((ride.stunt && ride.air ? 1 : 0) - this.wideShot) * (1 - Math.exp(-seconds * 4));
@@ -354,7 +368,9 @@ export class RideView {
     // Never inside the hill, not even with a ridge between the camera and the skier.
     const over = Math.max(...[0, 0.35, 0.7].map(f => terrain.height(from.x + fx * back * f, from.z + fz * back * f) + lift + 1.25 - f));
     const eye = new THREE.Vector3(from.x, Math.max(ride.y + lift + 2.45 - fast * 0.4, over), from.z).multiplyScalar(SCALE);
-    const aim = new THREE.Vector3(ride.x + fx * 7, ride.y + lift + 1.15 - Math.min(3.4, Math.max(-1.5, -ride.vy * 0.2)), ride.z + fz * 7).multiplyScalar(SCALE);
+    // It looks a little into the turn, so the skier moves across the picture instead of the world around them.
+    const into = ((this.carve?.lean ?? 0) / 0.66) * 1.5;
+    const aim = new THREE.Vector3(ride.x + fx * 7 - fz * into, ride.y + lift + 1.15 - Math.min(3.4, Math.max(-1.5, -ride.vy * 0.2)), ride.z + fz * 7 + fx * into).multiplyScalar(SCALE);
     const near = this.started ? 1 - Math.exp(-seconds * 13) : 1;
     // Sideways and ahead it stays with the skier; only bumps are smoothed away.
     this.eye.set(eye.x, this.eye.y + (eye.y - this.eye.y) * near, eye.z);
@@ -365,7 +381,7 @@ export class RideView {
     const tremble = fast * fast * (ride.air ? 0.2 : 1) * 0.0003 * (1 + ride.ground.bumps);
     const shaken = this.aim.clone().add(new THREE.Vector3(Math.sin(ride.time * 41), Math.sin(ride.time * 53 + 1), Math.sin(ride.time * 47 + 2)).multiplyScalar(tremble));
     this.rush(ride, fast);
-    return { eye: this.eye, aim: shaken, roll: ride.edge * Math.min(1, speed / 22) * 0.12, wide: this.wide };
+    return { eye: this.eye, aim: shaken, roll: ride.edge * Math.min(1, speed / 22) * 0.05, wide: this.wide };
   }
 
   private rush(ride: Ride, fast: number): void {
@@ -431,7 +447,7 @@ export class TrailView {
   board = false;
   private close = false;
   private used = 0;
-  private last: { x: number; z: number } | null = null;
+  private last: { x: number; z: number; at: { x: number; z: number } } | null = null;
   private fresh = 0;
   private covered = 0;
 
@@ -456,20 +472,22 @@ export class TrailView {
 
   /** Lifts the pen, so the next ride isn't joined to this one. */
   pause(): void {
-    if (this.last) this.point(this.last, 0, 1, 0, 0);
+    if (this.last) this.point(this.last.at, 0, 1, 0, 0);
     this.last = null;
   }
 
-  draw(ride: Ride): void {
+  /** `aside` is how far the skis are from the line of travel, in meters to the left. */
+  draw(ride: Ride, aside = 0): void {
     if (ride.air || ride.fallen > 0) return this.pause();
     if (this.last && Math.hypot(ride.x - this.last.x, ride.z - this.last.z) < STEP) return;
     // Along the way they went, not where the skis point.
     const way = ride.speed > 2 ? Math.atan2(ride.vx, ride.vz) : ride.heading;
     const [fx, fz] = [Math.sin(way), Math.cos(way)];
     const { onSlope, soft } = ride.ground;
-    if (!this.last) this.point(ride, fx, fz, 0, onSlope);
-    this.last = { x: ride.x, z: ride.z };
-    this.point(ride, fx, fz, 0.75 + soft * 0.2, onSlope, 1 + soft * 0.35 + Math.min(0.8, ride.skid * 0.12));
+    const at = { x: ride.x + fz * aside, z: ride.z - fx * aside };
+    if (!this.last) this.point(at, fx, fz, 0, onSlope);
+    this.last = { x: ride.x, z: ride.z, at };
+    this.point(at, fx, fz, 0.75 + soft * 0.2, onSlope, 1 + soft * 0.35 + Math.min(0.8, ride.skid * 0.12));
   }
 
   private point({ x, z }: { x: number; z: number }, fx: number, fz: number, alpha: number, onSlope: number, half = 1): void {

@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { type Carve, Carver } from '../src/people/carving';
+import { solve } from '../src/people/pose';
+
+const at = { edge: 0, speed: 30, drift: 0, air: false, tucked: false, gate: Infinity };
+type Now = typeof at;
+/** Skis for some seconds with whatever `now` says, and keeps every picture. */
+function run(carver: Carver, seconds: number, now: (t: number) => Partial<Now>, rate = 60): Carve[] {
+  return Array.from({ length: Math.round(seconds * rate) }, (_, i) => ({ ...carver.step({ ...at, ...now(i / rate) }, 1 / rate) }));
+}
+/** Straight, full right for 0.8 s, and full left for 0.8 s. */
+function swap(rate = 60): Carve[] {
+  const carver = new Carver();
+  run(carver, 5, () => ({}), rate);
+  return run(carver, 1.6, t => ({ edge: t < 0.8 ? 1 : -1, drift: t < 0.8 ? 0.25 : -0.25 }), rate);
+}
+const span = (list: number[]) => Math.max(...list) - Math.min(...list);
+const height = (carve: Carve) => solve({ gear: 'skis', low: 0.2, lean: carve.lean, carve }).hip.y;
+
+describe('Carving', () => {
+  it('keeps the hips calm while the feet swing', () => {
+    const all = swap();
+    const fastest = Math.max(...all.slice(1).map((c, i) => Math.abs(c.hips - all[i].hips) * 60));
+    expect(fastest).toBeLessThan(1.6);
+    expect(span(all.map(c => c.feet))).toBeGreaterThan(span(all.map(c => c.hips)) * 1.5);
+    expect(Math.max(...all.map(c => Math.abs(c.feet)))).toBeLessThanOrEqual(0.35);
+  });
+
+  it('tips the legs, not the chest', () => {
+    const all = swap();
+    const legs = Math.max(...all.map(c => Math.abs(c.lean)));
+    expect(legs).toBeLessThanOrEqual(0.66);
+    expect(legs).toBeGreaterThan(0.5);
+    expect(Math.max(...all.map(c => Math.abs(c.lean - c.upright)))).toBeLessThan(legs * 0.45);
+  });
+
+  it('keeps the chest facing the way they go', () => {
+    const carver = new Carver();
+    const last = run(carver, 1.5, () => ({ edge: 1, drift: 0.25 })).at(-1)!;
+    expect(Math.abs(0.25 - last.counter)).toBeLessThan(0.25 * 0.5);
+    const braking = run(new Carver(), 1.5, () => ({ drift: 1.05 })).at(-1)!;
+    expect(Math.abs(1.05 - braking.counter)).toBeLessThan(1.05 * 0.5);
+  });
+
+  it('stands up between turns', () => {
+    const all = swap();
+    const crossing = all.findIndex((c, i) => i > 48 && c.lean < 0);
+    expect(height(all[crossing]) - height(all[47])).toBeGreaterThan(0.08);
+  });
+
+  it('touches the snow with the inside pole once for each new turn', () => {
+    const plants: number[] = [];
+    let before = false;
+    for (const { plant } of swap()) {
+      if (plant && !before) plants.push(plant.side);
+      before = plant !== null;
+    }
+    expect(plants).toEqual([1, -1]);
+    expect(run(new Carver(), 1, () => ({ edge: 1, tucked: true })).every(c => c.plant === null)).toBe(true);
+  });
+
+  it('stays smooth when keys are tapped', () => {
+    const all = run(new Carver(), 3, t => ({ edge: Math.floor(t / 0.08) % 2 ? 1 : -1 }));
+    for (let i = 1; i < all.length; i++) expect(Math.abs(all[i].lean - all[i - 1].lean)).toBeLessThan(0.06);
+  });
+
+  it('looks the same at 30 and 120 pictures a second, and survives a pause', () => {
+    const [slow, fast] = [swap(30), swap(120)];
+    slow.forEach((c, i) => {
+      for (const k of ['lean', 'hips', 'feet', 'flex', 'counter'] as const) expect(Math.abs(c[k] - fast[i * 4 + 3][k])).toBeLessThan(0.03);
+    });
+    const carver = new Carver();
+    run(carver, 1, () => ({ edge: 1 }));
+    const after = carver.step({ ...at, edge: -1 }, 2);
+    expect([after.lean, after.hips, after.feet, after.flex, after.counter, after.upright].every(Number.isFinite)).toBe(true);
+    expect(Math.abs(after.lean)).toBeLessThanOrEqual(0.66);
+  });
+
+  it('keeps the feet close to the line near a gate', () => {
+    const near = (gate: number) => Math.max(...run(new Carver(), 1.5, () => ({ edge: 1, gate })).map(c => Math.abs(c.feet)));
+    expect(near(5)).toBeLessThanOrEqual(0.12);
+    expect(near(30)).toBeGreaterThan(0.12);
+    // Also for someone who comes from far away with their feet out.
+    const carver = new Carver();
+    run(carver, 1, () => ({ edge: 1, gate: 40 }));
+    const coming = run(carver, 1.2, t => ({ edge: 1, gate: 36 - t * 30 }));
+    coming.forEach((c, i) => {
+      if (36 - (i / 60) * 30 < 6) expect(Math.abs(c.feet)).toBeLessThanOrEqual(0.12);
+      if (i) expect(Math.abs(c.feet - coming[i - 1].feet)).toBeLessThan(0.04);
+    });
+  });
+
+  it('barely leans at walking pace, and not at all in the air', () => {
+    const lean = (more: Partial<Now>) => Math.abs(run(new Carver(), 1.5, () => ({ edge: 1, ...more })).at(-1)!.lean);
+    expect(lean({ speed: 3 })).toBeLessThan(0.12);
+    expect(lean({ air: true })).toBeLessThan(0.01);
+  });
+});
+
+describe('Poses in a turn', () => {
+  const right = run(new Carver(), 1, () => ({ edge: 1, drift: 0.2 })).at(-1)!;
+  const j = solve({ gear: 'skis', low: 0.3, lean: right.lean, carve: right });
+  const bend = (i: number) => j.sockets[i].distanceTo(j.ankles[i]);
+
+  it('has a long outer and a bent inner leg, with the inner ski ahead', () => {
+    // 0 is the right leg, which is the inner one.
+    expect(bend(1)).toBeGreaterThan(bend(0) + 0.06);
+    expect(bend(1)).toBeGreaterThan(0.64);
+    expect(j.feet[0].at.z - j.feet[1].at.z).toBeGreaterThan(0.05);
+    expect(j.feet[0].at.z - j.feet[1].at.z).toBeLessThanOrEqual(0.24);
+  });
+
+  it('has the hips inside and the feet outside', () => {
+    expect(j.hip.x).toBeLessThan(-0.05);
+    expect((j.feet[0].at.x + j.feet[1].at.x) / 2).toBeGreaterThan(0.1);
+  });
+
+  it('keeps the shoulders level', () => {
+    const across = j.shoulders[1].clone().sub(j.shoulders[0]);
+    expect(Math.abs(Math.atan2(across.y, Math.hypot(across.x, across.z)))).toBeLessThan(right.lean * 0.45);
+  });
+});
