@@ -882,7 +882,7 @@ export class Hud {
     const id = this.selectedId;
     this.removeButton.hidden = id === null;
     if (id !== null) {
-      const owned = [...resort.lifts, ...resort.slopes, ...resort.buildings].find(o => o.id === id)!;
+      const owned = [...resort.lifts, ...resort.groomed, ...resort.buildings].find(o => o.id === id)!;
       this.removeButton.disabled = resort.keepReason(id) !== null;
       setText(this.removeButton, this.sure ? 'Sure? Click again' : `Remove, get ${euros(owned.price * RESALE)} back`);
     }

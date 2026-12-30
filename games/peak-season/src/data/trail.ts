@@ -1,3 +1,6 @@
+import type { GuestKind } from './guests';
+import type { SlopeColor } from './slopes';
+
 /** Cross-country trails: loops from the village. */
 export const TRAIL = {
   /** Meters across: two pairs of tracks and room to skate between them. */
@@ -30,3 +33,23 @@ export const TRAIL_GRADES = {
   black: { name: 'Hard', steepest: 0.18, climb: Infinity },
 };
 export type TrailColor = keyof typeof TRAIL_GRADES;
+
+/** Guests who come for the trails. */
+export const NORDIC = {
+  /** They pay this part of a ski pass, because they need no lift. */
+  pass: 0.4,
+  /** Fewest and most laps in a day. */
+  laps: [1, 3] as [number, number],
+  /** Meters per second on the flat. */
+  speed: { beginner: 3.2, regular: 4.4, expert: 5.8 } satisfies Record<GuestKind, number>,
+  /** How much faster they get for each meter that a meter of trail drops, and the least and most that can change. */
+  hill: 7,
+  slowest: 0.4,
+  fastest: 2.2,
+  /** How much they enjoy each kind of trail, 0 to 1. */
+  likes: {
+    beginner: { blue: 1, red: 0.6, black: 0.25 },
+    regular: { blue: 0.7, red: 1, black: 0.8 },
+    expert: { blue: 0.45, red: 0.9, black: 1 },
+  } satisfies Record<GuestKind, Partial<Record<SlopeColor, number>>>,
+};

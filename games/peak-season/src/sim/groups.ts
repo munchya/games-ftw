@@ -37,7 +37,7 @@ export class Groups {
   }
 
   has(id: GroupId): boolean {
-    return GROUP_IDS.indexOf(id) < this.count;
+    return id === 'nordic' ? this.resort.trails.length > 0 : GROUP_IDS.slice(0, this.count).includes(id);
   }
 
   /** The group that has to come before this can be built, or null. */
@@ -57,6 +57,7 @@ export class Groups {
       case 'building': return resort.buildings.some(b => need.types.includes(b.type));
       case 'slope': return slopes.some(s => s.use !== 'sledge' && (need.colors.includes(s.color) || (need.park === true && s.use === 'park')));
       case 'sledge': return slopes.some(s => s.use === 'sledge');
+      case 'trail': return resort.trails.length > 0;
       case 'wide': return slopes.some(s => s.width >= need.least);
       case 'flights': return resort.contracts.plane > 0;
       case 'fastLift': return resort.lifts.some(l => (l.type === 'fast' || l.type === 'gondola') && !resort.network.problems.has(l.id));
@@ -68,8 +69,16 @@ export class Groups {
     return GROUPS[id].needs.map(need => ({ text: need.what === 'stars' ? `${this.stars(need.least).toFixed(1)} stars` : need.name, ok: this.ok(need) }));
   }
 
+  /** Cross-country skiers who would like to come. They also come during challenges. */
+  get nordic(): number {
+    if (!this.has('nordic')) return 0;
+    const needs = this.needs('nordic');
+    return GROUPS.nordic.size * (LEAST + (1 - LEAST) * (needs.filter(n => n.ok).length / needs.length));
+  }
+
   /** Skiers of a group who would like to come. */
   size(id: GroupId): number {
+    if (id === 'nordic') return this.nordic;
     if (!this.active || !this.has(id)) return 0;
     return id === 'weekend' ? GROUPS.weekend.size : GROUPS[id].size * (LEAST + (1 - LEAST) * (this.met.get(id) ?? 0));
   }

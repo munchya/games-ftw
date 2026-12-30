@@ -36,6 +36,7 @@ export function doing(guest: Guest): string {
   if (what === 'skiing' && guest.fallen) return 'getting up after a fall';
   if (what === 'touring') return 'walking up on skis';
   if (what === 'skiing' && boards(guest) && (use === 'ski' || use === 'powder')) return use === 'powder' ? 'snowboarding off the slopes' : 'snowboarding';
+  if (what === 'skiing' && use === 'trail') return 'cross-country skiing';
   if (what === 'skiing') return use === 'sledge' ? 'sledging' : use === 'powder' ? 'skiing off the slopes' : use === 'park' ? 'in the snow park' : 'skiing';
   if (what === 'riding') return 'on the lift';
   if (what === 'queuing') return 'waiting for the lift';

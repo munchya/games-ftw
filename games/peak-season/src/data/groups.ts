@@ -3,12 +3,14 @@ import type { GuestKind } from './guests';
 
 /** From the first guests to the last. Each one comes once the one before has all it needs. */
 export const GROUP_IDS = ['weekend', 'family', 'sport', 'luxury', 'star'] as const;
-export type GroupId = (typeof GROUP_IDS)[number];
+/** Cross-country skiers wait for nobody: they come as soon as there is a trail. */
+export type GroupId = (typeof GROUP_IDS)[number] | 'nordic';
+export const ALL_GROUPS: readonly GroupId[] = [...GROUP_IDS, 'nordic'];
 
 export type Need =
   | { what: 'building'; types: BuildingType[]; name: string }
   | { what: 'slope'; colors: string[]; park?: boolean; name: string }
-  | { what: 'sledge' | 'flights' | 'fastLift'; name: string }
+  | { what: 'sledge' | 'flights' | 'fastLift' | 'trail'; name: string }
   | { what: 'wide'; least: number; name: string }
   | { what: 'stars'; least: number };
 
@@ -85,6 +87,15 @@ export const GROUPS: Record<GroupId, GroupSpec> = {
       { what: 'stars', least: 4.3 },
     ],
     brings: ['chalets'], size: 5, skill: { beginner: 0.8, regular: 1.4, expert: 0.6 }, spend: 2, hotel: { type: 'chalets', more: 20 }, bar: 0.2, spa: 0.9,
+  },
+  nordic: {
+    name: 'Cross-country skiers', one: 'cross-country skier', hint: 'They need no lift, only good tracks and a warm meal.',
+    needs: [
+      { what: 'trail', name: 'Cross-country trail' },
+      { what: 'building', types: ['rental'], name: 'Ski rental' },
+      { what: 'building', types: ['restaurant'], name: 'Restaurant' },
+    ],
+    brings: [], size: 20, skill: { beginner: 1, regular: 1.2, expert: 0.8 }, spend: 1, bar: 0, spa: 0,
   },
 };
 

@@ -1,4 +1,5 @@
 import type { SlopeColor, SlopeUse } from './slopes';
+import { NORDIC } from './trail';
 
 export type GuestKind = 'beginner' | 'regular' | 'expert';
 
@@ -25,6 +26,7 @@ export const GUEST_KINDS = Object.keys(GUESTS) as GuestKind[];
 export function likesOf(kind: GuestKind, { color, use = 'ski' }: { color: SlopeColor; use?: SlopeUse }): number | undefined {
   if (use === 'sledge') return { beginner: 1, regular: 0.65, expert: 0.3 }[kind];
   if (use === 'powder') return { beginner: undefined, regular: 0.9, expert: 1 }[kind];
+  if (use === 'trail') return (NORDIC.likes[kind] as Partial<Record<SlopeColor, number>>)[color];
   const plain = GUESTS[kind].likes[color];
   return plain !== undefined && use === 'park' ? { beginner: 0.25, regular: 0.85, expert: 1 }[kind] : plain;
 }
@@ -43,12 +45,12 @@ export const BOARD = {
 };
 
 /** Whether a guest came with a snowboard. It follows from who they are, so it never changes. */
-export function boards({ id, kind, tour }: { id: number; kind: GuestKind; tour?: boolean }): boolean {
-  return !tour && ((Math.imul(id, 2654435761) >>> 0) / 2 ** 32) < BOARD.share[kind];
+export function boards({ id, kind, tour, group }: { id: number; kind: GuestKind; tour?: boolean; group?: string }): boolean {
+  return !tour && group !== 'nordic' && ((Math.imul(id, 2654435761) >>> 0) / 2 ** 32) < BOARD.share[kind];
 }
 
 /** How much one guest enjoys a slope: what their kind likes, and what is good or bad on a snowboard. */
-export function enjoys(guest: { id: number; kind: GuestKind; tour?: boolean }, slope: { color: SlopeColor; use?: SlopeUse }): number {
+export function enjoys(guest: { id: number; kind: GuestKind; tour?: boolean; group?: string }, slope: { color: SlopeColor; use?: SlopeUse }): number {
   const liked = likesOf(guest.kind, slope);
   if (liked === undefined) return 0;
   if (!boards(guest) || slope.use === 'sledge') return liked;

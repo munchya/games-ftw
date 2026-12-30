@@ -10,7 +10,7 @@ import {
   CAMPAIGN, DAY_GUESTS, WEEKS_IN_WINTER, LAND_COSTS, LEVELS, LIFT_COSTS, type ModeName, PRICES, RESALE, RUNNING, SERVICE, SKI_DAYS, SLOPE_COST_PER_METER, WEEK,
 } from '../data/money';
 import { type BuiltUse, PARK_COST_PER_METER, SLEDGE, SLOPE_WIDTH, USES, WIDENED, WIDTHS } from '../data/slopes';
-import { TRAIL } from '../data/trail';
+import { NORDIC, TRAIL } from '../data/trail';
 import { VillageArea } from './area';
 import { type BuildingPlan, planBuilding } from './building';
 import { ROLE_NAMES, type Role, ROLES, type Skill } from '../data/crew';
@@ -23,7 +23,7 @@ import { BUZZ } from '../data/events';
 import { LEVEL_NAMES, type LevelName, LEVELS as RACES, type RaceKind } from '../data/race';
 import { SHOW } from '../data/tricks';
 import type { Best } from './race';
-import { fullness, pressure } from './crowding';
+import { fits, fullness, pressure } from './crowding';
 import { GOALS } from './goals';
 import { Groups, type SavedGroups } from './groups';
 import { EVENING_OUT, type GroupId, GROUPS, PICKY } from '../data/groups';
@@ -158,6 +158,7 @@ export interface SlopeState extends Slope, Owned {
 
 /** A cross-country trail: a loop with a start in the village. It is groomed, worn and raced on like a slope. */
 export type TrailState = SlopeState & Pick<TrailPlan, 'climb' | 'lowest'> & { use: 'trail' };
+const isNordic = ({ group }: Guest): boolean => group === 'nordic';
 const isTrail = (slope: SlopeState): slope is TrailState => slope.use === 'trail';
 
 /** 1 is gold. The prize is paid once a winter; a better medal pays the rest. `now` is the best one of that winter. */
@@ -361,6 +362,9 @@ export class Resort {
   private readonly slips: () => number;
   /** Their own dice for the groups of guests, too. */
   private readonly faces: () => number;
+  /** And for cross-country skiers. */
+  private readonly tracks: () => number;
+  private nordicArriving = 0;
   readonly groups: Groups;
   /** How good the place of each building is, by its id. */
   private spots = new Map<number, Spot>();
@@ -388,6 +392,7 @@ export class Resort {
     this.luck = seeded(seed + 501);
     this.slips = seeded(seed + 907);
     this.faces = seeded(seed + 1303);
+    this.tracks = seeded(seed + 1709);
     this.groups = new Groups(this);
     this.events = new Events(this);
     this.business = new Business(mode);
@@ -837,7 +842,7 @@ export class Resort {
     // Whoever is already skiing down finishes the run.
     for (const guest of [...this.guests]) {
       const { edge } = guest;
-      if (!edge || guest.exit || guest.tour || (guest.doing !== 'walking' && guest.doing !== 'queuing')) continue;
+      if (!edge || guest.exit || guest.tour || isNordic(guest) || (guest.doing !== 'walking' && guest.doing !== 'queuing')) continue;
       if (this.open[guest.kind].from[guest.place]?.includes(edge) || this.open[guest.kind].home[guest.place] === edge) continue;
       if (guest.doing === 'queuing') for (const lift of this.lifts) lift.queue = lift.queue.filter(g => g !== guest);
       this.decide(guest);
@@ -1224,6 +1229,27 @@ export class Resort {
     return this.open.expert.from.some(edges => edges.some(e => e.kind === 'ride' && e.lift.id === lift.id));
   }
 
+  /** Snow is the reason people come. In a thin winter many go elsewhere. */
+  private get snowDraw(): number {
+    return clamp(0.55 + this.weather.snow / 110, 0.6, 1.12) * SKIES[this.weather.sky].draw;
+  }
+  private get priceDraw(): number {
+    return clamp(2 - this.business.prices.pass / this.fairPass, 0.03, 1.4);
+  }
+
+  /** Cross-country skiers who want to come: for good tracks, as many as the trails have room for. */
+  get nordicDemand(): number {
+    const { trails } = this;
+    if (trails.length === 0) return 0;
+    const best = Math.max(...trails.map(t => this.condition(t)));
+    const market = this.groups.nordic * this.mountain.market * this.snowDraw * this.priceDraw * (0.5 + 0.5 * best);
+    return Math.min(market, trails.reduce((sum, t) => sum + fits(t), 0));
+  }
+  /** Cross-country skiers here now. */
+  get nordics(): number {
+    return this.guests.reduce((sum, g) => sum + (isNordic(g) ? 1 : 0), 0);
+  }
+
   /** Skiers the resort attracts at the moment. */
   get demand(): number {
     const usable = this.lifts.filter(l => !this.network.problems.has(l.id) && (this.open === this.network.routes || this.inUse(l)));
@@ -1242,9 +1268,7 @@ export class Resort {
     const staying = this.buildings.reduce((sum, b) => sum + this.bookings(b.type), 0);
     const reach =
       (bus[this.contracts.bus - 1]?.reach ?? 0) + (plane[this.contracts.plane - 1]?.reach ?? 0) + (this.trainRuns ? TRAIN.reach : 0);
-    // Snow is the reason people come. In a thin winter many go elsewhere.
-    const snow = clamp(0.55 + this.weather.snow / 110, 0.6, 1.12) * SKIES[this.weather.sky].draw;
-    const price = clamp(2 - this.business.prices.pass / this.fairPass, 0.03, 1.4);
+    const { snowDraw: snow, priceDraw: price } = this;
     const market = (day + reach + staying) * snow * price * (this.business.campaign > 0 ? CAMPAIGN.draw : 1) * this.events.draw * (this.famousPark ? SHOW.draw : 1) * (this.skill('draw') ?? 1);
     return Math.min(CROWD.max, comfortable * Math.min(1, snow), market);
   }
@@ -1288,7 +1312,7 @@ export class Resort {
     if (this.closing) return;
     this.closing = true;
     this.closedFor = 0;
-    this.tell('The lifts stop for today. The last guests ski down.');
+    this.tell(this.lifts.length > 0 ? 'The lifts stop for today. The last guests ski down.' : 'It gets dark. The last guests ski home.');
     for (const lift of this.lifts) {
       lift.queue = [];
       // Nobody spends the night on a chair.
@@ -1334,7 +1358,8 @@ export class Resort {
   }
 
   private wantsMore(guest: Guest): boolean {
-    return guest.runs < guest.runsWanted && guest.mood >= MOOD.leaveBelow;
+    // Cross-country skiers never stay the night.
+    return !isNordic(guest) && guest.runs < guest.runsWanted && guest.mood >= MOOD.leaveBelow;
   }
 
   private doorOf(guest: Guest): Point {
@@ -1452,8 +1477,9 @@ export class Resort {
     const { business } = this;
     const { pass, rooms, food } = business.prices;
     const days = (CROWD.each * SKI_DAYS * seconds) / WEEK;
+    const { nordics } = this;
     // Whoever is still at breakfast has a pass already; whoever walks up needs none.
-    business.earn('passes', this.everyone.filter(g => !g.tour).length * days * pass);
+    business.earn('passes', (this.everyone.filter(g => !g.tour).length - nordics * (1 - NORDIC.pass)) * days * pass);
     const types = new Map(this.buildings.map(b => [b.id, b.type]));
     // A good spot earns more.
     const place = (id: number) => 1 + (this.spots.get(id)?.by ?? 0);
@@ -1517,13 +1543,14 @@ export class Resort {
 
   private arrive(): void {
     if (this.closing) return;
+    this.arriveNordic();
     // With everything closed, those who stay sleep in and nobody else comes.
     if (this.open !== this.network.routes && GUEST_KINDS.every(kind => this.open[kind].from[this.network.village].length === 0)) return;
     this.wakeUp();
     this.sendTours();
     const { rooms, came } = this;
     const free = WAY_NAMES.map(way => Math.max(0, rooms[way] - came[way]));
-    const missing = Math.min(this.demand - this.everyone.length, free.reduce((sum, n) => sum + n, 0));
+    const missing = Math.min(this.demand - (this.everyone.length - this.nordics), free.reduce((sum, n) => sum + n, 0));
     if (missing <= 0) return;
     this.arriving += Math.min(3.4, 0.25 + missing / 30) * STEP;
     while (this.arriving >= 1 && this.guests.length < CROWD.max) {
@@ -1533,6 +1560,43 @@ export class Resort {
       free[k]--;
       this.welcome(WAY_NAMES[k]);
     }
+  }
+
+  /** Meters per second on a trail that drops `grade` meters for each meter. */
+  private nordicSpeed(kind: GuestKind, grade: number): number {
+    return NORDIC.speed[kind] * clamp(1 + NORDIC.hill * grade, NORDIC.slowest, NORDIC.fastest);
+  }
+
+  /** Cross-country skiers come for the day, and only take places that nobody else wants. */
+  private arriveNordic(): void {
+    if (this.trails.length === 0) return;
+    const missing = this.nordicDemand - this.nordics;
+    if (missing < 1 || this.guests.length >= CROWD.max) return;
+    this.nordicArriving += Math.min(1, 0.1 + missing / 30) * STEP;
+    if (this.nordicArriving < 1) return;
+    this.nordicArriving--;
+    const { weeks, elapsed } = this.business;
+    // The shortest lap has to end before the evening.
+    const lap = Math.min(...this.trails.map(t => t.length)) / NORDIC.speed.regular / CROWD.timeScale;
+    if ((NIGHT.every - (weeks % NIGHT.every)) * WEEK - elapsed < NIGHT.lastCall + lap) return;
+    const { rooms, came } = this;
+    const free = WAY_NAMES.map(way => Math.max(0, rooms[way] - came[way]));
+    const others = Math.max(0, this.demand - (this.everyone.length - this.nordics));
+    if (free.reduce((sum, n) => sum + n, 0) - others < 1) return;
+    const way = WAY_NAMES[this.pick(free, this.tracks)];
+    this.arrived[way]++;
+    const kind = GUEST_KINDS[this.pick(GUEST_KINDS.map(k => GUESTS[k].share * GROUPS.nordic.skill[k]), this.tracks)];
+    const guest = this.newGuest(kind, way, null, this.tracks);
+    const [least, most] = NORDIC.laps;
+    Object.assign(guest, { group: 'nordic', runsWanted: least + Math.floor(this.tracks() * (most - least + 1)), thought: 'Ready for the trail!' });
+    remember(guest, `Came by ${WAYS[way].name.toLowerCase()} to ski the trails.`, 0);
+    this.guests.push(guest);
+    if (this.tracks() < NEEDS.rental[kind]) {
+      const shop = this.withRoom('rental');
+      if (shop) guest.rental = shop.id;
+      else this.upset(guest, MOOD.noSkis, 'There is nowhere to rent skis.', { kind: 'rental' });
+    }
+    this.decide(guest);
   }
 
   private welcome(way: Way): void {
@@ -1712,9 +1776,43 @@ export class Resort {
     return open.sort((a, b) => best(a) - best(b) || distance(a.at, from) - distance(b.at, from))[0];
   }
 
+  /** Sends a guest to a table in a restaurant if they are hungry; true if there is one. */
+  private eat(guest: Guest): boolean {
+    const table = guest.hunger > NEEDS.hungryAfter ? this.restaurant(guest.place, guest.at, this.picky(guest)) : undefined;
+    if (!table) return false;
+    table.guests++;
+    guest.table = table;
+    guest.edge = null;
+    guest.doing = 'walking';
+    guest.thought = 'Time for something warm.';
+    return true;
+  }
+
+  /** Another lap, a meal, or home. All trails start in the village. */
+  private decideNordic(guest: Guest): void {
+    guest.place = this.network.village;
+    if (this.closing || this.trails.length === 0 || guest.runs >= guest.runsWanted || guest.mood < MOOD.leaveBelow) {
+      if (guest.runs > 0 && guest.mood >= MOOD.leaveBelow) guest.thought = 'What a day. Heading home.';
+      return this.leave(guest);
+    }
+    if (this.eat(guest)) return;
+    const appeal = (t: TrailState) => (0.05 + enjoys(guest, t) ** 2 * this.condition(t) * (guest.seen.has(t.id) ? 1 : 1.8)) / (1 + pressure(t) * CROWD.avoid);
+    const trail = this.trails[this.pick(this.trails.map(appeal), this.tracks)];
+    guest.edge = this.lapOf(trail);
+    guest.done = guest.waited = 0;
+    guest.doing = distance(trail.path[0], guest.at) < 1 ? 'skiing' : 'walking';
+    if (guest.doing === 'walking') guest.speed = 0;
+  }
+  /** One lap, from the village to the village. */
+  private lapOf(trail: TrailState): Edge {
+    const { village } = this.network;
+    return { kind: 'ski', slope: trail, start: 0, end: trail.length, from: village, to: village };
+  }
+
   /** Picks the next lift, slope or meal at the place the guest has reached. */
   private decide(guest: Guest): void {
     guest.fallen = undefined;
+    if (isNordic(guest)) return this.decideNordic(guest);
     const { village, routes } = this.network;
     const { from, home } = this.open[guest.kind];
     const options = from[guest.place];
@@ -1735,17 +1833,7 @@ export class Resort {
       this.leave(guest);
       return;
     }
-    if (!goingHome && guest.hunger > NEEDS.hungryAfter) {
-      const table = this.restaurant(guest.place, guest.at, this.picky(guest));
-      if (table) {
-        table.guests++;
-        guest.table = table;
-        guest.edge = null;
-        guest.doing = 'walking';
-        guest.thought = 'Time for something warm.';
-        return;
-      }
-    }
+    if (!goingHome && this.eat(guest)) return;
     const line = goingHome || options.length === 0 ? null : this.lineFor(guest);
     // Where everything is closed, ski patrol leads them down.
     const edge: Edge | null = line
@@ -1949,7 +2037,7 @@ export class Resort {
         const grade = (this.terrain.height(a.x, a.z) - this.terrain.height(b.x, b.z)) / 16;
         // Faster where it is steep, slower on the flat, and braking before the end.
         const { use = 'ski' } = edge.slope;
-        const wanted = (use === 'sledge' ? 6.5 : GUESTS[guest.kind].speed) * clamp(0.5 + 2.2 * grade, 0.45, 1.5)
+        const wanted = (use === 'trail' ? this.nordicSpeed(guest.kind, grade) : (use === 'sledge' ? 6.5 : GUESTS[guest.kind].speed) * clamp(0.5 + 2.2 * grade, 0.45, 1.5))
           // Everyone has to be careful between the others.
           * (use === 'powder' || this.closing ? 1 : 1 - CROWD.slower * pressure(edge.slope as SlopeState));
         const target = Math.min(wanted, 2.5 + (length - from) * 0.09);
@@ -1957,7 +2045,7 @@ export class Resort {
         const ahead = guest.speed * seconds * (this.closing ? NIGHT.hurry.ski : 1);
         guest.done += ahead;
         // Not at the very end, where others wait, and not on the way home.
-        if (!this.closing && length - from > 60 && this.slips() < (ahead / 1000) * FALL.perKm[guest.kind] * (use === 'park' ? FALL.park : 1)) {
+        if (use !== 'trail' && !this.closing && length - from > 60 && this.slips() < (ahead / 1000) * FALL.perKm[guest.kind] * (use === 'park' ? FALL.park : 1)) {
           guest.fallen = FALL.seconds;
           guest.speed = 0;
           guest.thought = 'Oops! Only snow in my face.';
@@ -1966,7 +2054,10 @@ export class Resort {
         const at = Math.min(edge.end, edge.start + guest.done);
         guest.at = along(path, at);
         if (at < edge.end) return;
-        this.countRun(guest, edge);
+        if (use === 'trail') {
+          guest.runs++;
+          (edge.slope as TrailState).runs[0]++;
+        } else this.countRun(guest, edge);
         if (use === 'powder') this.finishPowder(guest, edge.slope as PowderLine);
         else this.finishRun(guest, edge);
         this.arriveAt(guest, edge.to);
@@ -2010,7 +2101,9 @@ export class Resort {
 
   private finishRun(guest: Guest, edge: Extract<Edge, { kind: 'ski' }>): void {
     const slope = edge.slope as SlopeState;
-    const { patrolled } = this;
+    // Falls on a trail are soft. Ski patrol stays with the slopes.
+    const [trail, patrolled] = [isTrail(slope), isTrail(slope) ? 1 : this.patrolled];
+    const dice = trail ? this.tracks : this.random;
     const stretch = slope.wear.slice(Math.floor(edge.start / STRETCH), Math.max(1, Math.ceil(edge.end / STRETCH)));
     const wear = stretch.reduce((sum, w) => sum + w, 0) / Math.max(1, stretch.length);
     const cover = this.cover(slope);
@@ -2026,18 +2119,19 @@ export class Resort {
     } else if (slope.use === 'park' && liked > 0.7) this.note(guest, 'I landed my first big jump in the snow park!', 1);
     else if (liked > 0.7) this.note(guest, `Loved ${slope.name}!`, 1);
     else if (slope.color === 'green' && guest.kind !== 'beginner' && boards(guest)) guest.thought = `${slope.name} is so flat that I had to push my board.`;
+    else if (trail) guest.thought = liked < 0.5 && guest.kind === 'beginner' ? `Phew, ${slope.name} is hard work.` : 'Nothing but my skis and my breath.';
     else if (liked < 0.5) guest.thought = `That ${slope.color} slope was too easy for me.`;
     if (!guest.seen.has(slope.id)) {
       guest.seen.add(slope.id);
       guest.mood += MOOD.newSlope * liked;
     }
-    if (cover < 0.8 && this.random() < (1 - cover) * 0.4) this.upset(guest, -0.02, 'There is grass showing on the slope.', { kind: 'snow' });
-    if (wear > BUMPY && this.random() < (wear - BUMPY) * 0.8) this.upset(guest, 0, 'So many bumps. Does nobody groom this?', { kind: 'bumpy' });
-    if (this.random() < (1 - patrolled) * NEEDS.accident) {
+    if (cover < 0.8 && dice() < (1 - cover) * 0.4) this.upset(guest, -0.02, `There is grass showing on the ${trail ? 'trail' : 'slope'}.`, { kind: 'snow' });
+    if (wear > BUMPY && dice() < (wear - BUMPY) * 0.8) this.upset(guest, 0, trail ? 'The tracks are gone. Does nobody groom this?' : 'So many bumps. Does nobody groom this?', { kind: 'bumpy' });
+    if (dice() < (1 - patrolled) * NEEDS.accident) {
       this.upset(guest, MOOD.accident * (this.skill('accident') ?? 1), 'I fell, and nobody came to help.', { kind: 'accident' });
     }
     const squeezed = pressure(slope) * MOOD.crowdedSlope * share;
-    if (fullness(slope) > 1) this.upset(guest, -squeezed, 'Too many people on that slope.', { kind: 'crowded', id: slope.id });
+    if (fullness(slope) > 1) this.upset(guest, -squeezed, `Too many people on that ${trail ? 'trail' : 'slope'}.`, { kind: 'crowded', id: slope.id });
     else guest.mood -= squeezed;
     guest.mood = Math.min(1, guest.mood);
   }
@@ -2080,6 +2174,10 @@ export class Resort {
           continue;
         }
       }
+      if (isNordic(guest)) {
+        this.keepNordic(guest);
+        continue;
+      }
       const covered = old?.kind === 'ski' ? old.start + guest.done : 0;
       const same = old && edges[GUEST_KINDS.indexOf(guest.kind)].find(e =>
         old.kind === 'ski'
@@ -2098,6 +2196,23 @@ export class Resort {
     this.guests = this.guests.filter(g => g.place >= 0);
     this.reroute();
     this.countGuests();
+  }
+
+  /** Cross-country skiers go on after something was built, or go home if it was their trail that is gone. */
+  private keepNordic(guest: Guest): void {
+    guest.place = this.network.village;
+    if (guest.table) {
+      if (this.buildings.includes(guest.table)) return;
+      guest.table = null;
+      return this.decide(guest);
+    }
+    const { edge } = guest;
+    const trail = edge?.kind === 'ski' ? this.trails.find(t => t.id === edge.slope.id) : undefined;
+    if (trail) guest.edge = this.lapOf(trail);
+    else if (guest.doing === 'skiing') {
+      guest.thought = 'The trail is gone, so I walk home.';
+      this.leave(guest);
+    } else this.decide(guest);
   }
 
   /** Everything that costs money every week. */
@@ -2268,8 +2383,9 @@ export class Resort {
     ) as Record<GuestKind, Edge[]>;
     const lost: Guest[] = [];
     for (const { edge, table, seen, diary = [], ...rest } of live.guests) {
+      const lap = edge && rest.group === 'nordic' ? this.trails.find(t => t.id === edge.id) : undefined;
       const off = edge && edge.kind === 'ski' && edge.id < 0 ? this.powder.find(l => l.id === edge.id) : undefined;
-      const way: Edge | null | undefined = off ? { kind: 'ski', slope: off, start: 0, end: off.length, from: off.from, to: off.to } : edge && edges[rest.kind].find(e => e.kind === edge.kind && thingOf(e) === edge.id && Math.abs(startAt(e) - edge.start) < 1 && e.to === edge.to);
+      const way: Edge | null | undefined = lap ? this.lapOf(lap) : off ? { kind: 'ski', slope: off, start: 0, end: off.length, from: off.from, to: off.to } : edge && edges[rest.kind].find(e => e.kind === edge.kind && thingOf(e) === edge.id && Math.abs(startAt(e) - edge.start) < 1 && e.to === edge.to);
       const eats = this.buildings.find(b => b.id === table) ?? null;
       // A guest whose way can't be found has gone home.
       const guest: Guest = { ...rest, way: rest.way ?? 'car', edge: way ?? null, table: eats, seen: new Set(seen), diary };

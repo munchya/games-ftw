@@ -1,13 +1,13 @@
 import { BUILDINGS } from '../data/buildings';
 import { CROWD } from '../data/guests';
-import { GROUP_IDS, type GroupId, GROUPS } from '../data/groups';
+import { ALL_GROUPS, type GroupId, GROUPS } from '../data/groups';
 import type { Resort } from '../sim/resort';
 import { button, el, setText } from './dom';
 import { icon } from './icons';
 import { type Pic, photo } from './pics';
 import { windowHead } from './window';
 
-export const GROUP_PICS: Record<GroupId, Pic> = { weekend: 'skier', family: 'familyHotel', sport: 'racer', luxury: 'luxuryHotel', star: 'chalets' };
+export const GROUP_PICS: Record<GroupId, Pic> = { weekend: 'skier', family: 'familyHotel', sport: 'racer', luxury: 'luxuryHotel', star: 'chalets', nordic: 'skier' };
 
 interface Card {
   id: GroupId;
@@ -38,7 +38,7 @@ export class GroupPanel {
     this.chip.append(icon('people'), this.name, this.state, track);
     this.node.hidden = true;
     this.node.append(windowHead('Guests', 'skier', close), el('p', '', 'Give one group all it needs, and the next one comes.'));
-    this.cards = GROUP_IDS.map(id => {
+    this.cards = ALL_GROUPS.map(id => {
       const { name, hint } = GROUPS[id];
       const node = el('article', 'group');
       const state = el('span');
@@ -79,7 +79,7 @@ export class GroupPanel {
       const met = needs.filter(n => n.ok).length;
       const key = `${come}|${needs.map(n => `${n.text}${n.ok}`).join()}`;
       card.node.classList.toggle('away', !come);
-      setText(card.state, come ? `${((now.get(card.id) ?? 0) * CROWD.each).toLocaleString('en')} here now, ${met} of ${needs.length} needs` : crowd > 0 ? 'Not here yet' : 'Later');
+      setText(card.state, come ? `${((now.get(card.id) ?? 0) * CROWD.each).toLocaleString('en')} here now, ${met} of ${needs.length} needs` : card.id === 'nordic' ? 'They come as soon as there is a trail.' : crowd > 0 ? 'Not here yet' : 'Later');
       if (key === card.shown) continue;
       card.shown = key;
       const { brings } = GROUPS[card.id];
