@@ -1333,7 +1333,7 @@ async function open(): Promise<void> {
   const [place] = await Promise.all([fetchPlace(readMountain(storage)), loadBodies()]);
   let stage: Stage;
   try {
-    stage = createStage(canvas, place.terrain, place.mountain.village, readGraphics(storage));
+    stage = createStage(canvas, place.terrain, place.mountain.village, place.mountain.id, readGraphics(storage));
   } catch (error) {
     console.error(error);
     say('This game needs 3D graphics (WebGL), which this browser has turned off.');

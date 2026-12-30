@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { groove, tracksAt } from '../src/view/snow';
+import { covered, groove, tracksAt } from '../src/view/snow';
 
 it('cuts deeper on the edge and piles snow outside', () => {
   expect(groove(0, 0.9)).toBeLessThan(groove(0, 0.1));
@@ -15,4 +15,10 @@ it('leaves the snow between and beside two skis as it was, and one wide track be
   expect(tracksAt(0.1, 0, true)).toBeLessThan(-0.01);
   expect(tracksAt(-0.1, 0, true)).toBeLessThan(-0.01);
   expect(tracksAt(0.36, 1, true)).toBe(0);
+});
+it('leaves steep faces bare', () => {
+  expect(covered(0.2, 0.5)).toBe(1);
+  expect(covered(1.6, 0.5)).toBeLessThan(0.2);
+  // High up it is colder, and snow holds on to steeper ground.
+  expect(covered(1.2, 1)).toBeGreaterThan(covered(1.2, 0));
 });

@@ -1,10 +1,14 @@
 import * as THREE from 'three';
+import type { MountainId } from '../data/mountains';
+import { BOTTOM, panoramaPicture, TOP } from './ranges';
 import type { Daylight } from './sky';
+import { COVERED } from './snow';
 
 const FRAGMENT = `
 uniform vec3 sun;
 uniform vec3 haze;
 uniform float dawn, dusk, gray, dark, time;
+uniform sampler2D ranges;
 varying vec3 vWay;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
@@ -17,14 +21,7 @@ float clouds(vec2 p) {
   for (int i = 0; i < 5; i++) { sum += noise(p) * part; p = mat2(1.6, 1.2, -1.2, 1.6) * p; part *= 0.5; }
   return sum;
 }
-/** Sharp crests: how high a range of mountains stands in each direction. */
-float crest(float a, float seed) {
-  float sum = 0.0, part = 0.55;
-  // Going around in a circle, so there is no seam.
-  vec2 p = vec2(cos(a), sin(a)) * 3.1 + seed;
-  for (int i = 0; i < 5; i++) { sum += (1.0 - abs(noise(p) * 2.0 - 1.0)) * part; p = p * 2.13 + 7.1; part *= 0.47; }
-  return sum;
-}
+${COVERED}
 void main() {
   vec3 way = normalize(vWay);
   float up = max(way.y, 0.0);
@@ -48,25 +45,29 @@ void main() {
   vec3 under = mix(lit * 0.86, lit, smoothstep(0.75, 0.45, puff));
   color = mix(color, under, clamp(cover, 0.0, 1.0) * smoothstep(0.02, 0.2, up) * 0.9);
   color = mix(color, vec3(1.0, 0.99, 0.94), shine * smoothstep(0.99945, 0.9997, toSun) * (1.0 - cover * 0.6));
-  // Ranges of high mountains on the horizon, the nearest one last.
+  // The mountains all around, seen once from here and lit by the sun of the moment.
   float a = atan(way.z, way.x);
   float angle = way.y / max(length(way.xz), 0.001);
-  for (int i = 0; i < 3; i++) {
-    float n = float(i);
-    float range = crest(a + n * 1.7, 3.0 + n * 11.0);
-    float high = (0.135 - n * 0.032) * smoothstep(0.35, 1.0, range) + 0.012;
-    float in_ = smoothstep(0.0, 0.0016, high - angle);
-    if (in_ <= 0.0) continue;
-    // Snow on one side of each crest, blue shade and rock on the other.
-    float slope = crest(a + n * 1.7 + 0.006 + (high - angle) * 0.35, 3.0 + n * 11.0) - crest(a + n * 1.7 - 0.006 + (high - angle) * 0.1, 3.0 + n * 11.0);
-    float rough = noise(vec2(a * 210.0 + angle * 190.0, angle * 260.0 - a * 90.0)) - 0.5;
-    float bright = smoothstep(-0.05, 0.05, slope + rough * 0.045);
-    vec3 snow = mix(vec3(0.60, 0.70, 0.86), mix(vec3(0.97, 0.98, 1.0), warm, max(dawn, dusk) * 0.8), bright);
-    snow = mix(snow, vec3(0.42, 0.47, 0.58), smoothstep(0.16, 0.34, rough) * 0.55);
-    snow = mix(snow, vec3(0.60, 0.65, 0.72), gray * 0.7);
-    snow = mix(snow, vec3(0.07, 0.10, 0.21), dark * 0.92);
-    float far = mix(0.62, 0.36, n / 2.0) + smoothstep(0.05, 0.0, angle) * 0.35 + gray * 0.25;
-    color = mix(color, mix(snow, haze, clamp(far, 0.0, 1.0)), in_);
+  float row = (angle - ${BOTTOM.toFixed(4)}) / (${TOP.toFixed(4)} - ${BOTTOM.toFixed(4)});
+  if (row > 0.0 && row < 1.0) {
+    vec4 land = texture2D(ranges, vec2(a / 6.2831853, row));
+    if (land.a > 0.004) {
+      vec2 side = land.rg * 2.0 - 1.0;
+      // Finer folds than the picture holds.
+      float folds = noise(vec2(a * 900.0 + angle * 260.0, angle * 520.0)) - 0.5;
+      float fine = noise(vec2(a * 2100.0 - angle * 700.0, angle * 1500.0)) - 0.5;
+      side += vec2(-sin(a), cos(a)) * (folds * 0.22 + fine * 0.12);
+      vec3 face = normalize(vec3(side.x, sqrt(max(0.05, 1.0 - dot(side, side))), side.y));
+      float rock = 1.0 - covered(length(face.xz) / face.y * 1.12 + fine * 0.5 + folds * 0.3, clamp(angle * 11.0, 0.0, 1.0));
+      vec3 ground = mix(vec3(0.97, 0.98, 1.0), vec3(0.45, 0.44, 0.47) * (1.0 + fine * 0.5), rock * 0.85);
+      float lit_ = smoothstep(-0.05, 0.75, dot(face, sun)) * clear;
+      vec3 light = mix(vec3(0.50, 0.63, 0.87), mix(vec3(1.0), warm, 0.15 + max(dawn, dusk) * 0.85), lit_);
+      light = mix(light, vec3(0.72, 0.76, 0.82), gray * 0.8);
+      vec3 seen = mix(ground * light, vec3(0.07, 0.10, 0.21) * (0.6 + ground * 0.6), dark * 0.94);
+      // Blue air lies between, most of it low down and far away.
+      float air = 0.2 + land.b * 0.36 + smoothstep(0.05, 0.0, angle) * 0.62 + gray * 0.28;
+      color = mix(color, mix(seen, mix(haze, zenith, 0.22 * clear), clamp(air, 0.0, 1.0)), land.a);
+    }
   }
   color = mix(haze, color, smoothstep(-0.02, 0.012, way.y));
   // These are colors of a screen; light adds up differently.
@@ -81,7 +82,7 @@ export class Heaven {
 
   constructor() {
     const material = new THREE.ShaderMaterial({
-      uniforms: { sun: { value: new THREE.Vector3(0, 1, 0) }, haze: { value: new THREE.Vector3() }, dawn: { value: 0 }, dusk: { value: 0 }, gray: { value: 0 }, dark: { value: 0 }, time: { value: 0 } },
+      uniforms: { sun: { value: new THREE.Vector3(0, 1, 0) }, haze: { value: new THREE.Vector3() }, dawn: { value: 0 }, dusk: { value: 0 }, gray: { value: 0 }, dark: { value: 0 }, time: { value: 0 }, ranges: { value: null } },
       vertexShader: 'varying vec3 vWay;\nvoid main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: FRAGMENT,
       side: THREE.BackSide,
@@ -93,6 +94,13 @@ export class Heaven {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -100;
     this.mesh.visible = false;
+  }
+
+  /** Shows the land around a mountain. */
+  around(id: MountainId): void {
+    const { ranges } = this.mesh.material.uniforms;
+    (ranges.value as THREE.Texture | null)?.dispose();
+    ranges.value = panoramaPicture(id);
   }
 
   /** `haze` is the color in which far things disappear. */

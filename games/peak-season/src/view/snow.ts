@@ -61,3 +61,13 @@ export function trackPictures(): { color: THREE.DataTexture; high: THREE.DataTex
 }
 /** Meters that white in the picture of heights is above gray. */
 export const HIGH = 0.08;
+
+/** Steepness, as height by distance, at which snow starts to slide off, how much more it holds high up in the cold, and how much steeper it is until nothing is left. */
+const [HOLDS, COLD, GONE] = [0.78, 0.3, 0.5];
+/** How much snow covers the ground, from 0 for bare rock to 1. `steep` is height by distance, `high` from 0 in the valley to 1 on the peaks. */
+export function covered(steep: number, high: number): number {
+  const from = HOLDS + high * COLD;
+  return 1 - smooth(from, from + GONE, steep);
+}
+/** The same for shaders. */
+export const COVERED = `float covered(float steep, float high) { float from = ${HOLDS.toFixed(2)} + high * ${COLD.toFixed(2)}; return 1.0 - smoothstep(from, from + ${GONE.toFixed(2)}, steep); }`;

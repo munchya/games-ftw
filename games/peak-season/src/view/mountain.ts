@@ -11,12 +11,44 @@ import { paintGround } from './paint';
 import { clump, spruce, type Stem, Thicket, TRUNK } from './thicket';
 import { TownView } from './town';
 import { grained } from './grain';
+import { COVERED } from './snow';
 import { BELOW, dispose, FORBIDDEN, HEIGHT_COLORS, merged, painted, SCALE, SLOPE_COLORS } from './world';
 
 const SNOW = new THREE.Color(0xfbfdff);
 const SHADE = new THREE.Color(0xdce8f8);
-const ROCK = new THREE.Color(0x8c8b95);
 const WOODS = new THREE.Color(0xd3e2e2);
+/** Lets rock show through where the ground is too steep for snow. It lies in layers, with snow on their ledges. */
+function rocky(surface: THREE.MeshStandardMaterial, natural: { value: number }, more = '0.0'): void {
+  const before = surface.onBeforeCompile.bind(surface);
+  surface.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    shader.uniforms.natural = natural;
+    shader.vertexShader = `varying float vSteep;\n${shader.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSteep = length(normal.xz) / max(normal.y, 0.05);');
+    shader.fragmentShader = `uniform float natural;\nvarying float vSteep;\n${COVERED}\n${shader.fragmentShader}`.replace(
+      '#include <alphamap_fragment>',
+      `{
+        // The map of heights is smoother than real mountains.
+        float steep = vSteep * 1.2 + (${more}) * 0.5;
+        if (steep > 0.45 && natural > 0.0) {
+          vec2 at = vGrain.xz * 100.0;
+          float up = vGrain.y * 100.0;
+          float broad = texture2D(grainMap, at / 370.0).r - 0.5, middle = texture2D(grainMap, at / 74.0).g - 0.5, small = texture2D(grainMap, at / 13.0).r - 0.5;
+          float bed = up + dot(at, vec2(0.13, 0.08)) + broad * 60.0 + middle * 14.0 + small * 2.0;
+          float ledge = abs(fract(bed / 11.0) - 0.5) * 2.0, thin = fract(bed / 2.3 + small);
+          bareRock = (1.0 - covered(steep + middle * 0.55 + small * 0.5 + (ledge - 0.5) * 0.3, clamp(up / 3000.0, 0.0, 1.0))) * natural;
+          vec3 stone = mix(vec3(0.105, 0.10, 0.105), vec3(0.27, 0.255, 0.245), clamp(0.5 + broad * 0.9 + small * 0.7, 0.0, 1.0));
+          stone *= 0.8 + 0.3 * thin + 0.25 * smoothstep(0.25, 0.8, ledge);
+          // Cracks from top to bottom.
+          float crack = abs(texture2D(grainMap, vec2(dot(at, vec2(0.8, -0.6)), up * 0.4) / 41.0).g - 0.5);
+          stone *= 0.55 + 0.45 * smoothstep(0.0, 0.035, crack);
+          diffuseColor.rgb = mix(diffuseColor.rgb, stone, bareRock);
+          snowHeight += (ledge * 0.013 + thin * 0.003 + small * 0.012 + smoothstep(0.0, 0.05, crack) * 0.006) * bareRock * near.w;
+        }
+      }
+      #include <alphamap_fragment>`,
+    );
+  };
+}
 const between = (v: number, from: number, to: number): number => Math.min(1, Math.max(0, (v - from) / (to - from)));
 
 /** Soft random patches, 0 to 1. */
@@ -104,8 +136,32 @@ function fir(simple = false): THREE.BufferGeometry {
 const GRASS = new THREE.Color(0x9c9a6c);
 const EARTH = new THREE.Color(0x8b7b5e);
 
-/** Needles and stone: much rougher than anything people make. */
-const rough = grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), { name: 'rough', look: 'thing', still: true, amount: 2.1 });
+/** A block of rock that broke off: flat faces, sharp edges, and wider than it is tall. */
+function boulder(sort: number): THREE.BufferGeometry {
+  const random = seeded(90 + sort);
+  const shape = new THREE.IcosahedronGeometry(1, 4);
+  const { position } = shape.attributes;
+  // It broke along planes. Those that belong to the same layers lie parallel.
+  const planes = Array.from({ length: 13 }, () => {
+    const [a, up] = [random() * Math.PI * 2, random() * 1.9 - 0.75];
+    return { n: new THREE.Vector3(Math.cos(a), up, Math.sin(a)).normalize(), d: 0.4 + random() * 0.32 };
+  });
+  const p = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    p.fromBufferAttribute(position, i);
+    const cut = planes.reduce((least, { n, d }) => {
+      const along = p.dot(n);
+      return along > 0.01 ? Math.min(least, d / along) : least;
+    }, 1);
+    p.multiplyScalar(cut * 0.25);
+    position.setXYZ(i, p.x * (1 + sort * 0.12), p.y * 0.72, p.z);
+  }
+  shape.computeVertexNormals();
+  return painted(shape, 0x6f6a6c);
+}
+
+/** Boulders: rough stone, with snow on whatever faces the sky. */
+const stony = grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), { name: 'stony', look: 'thing', still: true, amount: 1.5, caps: 'stone' });
 /** Trees, which turn white after snowfall and green when it thaws. */
 const needles = grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), { name: 'needles', look: 'thing', still: true, amount: 2.1, caps: 'tree' });
 /** Single branches, which can also be seen from below. */
@@ -127,6 +183,8 @@ interface Spot extends Point {
 export class MountainView {
   /** 1 shows a line every 20 m of height, and a bold one every 100 m. */
   private readonly lines = { value: 0 };
+  /** 0 while colors help with planning. */
+  private readonly plain = { value: 1 };
   /** 1 marks where nothing can be built. */
   private readonly warn = { value: 0 };
   private readonly paint: ReturnType<typeof paintGround>;
@@ -153,7 +211,7 @@ export class MountainView {
   private readonly floor: THREE.Mesh;
   /** Trees that are drawn with every branch instead, while the player skis past them. */
   private hidden: { mesh: THREE.InstancedMesh; i: number }[] = [];
-  private readonly rocks: THREE.InstancedMesh;
+  private readonly rocks: { mesh: THREE.InstancedMesh; spots: Spot[] }[] = [];
   private readonly crags: Spot[] = [];
   /** Ground that has been cleared, in squares of `CLEAR` meters. */
   private taken = new Set<number>();
@@ -196,7 +254,6 @@ export class MountainView {
         const grade = terrain.grade(x, z);
         position.set([x * SCALE, heights[i] * SCALE, z * SCALE], i * 3);
         tone.copy(SNOW).lerp(SHADE, between(detail(x, z), 0.4, 0.9) * 0.5);
-        tone.lerp(ROCK, between(grade + (detail(x, z) - 0.5) * 0.25, 0.7, 1.05) * 0.6);
         natural.set([tone.r, tone.g, tone.b], i * 3);
         const color = colorFor(grade);
         tone.copy(SNOW).lerp(mark.set(color ? SLOPE_COLORS[color] : FORBIDDEN), 0.5);
@@ -234,7 +291,7 @@ export class MountainView {
         '#include <color_fragment>',
         `#include <color_fragment>
         vec3 onMap = texture2D(mask, vMap).rgb;
-        diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(paint, vMap).rgb, onMap.r * mix(1.0, max(onMap.b, 0.22), lines));
+        diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(paint, vMap).rgb, onMap.r * mix(1.0, max(onMap.b, 0.22), lines) * (1.0 - smoothstep(0.86, 1.0, onMap.g) * (1.0 - onMap.b) * near.w * 0.75));
         float stripe = step(0.5, fract((vMap.x + vMap.y) * 110.0));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.1, 0.45), warn * smoothstep(0.35, 0.6, onMap.g) * (0.16 + 0.3 * stripe));
         float fine = 1.0 - min(abs(fract(vUp / 20.0 - 0.5) - 0.5) / fwidth(vUp / 20.0), 1.0);
@@ -242,6 +299,8 @@ export class MountainView {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.2, 0.32), lines * max(fine * 0.3, bold * 0.75));`,
       );
     };
+    // What is painted as rock is bare even where it is less steep. From close by its paint gives way to real stone.
+    rocky(surface, this.plain, 'smoothstep(0.86, 1.0, texture2D(mask, vMap).g) * (1.0 - texture2D(mask, vMap).b)');
     // Lakes stay smoother than snow, and rock is rougher. The help colors stay clear.
     grained(surface, { name: 'ground', look: 'snow', where: '(1.0 - onMap.b * 0.55) * (1.0 - lines * 0.6)' });
     const floor = (this.floor = new THREE.Mesh(this.ground, surface));
@@ -284,21 +343,16 @@ export class MountainView {
       this.group.add(mesh);
     }
 
-    const stone = new THREE.IcosahedronGeometry(0.15, 1);
-    const { position: corners } = stone.attributes;
-    for (let i = 0; i < corners.count; i++) {
-      // Points that belong together have to move together.
-      const push = 1 + 0.3 * Math.sin(corners.getX(i) * 47 + corners.getY(i) * 31 + corners.getZ(i) * 59);
-      corners.setXYZ(i, corners.getX(i) * push, corners.getY(i) * push * 0.75, corners.getZ(i) * push);
-    }
-    stone.computeVertexNormals();
-    const rock = painted(stone, 0x77737d);
-    // Snow lies on the flatter sides.
-    for (let i = 0; i < rock.attributes.color.count; i++) if (rock.attributes.normal.getY(i) > 0.72) rock.attributes.color.setXYZ(i, 0.93, 0.96, 1);
-    this.rocks = new THREE.InstancedMesh(rock, rough, Math.max(1, this.crags.length));
-    this.rocks.count = this.crags.length;
-    this.rocks.castShadow = this.rocks.receiveShadow = true;
-    this.rocks.frustumCulled = false;
+    // Four shapes, so that no two neighbors look the same.
+    const sorts: Spot[][] = [[], [], [], []];
+    this.crags.forEach((spot, i) => sorts[i % 4].push(spot));
+    sorts.forEach((spots, i) => {
+      const mesh = new THREE.InstancedMesh(boulder(i), stony, Math.max(1, spots.length));
+      mesh.count = spots.length;
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.rocks.push({ mesh, spots });
+    });
 
     // The forest thins out past the map instead of stopping at a line.
     const outside: THREE.Matrix4[] = [];
@@ -316,7 +370,7 @@ export class MountainView {
     outside.forEach((matrix, i) => others.setMatrixAt(i, matrix));
     tinted(others, outside.length);
     others.frustumCulled = false;
-    this.group.add(this.rocks, others);
+    this.group.add(...this.rocks.map(r => r.mesh), others);
   }
 
   /** The same light on both sides of the line where the real map ends. */
@@ -370,7 +424,9 @@ export class MountainView {
     geometry.setIndex(index);
     geometry.computeVertexNormals();
     this.smoothEdge(geometry, land);
-    return new THREE.Mesh(geometry, grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), { name: 'outland', look: 'snow' }));
+    const surface = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    rocky(surface, this.plain);
+    return new THREE.Mesh(geometry, grained(surface, { name: 'outland', look: 'snow' }));
   }
 
   /** Clears the trees from everything that has been built. */
@@ -439,7 +495,7 @@ export class MountainView {
       plant(mesh, spots, 3);
       mesh.computeBoundingSphere();
     }
-    plant(this.rocks, this.crags, 1);
+    for (const { mesh, spots } of this.rocks) plant(mesh, spots, 2.5);
   }
 
   /** Trees and rocks at another size, which is closer to life for someone standing next to them. */
@@ -567,6 +623,7 @@ export class MountainView {
 
   /** Colors that help while planning: how steep the ground is, or how high above the village at `home` meters. */
   showColors(help: 'steep' | 'height' | null, home: number): void {
+    this.plain.value = help ? 0 : 1;
     this.ground.setAttribute('color', help === 'steep' ? this.steepness : help === 'height' ? this.heightColors(home) : this.natural);
   }
 

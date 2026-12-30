@@ -23,7 +23,7 @@ const BLOCKED: readonly Ground[] = ['rock', 'water', 'wild'];
 interface Paint {
   /** What lies on the ground, as colors. */
   color: THREE.Texture;
-  /** Red: how much of that color shows. Green: whether building is impossible. Blue: ice. */
+  /** Red: how much of that color shows. Green: whether building is impossible, and only full on rock. Blue: ice. */
   mask: THREE.Texture;
 }
 
@@ -45,7 +45,7 @@ export function paintGround(land: Land): Paint {
     const light = 1 + (random() - 0.5) * rough;
     const [r, g, b] = [(color >> 16) & 255, (color >> 8) & 255, color & 255];
     colors.data.set([r * light, g * light, b * light, 255], i * 4);
-    masks.data.set([255 * cover * (1 - random() * rough), BLOCKED.includes(ground) ? 255 : 0, ground === 'water' ? 255 : 0, 255], i * 4);
+    masks.data.set([255 * cover * (1 - random() * rough), ground === 'rock' ? 255 : BLOCKED.includes(ground) ? 205 : 0, ground === 'water' ? 255 : 0, 255], i * 4);
   });
   small[0].pen.putImageData(colors, 0, 0);
   small[1].pen.putImageData(masks, 0, 0);

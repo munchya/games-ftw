@@ -3,6 +3,7 @@ import { MapControls } from 'three/addons/controls/MapControls.js';
 import type { Point, Terrain } from '../sim/terrain';
 import { uphill } from '../sim/ways';
 import { hitGround } from './picking';
+import type { MountainId } from '../data/mountains';
 import { near, sunlight as shining } from './grain';
 import { Heaven } from './heaven';
 import { type Graphics, Pace, Picture, SkyLight } from './light';
@@ -41,7 +42,7 @@ export interface Stage {
 }
 
 /** Throws if the browser cannot create a WebGL context. */
-export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Point, graphics: Graphics = 'auto'): Stage {
+export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Point, id: MountainId, graphics: Graphics = 'auto'): Stage {
   let [terrain, village] = [first, home];
   // Transparent, so the page's sky shows behind the mountain.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -108,6 +109,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   const skylight = new SkyLight(renderer);
   let picture: Picture | null = null;
   const heaven = new Heaven();
+  heaven.around(id);
   scene.add(heaven.mesh);
   let riding: { away: THREE.Vector3 } | null = null;
   /** Close up, one sharp shadow map around the skier is worth more than a coarse one of the whole mountain. */
