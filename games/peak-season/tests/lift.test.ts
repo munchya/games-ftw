@@ -1,6 +1,9 @@
+import type { BufferGeometry } from 'three';
 import { expect, test } from 'vitest';
 import { cableTowers, planLift } from '../src/sim/lift';
+import { CARRIERS, GATES, HUT, REACH, SEAT, SEATS, STATIONS, TOWERS } from '../src/view/liftparts';
 import { kopaonik, made, ramp } from './helpers';
+import sizes from './lifts.json';
 
 const low = { x: 2000, z: 3000 };
 const high = { x: 2000, z: 2000 };
@@ -39,5 +42,17 @@ test('the cable clears a hill in the way', () => {
         expect(at('y') - terrain.height(at('x'), at('z'))).toBeGreaterThan(5);
       }
     }
+  }
+});
+
+test('leaves seats, towers and stations where they were', () => {
+  expect({ REACH, SEAT, SEATS }).toEqual({ REACH: 0.09, SEAT: 0.092, SEATS: { chair: { count: 3, gap: 0.038 }, fast: { count: 4, gap: 0.038 } } });
+  const now: Record<string, BufferGeometry> = { hut: HUT, gates: GATES };
+  for (const [name, set] of [['carrier', CARRIERS], ['tower', TOWERS], ['station', STATIONS]] as const) for (const [type, shape] of Object.entries(set)) now[`${name} ${type}`] = shape;
+  expect(Object.keys(now).sort()).toEqual(Object.keys(sizes).sort());
+  for (const [name, was] of Object.entries(sizes)) {
+    now[name].computeBoundingBox();
+    const { min, max } = now[name].boundingBox!;
+    [...min.toArray(), ...max.toArray()].forEach((v, i) => expect(Math.abs(v - was[i]), name).toBeLessThan(0.006));
   }
 });

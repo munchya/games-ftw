@@ -9,9 +9,13 @@ const MADE = {
   ],
   stone: [0x8f8b86, 0x9a948c, 0x8d8a86, 0xa06a55, 0xb8574a, 0xb9b0a2],
   shingles: [0xa8402f, 0x3d4856, 0x4f8a76, 0x7a5238, 0x4b3a33, 0x54382c, 0x6d3a30, 0x4c5a68, 0x2f6fa8],
-  glass: [0xffd68a, 0x5d7898, 0x6d89a6, 0x9cc4e4, 0x9fb4c9],
-  snow: [0xffffff, 0xf3f7fc, 0xf4f8fc],
+  glass: [0xffd68a, 0x5d7898, 0x6d89a6, 0x9cc4e4, 0x9fb4c9, 0x35507a],
+  snow: [0xffffff, 0xf3f7fc, 0xf4f8fc, 0xf6f9fd],
   plaster: [0xf3ead8, 0xf1e6d2, 0xe9d3b0, 0xf4ead8, 0xdcc3a0, 0xf6f1e7, 0xe5c6b4, 0xcfd6d8, 0xf0dcae, 0xf7f3ea, 0xf5efe2, 0xe7dccb, 0xf7e8c9, 0xfaf0d9, 0xf1ece2, 0xe9c2b0, 0xe9e1cc, 0xf0d2c3, 0xe8b75a, 0x9db9c9, 0xc9d5b0, 0xd98c74, 0xfaf5ea, 0xe9c46a, 0xc97b63, 0x9fb8c8, 0xf4efe4],
+  concrete: [0xb4b3b0, 0xb9b4ad, 0xd9d3c7],
+  steel: [0x9aa5b5, 0x3a4354, 0x9298a2],
+  // Painted sheet metal of lifts.
+  sheet: [0x1f8a70, 0xe07a1f, 0xc8323c, 0x6b7a90, 0xe9edf3, 0xf1f4f8, 0xc4cad3, 0xaeb6c2],
 } as const;
 type Kind = keyof typeof MADE;
 const KINDS = Object.keys(MADE) as Kind[];
@@ -48,7 +52,7 @@ export function surfaced<M extends THREE.MeshStandardMaterial>(material: M): M {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        float bulge = 0.0, glassy = 0.0;
+        float bulge = 0.0, glassy = 0.0, polished = 0.0;
         if (vKind > 0.5) {
           vec3 wall = abs(normalize(vWall));
           bool lies = wall.y > 0.9;
@@ -88,6 +92,26 @@ export function surfaced<M extends THREE.MeshStandardMaterial>(material: M): M {
             float waves = texture2D(grainMap, vSpot.xz * 0.21 + vSpot.y * 0.1).r - 0.5, lumps = texture2D(grainMap, vSpot.xz * 0.9 + vSpot.y * 0.6).g - 0.5;
             bulge = (waves * 0.16 + lumps * 0.03) * (1.0 - smoothstep(0.05, 0.6, fine));
             diffuseColor.rgb *= vec3(1.0) + (waves * 0.12 + lumps * 0.06) * vec3(1.0, 0.8, 0.5);
+          } else if (vKind > 6.5 && vKind < 7.5) {
+            // Poured in panels, with holes where the forms were held together.
+            vec2 panel = vec2(u / 2.4, up / 1.25), inside = fract(panel);
+            float shown = 1.0 - smoothstep(0.03, 0.2, fine);
+            float joint = smoothstep(0.0, 0.012, min(min(inside.x, 1.0 - inside.x), min(inside.y, 1.0 - inside.y)));
+            vec2 hole = (abs(inside - 0.5) - vec2(0.28, 0.25)) * vec2(2.4, 1.25);
+            float solid = smoothstep(0.018, 0.03, length(hole));
+            float broad = texture2D(grainMap, vec2(u, up) * 0.11).r - 0.5, pores = texture2D(grainMap, vec2(u, up) * 1.3).b - 0.5;
+            diffuseColor.rgb *= (0.86 + broad * 0.4 + pores * 0.1) * mix(1.0, (0.7 + 0.3 * joint) * (0.55 + 0.45 * solid) * (0.93 + 0.14 * made(floor(panel.x), floor(panel.y))), shown);
+            bulge = (joint * 0.012 + solid * 0.012 + pores * 0.002) * shown;
+          } else if (vKind > 7.5) {
+            float worn = texture2D(grainMap, vec2(u, up) * 0.35).g - 0.5;
+            polished = near.w * (vKind < 8.5 ? 1.0 : 0.45);
+            diffuseColor.rgb *= 1.0 + worn * 0.22;
+            if (vKind > 8.5) {
+              // Sheets overlap every meter or so.
+              float seam = abs(fract(u / 1.1) - 0.5) * 1.1, shown = 1.0 - smoothstep(0.01, 0.1, fine);
+              diffuseColor.rgb *= mix(1.0, 0.72 + 0.28 * smoothstep(0.003, 0.014, seam), shown);
+              bulge = smoothstep(0.004, 0.02, seam) * 0.006 * shown;
+            }
           } else {
             float broad = texture2D(grainMap, vec2(u, up) * 0.13).r - 0.5, trowel = texture2D(grainMap, vec2(u, up) * 1.6).g - 0.5;
             // Rain streaks, and dirt where snow lies against the wall.
@@ -100,8 +124,8 @@ export function surfaced<M extends THREE.MeshStandardMaterial>(material: M): M {
       )
       // From close by lamplight in a room is warm, and brighter in one room than in the next.
       .replace('#include <lights_fragment_begin>', 'totalEmissiveRadiance *= mix(vec3(1.0), vec3(1.0, 0.70, 0.36) * (0.55 + 0.6 * made(floor(vSpot.x * 0.4 + vSpot.z * 0.4), floor(vSpot.y * 0.33))), glassy);\n#include <lights_fragment_begin>')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.09, glassy);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.85, glassy);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(roughnessFactor, 0.42, polished), 0.09, glassy);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor + polished * 0.45, 0.85, glassy);')
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>

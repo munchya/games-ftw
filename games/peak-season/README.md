@@ -46,6 +46,9 @@ The game has its own guide for new players: **New here?** on the start screen, a
   WASD turn, speed up and brake, Space jumps, R starts again and Esc stops. On a phone, hold the left or right side to turn.
   Fresh grooming is fast and firm, worn snow is bumpy, powder is slow and soft. You can leave the slope, but mind the trees.
   Other guests ski there, too: time runs as slowly as in real life meanwhile, and running into someone hurts both of you.
+- From close by everybody is a real person with boots, skis and poles that bend, lean and look into the turn. The mountains,
+  forests, houses and lifts have their details there, too. **Graphics while skiing** in the Ski & race window chooses between a rich and a simple look, for slower
+  computers.
 - New snow turns roofs and trees white, and a thaw takes it away. Your own tracks stay until snow or a groomer covers them.
 - The light follows the day: pink mornings with fog in the valley, golden evenings with long shadows. Clouds drift over the snow
   and wind blows it off the peaks. Skiers sometimes fall, beginners the most, and get up again after a moment.
@@ -101,6 +104,7 @@ finishes a slope.
 - `src/view`: the 3D mountain and everything on it
 - `src/ui`: tools, menus, money window, screens and saving
 - `src/pics`: the photos in the menus, taken in the game itself. Take new ones when a model changes
+- `tools/make-people.mjs`: makes the bodies of all people from MakeHuman's base mesh
 - `tools/places.mjs`: where the four maps are
 - `tools/fetch-terrain.mjs`: makes the height files
 - `tools/fetch-map.mjs`: makes the files with forests, rock, lakes, streams, roads and houses
@@ -114,6 +118,8 @@ smaller.
 Forests, rock, lakes, streams, roads, railways, houses and names: © [OpenStreetMap](https://www.openstreetmap.org/copyright)
 contributors. The `-land.bin` and `-map.json` files in `src/data/terrain` are made from it and are available under the
 [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). The wildlife areas are made up.
+
+The bodies of the people come from [MakeHuman](http://www.makehumancommunity.org), whose models are in the public domain (CC0).
 
 This game is not connected to the real resorts. Names of ski equipment belong to their owners, who have nothing to do with this
 game; they are written in plain letters, on patterns made up for the game.
