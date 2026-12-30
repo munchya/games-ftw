@@ -1,12 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
 import type { BufferGeometry } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type BodyName, type Detail, type Garment, loadBodies, readBodies, SKI_WEAR, WINTER_WEAR } from '../src/people/bodies';
+import { type BodyName, type Detail, type Garment, loadBodies, SKI_WEAR, WINTER_WEAR } from '../src/people/bodies';
+import { everyone as bodies } from './people';
 
 const file = readFileSync(new URL('../src/people/people.bin', import.meta.url));
-const raw = gunzipSync(file);
-const bodies = readBodies(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
 const NAMES: BodyName[] = ['woman', 'man'];
 const DETAILS: [Detail, number][] = [['you', 60_000], ['near', 7_000], ['middle', 2_500], ['map', 900]];
 const triangles = (g: BufferGeometry) => g.index!.count / 3;

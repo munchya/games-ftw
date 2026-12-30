@@ -1,0 +1,72 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { ALL_BONES, writeBones } from '../src/people/bones';
+import { solve, type Stance } from '../src/people/pose';
+import { everyone } from './people';
+
+const SKIS = { gear: 'skis', low: 0.16, lean: 0 } as const;
+const BOARD = { gear: 'board', low: 0.2, lean: 0 } as const;
+const fallen = { set: 1, at: new THREE.Vector3(0.6, 0.5, 0.9), turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 1.4) };
+const POSES: Record<string, Stance> = {
+  skiing: SKIS, tuck: { ...SKIS, low: 1 }, right: { ...SKIS, lean: 0.8 }, left: { ...SKIS, lean: -0.8 }, wedge: { ...SKIS, wedge: 1 }, air: { ...SKIS, air: 1 }, grab: { ...SKIS, air: 1, grab: 1 },
+  chair: { ...SKIS, sit: 1 }, podium: { ...SKIS, cheer: 1, time: 0.4 }, start: { ...SKIS, poling: 1, stroke: 1, push: { phase: 0.9, count: 2, wind: 0, tips: 0.1 } }, crouch: { ...SKIS, poling: 1, push: { phase: 2, count: 0, wind: 1, tips: 0.5 } },
+  falling: { ...SKIS, flail: 1, fall: 0.4, legs: fallen }, board: BOARD, toes: { ...BOARD, lean: 0.7 }, boardAir: { ...BOARD, air: 1, grab: 1 }, boardChair: { ...BOARD, sit: 1 }, boardFall: { ...BOARD, flail: 1, legs: fallen },
+};
+const each = Object.entries(POSES);
+const rest = everyone.rest('man');
+/** The bones of someone in this pose. */
+function bones(stance: Stance): THREE.Matrix4[] {
+  const numbers = new Float32Array(ALL_BONES.length * 12);
+  writeBones(solve(stance), rest, numbers, 0);
+  return ALL_BONES.map((_, i) => {
+    const m = [...numbers.subarray(i * 12, i * 12 + 12)] as [number, number, number, number, number, number, number, number, number, number, number, number];
+    return new THREE.Matrix4().set(...m, 0, 0, 0, 1);
+  });
+}
+
+describe('Poses', () => {
+  it.each(each)('keep arms and legs as long as they are: %s', (_, stance) => {
+    const j = solve(stance);
+    for (const i of [0, 1]) {
+      expect(j.sockets[i].distanceTo(j.knees[i])).toBeCloseTo(0.45, 1.7);
+      expect(j.knees[i].distanceTo(j.ankles[i])).toBeCloseTo(0.32, 1.7);
+      expect(j.shoulders[i].distanceTo(j.elbows[i])).toBeCloseTo(0.3, 1.7);
+      expect(j.elbows[i].distanceTo(j.hands[i])).toBeCloseTo(0.29, 1.7);
+    }
+  });
+
+  it.each(each)('never turn a bone inside out: %s', (_, stance) => {
+    bones(stance).slice(0, 15).forEach((m, i) => expect(m.determinant(), ALL_BONES[i]).toBeGreaterThan(0.3));
+  });
+
+  it.each(each)('hold each fist where the grip is: %s', (_, stance) => {
+    const all = bones(stance);
+    const { hands } = solve(stance);
+    for (const [i, side] of ['R', 'L'].entries()) {
+      const fist = rest[`palm${side}`].clone().applyMatrix4(all[ALL_BONES.indexOf(`hand${side}`)]);
+      expect(fist.distanceTo(hands[i])).toBeLessThan(0.02);
+      const pole = new THREE.Vector3().applyMatrix4(all[ALL_BONES.indexOf(`pole${side}`)]);
+      if (solve(stance).grips[i]) expect(pole.distanceTo(hands[i])).toBeLessThan(0.02);
+    }
+  });
+
+  it('puts away what somebody does not have', () => {
+    const size = (stance: Stance, name: string) => bones(stance)[ALL_BONES.indexOf(name)].determinant();
+    expect(size(POSES.skiing, 'skiL')).toBeGreaterThan(0.5);
+    expect(size(POSES.skiing, 'board')).toBe(0);
+    expect(size(POSES.board, 'board')).toBeGreaterThan(0.5);
+    expect(size(POSES.board, 'skiL')).toBe(0);
+    expect(size(POSES.board, 'poleL')).toBe(0);
+    expect(size(POSES.podium, 'skiL')).toBe(0);
+    expect(size({ ...SKIS, lost: [true, false] }, 'skiR')).toBe(0);
+    expect(size({ ...SKIS, lost: [true, false] }, 'skiL')).toBeGreaterThan(0.5);
+  });
+
+  it('have no broken numbers, however extreme', () => {
+    for (const lean of [-1.5, 0, 1.5]) {
+      for (const low of [0, 1]) {
+        for (const pose of Object.values(POSES)) expect(bones({ ...pose, lean, low }).every(m => m.elements.every(Number.isFinite))).toBe(true);
+      }
+    }
+  });
+});

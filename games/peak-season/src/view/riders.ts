@@ -1,42 +1,14 @@
 import * as THREE from 'three';
 import { BOARDS, GOGGLES, HELMETS, JACKETS as MAKERS, SKIS } from '../data/brands';
+import { onBack, rounded, solve, type Stance } from '../people/pose';
 import { grained } from './grain';
 import { BIBS, chooses, LABELS, prints } from './prints';
 import { ball, bone, box, merged, painted, soft } from './world';
 
+export type { Stance };
+
 type Vec = THREE.Vector3;
 const vec = (x = 0, y = 0, z = 0): Vec => new THREE.Vector3(x, y, z);
-
-/** How someone holds themselves. Everything is measured in meters and radians; they face +z and stand on 0. */
-export interface Stance {
-  gear: 'skis' | 'board';
-  /** 0 is upright, 1 is a racing tuck. */
-  low: number;
-  /** How far they lean into the turn, as an angle. Positive is to the right. */
-  lean: number;
-  /** 0 to 1: skis pushed apart into a wedge, as beginners do. */
-  wedge?: number;
-  /** 0 to 1: arms out and knees pulled up, in the air. */
-  air?: number;
-  /** Pushing with both poles: how far the arms are back, 0 to 1, and how much of this pose they are in. */
-  stroke?: number;
-  poling?: number;
-  /** Which part of the push it is, which push, how deep the crouch before it is, and where the pole tips are ahead of the feet. */
-  push?: { phase: number; count: number; wind: number; tips: number };
-  /** A clock for small movements. */
-  time?: number;
-  /** 0 to 1: arms and legs thrown about in a fall, and how far that fall is. */
-  flail?: number;
-  fall?: number;
-  /** Where the feet are instead of below the body, and which way the skis point there. */
-  legs?: { set: number; at: THREE.Vector3; turn: THREE.Quaternion };
-  /** 0 to 1: a hand on the ski or the edge of the board, sitting on a chairlift, and both arms up on the podium, without skis and poles. */
-  grab?: number;
-  sit?: number;
-  cheer?: number;
-  /** Skis that came off, by foot: left, right. */
-  lost?: readonly boolean[];
-}
 
 export interface Clothes {
   jacket: THREE.Color;
@@ -61,21 +33,7 @@ const SKIN = 0xe3ab80;
 const STEEL = 0xb4bcc9;
 const WHITE = 0xffffff;
 const ACROSS = vec(1, 0, 0);
-const THIGH = 0.45;
-const SHIN = 0.45;
-const ARM = 0.3;
-const FOREARM = 0.29;
 
-/** How far a completely rounded back turns the shoulders forward, and the part of the back that bends. */
-const CURL = 1.05;
-const SPINE = 0.44;
-/** Moves a point of the upright upper body to where a completely rounded back has it. Returns how far it turned. */
-function rounded(p: Vec): number {
-  const turn = (Math.min(SPINE, Math.max(0, p.y)) / SPINE) * CURL;
-  const [sin, cos, r, above] = [Math.sin(turn), Math.cos(turn), SPINE / CURL, p.y - Math.min(SPINE, Math.max(0, p.y))];
-  p.set(p.x, r * sin + above * cos - p.z * sin, r * (1 - cos) + above * sin + p.z * cos);
-  return turn;
-}
 /** Lets a part of the upper body follow the back: its second shape is the rounded one. */
 function supple(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   const { position, normal } = geometry.attributes;
@@ -367,152 +325,44 @@ export class Riders {
   }
 
   /** `root` puts them into the world; it also turns meters into units. */
-  add(root: THREE.Matrix4, { gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost, grab = 0, sit = 0, cheer = 0 }: Stance, clothes: Clothes): void {
+  add(root: THREE.Matrix4, stance: Stance, clothes: Clothes): void {
     if (this.people >= this.most) return;
     this.people++;
     this.root.copy(root);
     const { jacket, trousers } = clothes;
-    const { phase, count, wind, tips } = push ?? { phase: 2, count: 0, wind: 0, tips: 0 };
-    // Up on the toes with the arms in front, then folded over the poles.
-    low += (0.12 + stroke * 0.5 + wind * 0.45 - low) * poling;
-    const fold = (0.24 + stroke * 0.2 + wind * 0.06) * poling;
-    const swing = Math.sin(Math.min(1, phase / 2) * Math.PI) * poling;
-    // The first push throws both heels up behind the racer; after that one leg after the other pushes, like skating.
-    const hop = count === 1 ? Math.sin(Math.min(1, phase / 1.5) * Math.PI) * poling : 0;
-    const skate = count > 1 ? swing : 0;
-    const kicker = count % 2 ? 1 : -1;
-    // To the right is -x for someone who faces +z.
-    const [sin, cos] = [Math.sin(lean), Math.cos(lean)];
-    const onBoard = gear === 'board';
-    const breath = Math.sin(time * 5.2) * 0.012 * (1 - low);
-    const high = 0.92 - low * (onBoard ? 0.4 : 0.36) - Math.abs(lean) * 0.14 - air * 0.16 - grab * 0.2 + breath + cheer * Math.abs(Math.sin(time * 5.5)) * 0.05;
-    // On a board everything is turned sideways: the feet are along it, and the chest looks across.
-    const spin = onBoard ? 1.12 * (1 - sit * 0.75) : 0;
-    const around = new THREE.Quaternion().setFromAxisAngle(UP, spin);
-    const side = vec(1, 0, 0).applyQuaternion(around);
-    const front = vec(0, 0, 1).applyQuaternion(around);
-    const tilt = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean);
-
-    const feet = [-1, 1].map(s => {
-      if (onBoard) return vec(0, 0.02, s * 0.26 + sit * 0.36).applyQuaternion(tilt);
-      // The inner ski is a bit ahead, and the inner leg is bent more.
-      const apart = 0.13 + low * 0.03 + Math.abs(lean) * 0.07 + wedge * 0.17;
-      const foot = vec(s * apart, 0, -s * lean * 0.16);
-      foot.y = Math.max(0, -s * sin * apart * 0.2) + hop * 0.12;
-      foot.z -= hop * 0.24;
-      if (sit) foot.lerp(vec(s * 0.13, 0.05 + Math.sin(time * 1.3 + s) * 0.015, 0.36), sit);
-      if (s === kicker) foot.add(vec(s * 0.24 * skate, 0.09 * skate * Math.min(1, phase), -0.26 * skate));
-      return foot;
+    const j = solve(stance);
+    [0, 1].forEach(i => {
+      const { at, turn } = j.feet[i];
+      this.put('boot', at, turn, clothes.boot);
+      if (j.board) this.put('strapped', at, turn, PLAIN);
+      if (j.skis[i]) {
+        this.print('ski', at, turn, clothes.ski, (clothes.long ?? 1.72) / SKI);
+        this.put('binding', at, turn, PLAIN);
+      }
+      this.limb(j.sockets[i], j.knees[i], 0.1, trousers);
+      this.knob(j.sockets[i], 0.1, trousers);
+      this.limb(j.knees[i], j.ankles[i], 0.078, trousers);
+      this.knob(j.knees[i], 0.077, trousers);
+      this.limb(j.shoulders[i], j.elbows[i], 0.08, jacket);
+      this.limb(j.elbows[i], j.hands[i], 0.066, jacket);
+      this.knob(j.shoulders[i], 0.081, jacket);
+      this.knob(j.elbows[i], 0.067, jacket);
+      this.put('glove', j.hands[i], this.turn.setFromUnitVectors(UP, j.hands[i].clone().sub(j.elbows[i]).normalize()), GLOVE);
+      const grip = j.grips[i];
+      if (grip) this.put('pole', j.hands[i], this.turn.setFromUnitVectors(UP, grip), clothes.pole);
     });
-    const hip = vec(-sin * high * 0.86, 0.1 + cos * high, 0).addScaledVector(front, (onBoard ? -0.09 - low * 0.15 : -0.12 - low * 0.18) + hop * 0.12);
-    hip.x -= kicker * skate * 0.07;
-    if (sit) hip.lerp(vec(0, 0.55, -0.1), sit);
-    // The upper body stays more upright than the legs, and looks downhill. Folding forward is shared: the hips tip a part of it, and the back rounds for the rest.
-    const upright = (1 - cheer * 0.95) * (1 - sit * 0.9);
-    const bend = (0.42 + low * 0.74 - air * 0.12 + fold + grab * 0.3) * upright;
-    const tip = (onBoard ? 0.14 + low * 0.36 + grab * 0.25 : 0.2 + low * 0.5 + fold * 0.7 + grab * 0.2) * upright;
-    const curl = Math.min(1, Math.max(0, ((onBoard ? 0.2 : 0.24) + low * (onBoard ? 0.5 : 0.54) - air * 0.1 + fold * 0.3 + grab * 0.3) * upright + sit * 0.15));
-    const facing = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 0.42).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin + lean * 0.22));
-    const tipped = (angle: number) => facing.clone().multiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, angle));
-    const body = tipped(tip);
-    /** A place on the upper body, which follows the back. */
-    const on = (x: number, y: number, z: number) => {
-      const bent = vec(x, y, z);
-      rounded(bent);
-      return vec(x, y, z).lerp(bent, curl).applyQuaternion(body).add(hip);
-    };
-    /** Hands are held out from the shoulders. */
-    const held = tipped(bend);
-    const chest = on(0, 0.42, 0);
-    const reach = (x: number, y: number, z: number) => vec(x, y - 0.42, z).applyQuaternion(held).add(chest);
-
-    [-1, 1].forEach((s, i) => {
-      const foot = feet[i];
-      const edge = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 1.05);
-      const yaw = new THREE.Quaternion().setFromAxisAngle(UP, onBoard ? Math.PI / 2 - s * 0.16 : -s * wedge * 0.3 + (s === kicker ? s * skate * 0.42 : 0));
-      const stand = edge.clone().multiply(yaw);
-      if (hop > 0) stand.multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), hop * 0.13));
-      if (legs) {
-        foot.lerp(legs.at.clone().add(onBoard ? foot : vec(s * 0.15, 0, 0)), legs.set);
-        stand.slerp(legs.turn.clone().multiply(yaw), legs.set);
-      }
-      // Each leg goes its own way.
-      const wild = (n: number) => Math.sin(fall * (23 + n * 5) + s * (1.3 + n) + n * 2.1) * flail;
-      if (flail > 0 && !onBoard) {
-        foot.add(vec(s * (0.08 * flail + wild(1) * 0.08), Math.abs(wild(2)) * 0.13, wild(3) * 0.2));
-        stand.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(wild(4) * 0.35, wild(5) * 0.5, wild(6) * 0.3)));
-      }
-      this.put('boot', foot, stand, clothes.boot);
-      if (onBoard) this.put('strapped', foot, stand, PLAIN);
-      else if (!lost?.[i] && !cheer) {
-        this.print('ski', foot, stand, clothes.ski, (clothes.long ?? 1.72) / SKI);
-        this.put('binding', foot, stand, PLAIN);
-      }
-      const ankle = vec(0, 0.32, onBoard ? 0.01 : 0.03).applyQuaternion(stand).add(foot);
-      // Sideways on a board, the front foot belongs to the other side of the body.
-      const socket = on((onBoard ? -s : s) * 0.082, -0.075, 0);
-      const knee = between(socket, ankle, THIGH, SHIN - 0.13, front.clone().addScaledVector(onBoard ? vec(0, 0, 1) : side, s * (onBoard ? 0.3 : 0.12 - wedge * 0.5)).addScaledVector(UP, onBoard ? sit * 3 : 0));
-      this.limb(socket, knee, 0.1, trousers);
-      this.knob(socket, 0.1, trousers);
-      this.limb(knee, ankle, 0.078, trousers);
-      this.knob(knee, 0.077, trousers);
-
-      const shoulder = on(s * 0.2, 0.42, 0);
-      const wave = Math.sin(time * 3.1 + s) * 0.02;
-      const hand = onBoard
-        // Arms out for balance.
-        ? reach(s * (0.52 + air * 0.12), 0.24 + s * lean * 0.18 + wave + air * 0.18, 0.16 + low * 0.1)
-        : reach(s * (0.42 - low * 0.32 + air * 0.2), 0.2 + low * 0.4 + wave + air * 0.12 - s * lean * 0.06, 0.4 + low * 0.03 - air * 0.12);
-      if (flail > 0) hand.lerp(reach(s * (0.5 + wild(7) * 0.18), 0.42 + wild(8) * 0.4, 0.12 + wild(9) * 0.4), flail);
-      if (sit > 0) hand.lerp(vec(s * 0.17, 0.72, 0.24), sit);
-      // One hand reaches for the edge, the other goes up and back.
-      if (grab > 0) hand.lerp(s === 1 ? (onBoard ? vec(0, 0.06, 0).addScaledVector(front, 0.16) : feet[1].clone().add(vec(0.05, 0.1, 0.24))) : reach(-0.55, 0.62, -0.25), grab);
-      if (cheer > 0) hand.lerp(reach(s * 0.3, 0.98 + Math.sin(time * 5.5 + s * 0.6) * 0.05, 0.06), cheer);
-      if (poling > 0) {
-        // Forward and high, down past the knees, and out behind the hips.
-        hand.lerp(vec(s * (0.27 + stroke * 0.07), 1.14 - wind * 0.16 + hop * 0.1 - 0.5 * Math.min(1, stroke * 1.5) + stroke * 0.06, 0.52 - stroke * 0.92).add(vec(hip.x, 0, 0)), poling);
-        const arm = hand.clone().sub(shoulder);
-        if (arm.length() > ARM + FOREARM - 0.01) hand.copy(shoulder).addScaledVector(arm.normalize(), ARM + FOREARM - 0.01);
-      }
-      const elbow = between(shoulder, hand, ARM, FOREARM, vec(s * 0.7, -0.8, -0.35).applyQuaternion(held));
-      this.limb(shoulder, elbow, 0.08, jacket);
-      this.limb(elbow, hand, 0.066, jacket);
-      this.knob(shoulder, 0.081, jacket);
-      this.knob(elbow, 0.067, jacket);
-      this.put('glove', hand, this.turn.setFromUnitVectors(UP, hand.clone().sub(elbow).normalize()), GLOVE);
-      if (onBoard || cheer) return;
-      // Poles trail behind, and lie under the arms in a tuck.
-      const down = vec(s * (0.16 - low * 0.06), -0.78 + low * 0.66, -0.55 - low * 0.5).normalize();
-      if (sit > 0) down.lerp(vec(s * 0.12, -0.6, 0.8).normalize(), sit).normalize();
-      if (flail > 0) down.lerp(vec(s * 0.8 + wild(10) * 0.5, -0.45 + wild(11) * 0.6, wild(12) * 0.8).normalize(), flail * 0.8).normalize();
-      if (poling > 0) {
-        // The tips stay in the snow while the body moves past them, trail behind, and swing back to the front.
-        const planted = vec(s * 0.36, 0, Math.max(tips, hand.z - 1.02)).sub(hand).normalize();
-        const back = Math.min(1, Math.max(0, phase - 1) * 1.15);
-        if (count > 0 && back > 0) planted.lerp(vec(s * 0.12, -1, -0.5 + back * 0.68).normalize(), back).normalize();
-        down.lerp(planted, poling).normalize();
-      }
-      this.put('pole', hand, this.turn.setFromUnitVectors(UP, down.negate()), clothes.pole);
-    });
-    if (onBoard) {
-      const [a, b] = feet;
-      const flat = legs ? tilt.clone().slerp(legs.turn, legs.set) : tilt;
-      this.print('board', a.clone().add(b).multiplyScalar(0.5).add(vec(0, -0.02, 0).applyQuaternion(flat)), flat, clothes.board);
-    }
+    if (j.board) this.print('board', j.board.at, j.board.turn, clothes.board);
     // The seat goes over into both thighs.
-    this.put('joint', on(0, -0.082, -0.004), body, trousers, 0.166, 0.1, 0.12);
-    this.put('torso', hip, body, jacket);
-    this.round('torso', curl);
-    if (clothes.bib === undefined) this.print('logo', hip, body, LABELS.jackets + clothes.maker);
-    else this.print('bib', hip, body, clothes.bib);
-    this.round(clothes.bib === undefined ? 'logo' : 'bib', curl);
-    // The eyes stay on the way down, so the neck bends back when the shoulders point to the ground.
-    const head = on(0, 0.665 - low * 0.03, 0.035 - low * 0.09);
-    const look = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 0.22).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin * 0.2 - lean * 0.4)).multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), 0.1 + low * 0.16));
-    this.put('face', head, look, PLAIN);
-    this.put('helmet', head, look, clothes.helmet);
-    this.print('strap', head, look, LABELS.goggles + clothes.goggles);
-    this.print('crest', head, look, LABELS.helmets + clothes.shell);
+    this.put('joint', onBack(j, 0, -0.082, -0.004), j.body, trousers, 0.166, 0.1, 0.12);
+    this.put('torso', j.hip, j.body, jacket);
+    this.round('torso', j.curl);
+    if (clothes.bib === undefined) this.print('logo', j.hip, j.body, LABELS.jackets + clothes.maker);
+    else this.print('bib', j.hip, j.body, clothes.bib);
+    this.round(clothes.bib === undefined ? 'logo' : 'bib', j.curl);
+    this.put('face', j.head, j.look, PLAIN);
+    this.put('helmet', j.head, j.look, clothes.helmet);
+    this.print('strap', j.head, j.look, LABELS.goggles + clothes.goggles);
+    this.print('crest', j.head, j.look, LABELS.helmets + clothes.shell);
   }
 
   /** A ski that came off, with its binding. */
@@ -548,17 +398,6 @@ export class Riders {
       mesh.dispose();
     }
   }
-}
-
-/** Where a knee or an elbow is: it bends toward `out`. */
-function between(a: Vec, b: Vec, first: number, second: number, out: Vec): Vec {
-  const way = b.clone().sub(a);
-  const d = Math.min(way.length(), first + second - 0.002) || 0.001;
-  way.normalize();
-  const along = (first * first - second * second + d * d) / (2 * d);
-  const off = Math.sqrt(Math.max(0, first * first - along * along));
-  const bend = out.clone().addScaledVector(way, -out.dot(way)).normalize();
-  return a.clone().addScaledVector(way, along).addScaledVector(bend, off);
 }
 
 const JACKETS = [0xe63975, 0xffb703, 0x4338ca, 0x1f9d8a, 0xe4572e, 0x2f7de1, 0x7cb518, 0xf4f1e8, 0x9b2f8f, 0x23395d, 0xf08bb4, 0x38b6d8].map(c => new THREE.Color(c));
