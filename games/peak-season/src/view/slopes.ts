@@ -8,6 +8,7 @@ import { along, type PathPoint } from '../sim/slope';
 import type { Point, Terrain } from '../sim/terrain';
 import { grained } from './grain';
 import { jump, SHARED, slides } from './park';
+import { ROUGH, roughPictures } from './snow';
 import { onGround, strip } from './strips';
 import { box, dispose, FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } from './world';
 
@@ -132,28 +133,33 @@ const tracked = () =>
     }
   });
 
-/** Rows of bumps with scraped, icy hollows between them. Close up the light on them does most of the work, so the colors are softer. */
-const bumps = (close = false) => {
-  const [hollow, clear, side, dark] = close ? ['#dce5f2', '#dce5f200', '#eef3fa', '#aebfdc55'] : ['#a9b4c4', '#a9b4c400', '#e6ebf2', '#6f7f9966'];
+/** Rows of bumps with scraped, icy hollows between them, as they look from above. */
+const bumps = () => {
   const random = seeded(8);
   const spots = Array.from({ length: 17 * 9 }, (_, i) => {
     const [row, col] = [Math.floor(i / 9), i % 9];
     return { x: (col + (row % 2) / 2) * 60 + (random() - 0.5) * 22, y: row * 60 + (random() - 0.5) * 18, r: 24 + random() * 13 };
   });
-  return tile(hollow, c => {
+  return tile('#a9b4c4', c => {
     for (const { x, y, r } of spots) {
       const shade = c.createRadialGradient(x, y - r * 0.35, r * 0.1, x, y, r);
       shade.addColorStop(0, '#ffffff');
-      shade.addColorStop(0.55, side);
-      shade.addColorStop(1, clear);
+      shade.addColorStop(0.55, '#e6ebf2');
+      shade.addColorStop(1, '#a9b4c400');
       c.fillStyle = shade;
       c.fillRect(x - r, y - r, r * 2, r * 2);
-      c.fillStyle = dark;
+      c.fillStyle = '#6f7f9966';
       c.beginPath();
       c.ellipse(x, y + r * 0.85, r * 0.7, r * 0.22, 0, 0, Math.PI * 2);
       c.fill();
     }
   });
+};
+/** For someone skiing over it: ruts (0) or bumps (1) that the light falls on. */
+const uneven = (worn: number, alpha: number) => {
+  const pictures = roughPictures(worn, [512, 1024], alpha);
+  for (const picture of [pictures.color, pictures.high]) picture.repeat.setScalar(2);
+  return pictures;
 };
 
 const SLOPE = { name: 'slope', look: 'snow', patch: 0.75 } as const;
@@ -281,7 +287,9 @@ export class SlopeViews {
   private readonly borders = new THREE.MeshBasicMaterial({ ...onGround, polygonOffsetFactor: -3.4, polygonOffsetUnits: -3 });
   private readonly nets = new THREE.MeshStandardMaterial({ map: net(), alphaTest: 0.05, transparent: true, side: THREE.DoubleSide, roughness: 0.8, emissive: 0xff5a1e, emissiveIntensity: 0.22 });
   private readonly maps = { far: this.snow.map!, close: ribs() };
-  private readonly moguls = { far: this.bumpy.map!, close: bumps(true) };
+  /** Worn snow, close up: made when somebody skis for the first time. */
+  private worn: { ruts: ReturnType<typeof uneven>; bumps: ReturnType<typeof uneven> } | null = null;
+  private readonly fromAbove = { ruts: this.tracked.map!, bumps: this.bumpy.map! };
   private close = false;
   private all: readonly SlopeState[] = [];
   private looked = -1;
@@ -290,7 +298,7 @@ export class SlopeViews {
 
   /** The tracks of many skiers, also for the open mountain. */
   get trackMap(): THREE.Texture {
-    return this.tracked.map!;
+    return this.fromAbove.ruts;
   }
 
   private build(slope: SlopeState): void {
@@ -488,9 +496,15 @@ export class SlopeViews {
     this.close = on;
     this.snow.map = this.built.map = on ? this.maps.close : this.maps.far;
     this.maps.close.repeat.setScalar(4);
-    this.bumpy.map = on ? this.moguls.close : this.moguls.far;
-    this.moguls.close.repeat.setScalar(2);
-    this.tracked.map!.repeat.setScalar(on ? 2 : 1);
+    if (on) this.worn ??= { ruts: uneven(0, 0.93), bumps: uneven(1, 1) };
+    for (const [material, kind] of [[this.tracked, 'ruts'], [this.bumpy, 'bumps']] as const) {
+      material.map = on ? this.worn![kind].color : this.fromAbove[kind];
+      material.bumpMap = on ? this.worn![kind].high : null;
+      // Drawn a bit rougher than it is, because no shadows fall between the bumps.
+      material.bumpScale = ROUGH * SCALE * 1.7;
+      material.needsUpdate = true;
+    }
+    this.fromAbove.ruts.repeat.setScalar(on ? 2 : 1);
     this.looked = -1e9;
     this.sync(slopes);
   }

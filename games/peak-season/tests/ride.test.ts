@@ -60,6 +60,22 @@ describe('skiing yourself', () => {
     expect(ride.falls).toBe(0);
   });
 
+  it('stays on the snow over folds in the ground, and only flies off real edges', () => {
+    // It gets steeper by this much at z = 1500.
+    const over = (more: number) => {
+      const terrain = made((_x, z) => 3000 - z * 0.15 - Math.max(0, z - 1500) * more);
+      const ride = top(world(terrain));
+      let high = 0;
+      for (let i = 0; i < 120 * 60; i++) {
+        ride.step(STILL, 1 / 120);
+        high = Math.max(high, ride.y - terrain.height(ride.x, ride.z));
+      }
+      return high;
+    };
+    for (const more of [0.05, 0.1, 0.15, 0.2, 0.25]) expect(over(more), `${more}`).toBeLessThan(0.001);
+    expect(over(0.8)).toBeGreaterThan(0.35);
+  });
+
   it('flies further off a park jump', () => {
     const jump = go(top(world(ramp(0.2), { ramp: p => rampAt({ x: 2500, z: 620, dx: 0, dz: 1 }, p) })), 0.1);
     let high = 0;

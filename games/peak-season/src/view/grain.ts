@@ -94,7 +94,13 @@ const CLOSE_UP = `
       float here = sampledDiffuseColor.r;
       #ifndef TRAIL
       ribSlant = vec2(texture2D(map, vMapUv + ux).r - here, texture2D(map, vMapUv + uy).r - here) * 0.0009 * around;
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + vec3(0.52, 0.535, 0.55), around * 0.6);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + vec3(0.52, 0.535, 0.55), around
+        #ifdef USE_BUMPMAP
+          * 0.1
+        #else
+          * 0.6
+        #endif
+      );
       #endif
     #endif
     snowHeight += (waves * 0.009 * deepSnow + drifts * 0.006 + lumps * 0.0034 + crumbs * 0.00055) * deepSnow * around;
@@ -109,6 +115,12 @@ const CLOSE_UP = `
       diffuseColor.rgb *= 1.0 + (grit * 0.09 + dust_ * 0.05) * crisp;
     }
   }
+  // three.js measures bumps in pixels, which is nothing at this scale, so tracks and worn snow are worked out here.
+  #ifdef USE_BUMPMAP
+    vec2 bx = dFdx(vBumpMapUv), by = dFdy(vBumpMapUv);
+    float level_ = texture2D(bumpMap, vBumpMapUv).r;
+    ribSlant += vec2(texture2D(bumpMap, vBumpMapUv + bx).r - level_, texture2D(bumpMap, vBumpMapUv + by).r - level_) * bumpScale;
+  #endif
   // Crystals are tiny mirrors that lie in all directions. Each shines only while it throws the sun into the eye.
   if (near.w > 0.0 && sunlight.w > 0.02) {
     vec2 m = vGrain.xz * 100.0;

@@ -16,8 +16,9 @@ export const RIDE = {
   /** Part of the sideways speed that carving turns into forward speed. */
   carve: 0.62,
   jump: 6.6,
-  /** Bumps throw a skier off the ground only when it falls away faster than this. */
-  stick: 1.6,
+  /** Legs follow the ground when it falls away, in meters per second. Only an edge from which they would fly higher than a knee throws them off, and this much of it the legs still take. */
+  stick: 6.5,
+  give: 1.6,
   /** Landing harder than this, or hitting something faster than this, ends in the snow. */
   land: 21,
   crash: 4,

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Carve } from './carving';
+import { type Carve, MOST } from './carving';
 
 type Vec = THREE.Vector3;
 const vec = (x = 0, y = 0, z = 0): Vec => new THREE.Vector3(x, y, z);
@@ -116,8 +116,8 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
   // To the right is -x for someone who faces +z.
   const [sin, cos] = [Math.sin(lean), Math.cos(lean)];
   const onBoard = gear === 'board';
-  const breath = Math.sin(time * 5.2) * 0.012 * (1 - low);
-  const high = 0.92 - low * (onBoard ? 0.4 : 0.36) - Math.abs(lean) * (carve ? 0.06 : 0.14) - air * 0.16 - grab * 0.2 + breath + cheer * Math.abs(Math.sin(time * 5.5)) * 0.05 - (carve?.flex ?? 0) * 0.065 * (1 - low * 0.6);
+  const breath = Math.sin(time * 5.2) * 0.012 * (1 - low) * (carve ? 0.25 : 1);
+  const high = 0.92 - low * (onBoard ? 0.4 : 0.36) + (carve ? carve.flex * 0.06 : -Math.abs(lean) * 0.14) - air * 0.16 - grab * 0.2 + breath + cheer * Math.abs(Math.sin(time * 5.5)) * 0.05;
   /** How far everything on the feet has swung out from the line. */
   const swung = vec(carve?.feet ?? 0, 0, 0);
   // On a board everything is turned sideways: the feet are along it, and the chest looks across.
@@ -131,14 +131,14 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
     if (onBoard) return vec(0, 0.02, s * 0.26 + sit * 0.36).applyQuaternion(tilt).add(swung);
     // The inner ski is a bit ahead, and the inner leg is bent more.
     const apart = 0.13 + low * 0.03 + Math.abs(lean) * 0.07 + wedge * 0.17;
-    const foot = vec(s * apart, 0, -s * lean * 0.16);
+    const foot = vec(s * apart, 0, -s * lean * 0.14);
     foot.y = Math.max(0, -s * sin * apart * 0.2) + hop * 0.12;
     foot.z -= hop * 0.24;
     if (sit) foot.lerp(vec(s * 0.13, 0.05 + Math.sin(time * 1.3 + s) * 0.015, 0.36), sit);
     if (s === kicker) foot.add(vec(s * 0.24 * skate, 0.09 * skate * Math.min(1, phase), -0.26 * skate));
     return foot.add(swung);
   });
-  const hip = vec(carve ? -carve.hips : -sin * high * 0.86, 0.1 + (carve ? 1 : cos) * high, 0).addScaledVector(front, (onBoard ? -0.09 - low * 0.15 : -0.12 - low * 0.18) + hop * 0.12);
+  const hip = vec(carve ? -carve.hips : -sin * high * 0.86, 0.1 + (carve ? Math.cos(carve.flex * MOST) : cos) * high, 0).addScaledVector(front, (onBoard ? -0.09 - low * 0.15 : -0.12 - low * 0.18) + hop * 0.12);
   hip.x -= kicker * skate * 0.07;
   if (sit) hip.lerp(vec(0, 0.55, -0.1), sit);
   // The upper body stays more upright than the legs, and looks downhill. Folding forward is shared: the hips tip a part of it, and the back rounds for the rest.

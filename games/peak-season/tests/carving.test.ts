@@ -15,23 +15,32 @@ function swap(rate = 60): Carve[] {
   return run(carver, 1.6, t => ({ edge: t < 0.8 ? 1 : -1, drift: t < 0.8 ? 0.25 : -0.25 }), rate);
 }
 const span = (list: number[]) => Math.max(...list) - Math.min(...list);
-const height = (carve: Carve) => solve({ gear: 'skis', low: 0.2, lean: carve.lean, carve }).hip.y;
 
 describe('Carving', () => {
-  it('keeps the hips calm while the feet swing', () => {
-    const all = swap();
-    const fastest = Math.max(...all.slice(1).map((c, i) => Math.abs(c.hips - all[i].hips) * 60));
-    expect(fastest).toBeLessThan(1.6);
-    expect(span(all.map(c => c.feet))).toBeGreaterThan(span(all.map(c => c.hips)) * 1.5);
-    expect(Math.max(...all.map(c => Math.abs(c.feet)))).toBeLessThanOrEqual(0.35);
+  /** How far the whole body tips, from the feet to the head, as an angle. Positive is to the right. */
+  const tipped = (carve: Carve) => {
+    const j = solve({ gear: 'skis', low: 0.2, lean: carve.lean, carve });
+    return Math.atan2((j.feet[0].at.x + j.feet[1].at.x) / 2 - j.head.x, j.head.y);
+  };
+  it('tips the whole body into the turn, which shows from behind', () => {
+    const deep = run(new Carver(), 1.2, () => ({ edge: 1, drift: 0.2 })).at(-1)!;
+    expect(tipped(deep)).toBeGreaterThan(0.55);
+    // The chest tips as well, but less than the legs.
+    expect(deep.lean - deep.upright).toBeGreaterThan(deep.lean * 0.4);
+    expect(deep.lean - deep.upright).toBeLessThan(deep.lean * 0.7);
   });
 
-  it('tips the legs, not the chest', () => {
+  it('answers the keys at once', () => {
+    const all = run(new Carver(), 1, () => ({ edge: 1, speed: 18 }));
+    const most = tipped(all.at(-1)!);
+    expect(tipped(all[14])).toBeGreaterThan(most * 0.45);
+    expect(tipped(all[23])).toBeGreaterThan(most * 0.75);
+  });
+
+  it('moves the hips into the turn more than the feet out of it', () => {
     const all = swap();
-    const legs = Math.max(...all.map(c => Math.abs(c.lean)));
-    expect(legs).toBeLessThanOrEqual(0.66);
-    expect(legs).toBeGreaterThan(0.5);
-    expect(Math.max(...all.map(c => Math.abs(c.lean - c.upright)))).toBeLessThan(legs * 0.45);
+    expect(span(all.map(c => c.hips))).toBeGreaterThan(span(all.map(c => c.feet)));
+    expect(Math.max(...all.map(c => Math.abs(c.feet)))).toBeLessThanOrEqual(0.35);
   });
 
   it('keeps the chest facing the way they go', () => {
@@ -42,10 +51,12 @@ describe('Carving', () => {
     expect(Math.abs(1.05 - braking.counter)).toBeLessThan(1.05 * 0.5);
   });
 
-  it('stands up between turns', () => {
-    const all = swap();
-    const crossing = all.findIndex((c, i) => i > 48 && c.lean < 0);
-    expect(height(all[crossing]) - height(all[47])).toBeGreaterThan(0.08);
+  it('does not pump up and down', () => {
+    // Quick taps, and holding a turn.
+    for (const now of [(t: number) => ({ edge: Math.floor(t / 0.2) % 2 ? 1 : -1 }), () => ({ edge: 1 })]) {
+      const all = run(new Carver(), 4, now).slice(120).map((carve, i) => solve({ gear: 'skis', low: 0.2, lean: carve.lean, carve, time: i / 60 }).hip.y);
+      expect(span(all)).toBeLessThan(0.05);
+    }
   });
 
   it('touches the snow with the inside pole once for each new turn', () => {
@@ -61,7 +72,7 @@ describe('Carving', () => {
 
   it('stays smooth when keys are tapped', () => {
     const all = run(new Carver(), 3, t => ({ edge: Math.floor(t / 0.08) % 2 ? 1 : -1 }));
-    for (let i = 1; i < all.length; i++) expect(Math.abs(all[i].lean - all[i - 1].lean)).toBeLessThan(0.06);
+    for (let i = 1; i < all.length; i++) expect(Math.abs(all[i].lean - all[i - 1].lean)).toBeLessThan(0.09);
   });
 
   it('moves arms and poles smoothly, whatever keys are pressed', () => {
@@ -78,7 +89,7 @@ describe('Carving', () => {
       const all = run(new Carver(), 3, t => ({ speed: 22, ...now(t) })).map(carve => solve({ gear: 'skis', low: 0.2, lean: carve.lean, carve }));
       expect(all.some((j, i) => i && j.hands[0].distanceTo(all[i - 1].hands[0]) > 0.001)).toBe(true);
       for (let i = 1; i < all.length; i++) for (const k of [0, 1]) {
-        expect(all[i].hands[k].distanceTo(all[i - 1].hands[k]), `hand in ${name} at ${i}`).toBeLessThan(0.05);
+        expect(all[i].hands[k].distanceTo(all[i - 1].hands[k]), `hand in ${name} at ${i}`).toBeLessThan(0.08);
         expect(all[i].grips[k]!.angleTo(all[i - 1].grips[k]!), `pole in ${name} at ${i}`).toBeLessThan(0.27);
       }
     }
@@ -102,7 +113,7 @@ describe('Carving', () => {
     run(carver, 1, () => ({ edge: 1 }));
     const after = carver.step({ ...at, edge: -1 }, 2);
     expect([after.lean, after.hips, after.feet, after.flex, after.counter, after.upright].every(Number.isFinite)).toBe(true);
-    expect(Math.abs(after.lean)).toBeLessThanOrEqual(0.66);
+    expect(Math.abs(after.lean)).toBeLessThanOrEqual(0.8);
   });
 
   it('keeps the feet close to the line near a gate', () => {
@@ -172,8 +183,8 @@ describe('Poses in a turn', () => {
     expect((j.feet[0].at.x + j.feet[1].at.x) / 2).toBeGreaterThan(0.1);
   });
 
-  it('keeps the shoulders level', () => {
+  it('keeps the shoulders more level than the legs', () => {
     const across = j.shoulders[1].clone().sub(j.shoulders[0]);
-    expect(Math.abs(Math.atan2(across.y, Math.hypot(across.x, across.z)))).toBeLessThan(right.lean * 0.45);
+    expect(Math.abs(Math.atan2(across.y, Math.hypot(across.x, across.z)))).toBeLessThan(right.lean * 0.7);
   });
 });

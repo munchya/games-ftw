@@ -62,6 +62,60 @@ export function trackPictures(): { color: THREE.DataTexture; high: THREE.DataTex
 /** Meters that white in the picture of heights is above gray. */
 export const HIGH = 0.08;
 
+/** Bumps on snow that nobody grooms: how many side by side and one after the other in one picture, and meters from the hollows to their tops. */
+const MOGULS = { across: 11, along: 22, high: 0.5 };
+const luck = (a: number, b: number): number => {
+  const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+/** The surface of a slope that many have skied, in meters above its hollows. `u` runs across and `v` along one picture, 0 to 1. `worn` 0: ruts and loose piles, 1: bumps. */
+export function rough(u: number, v: number, worn: number): number {
+  const turn = Math.PI * 2;
+  const ruts = (Math.sin(turn * (u * 23 + Math.sin(turn * v * 2) * 1.6)) * 0.4 + Math.sin(turn * (u * 31 - Math.sin(turn * v * 3 + 1) * 1.9)) * 0.35 + Math.sin(turn * (v * 17 + u * 9 + Math.sin(turn * u * 4) * 0.5)) * 0.25) * 0.075 + 0.075;
+  if (worn <= 0) return ruts;
+  const { across, along, high } = MOGULS;
+  const row = Math.floor(v * along);
+  let hollow = 1;
+  for (let r = row - 1; r <= row + 1; r++) {
+    const k = ((r % along) + along) % along;
+    const at = u * across - (k % 2) / 2;
+    for (let c = Math.floor(at) - 1; c <= Math.floor(at) + 1; c++) {
+      const n = ((c % across) + across) % across;
+      const [dx, dy] = [at - c - 0.5 - (luck(n, k) - 0.5) * 0.35, v * along - r - 0.5 - (luck(k, n + 9) - 0.5) * 0.3];
+      // Round on the upper side and cut off steeply below.
+      const far = Math.hypot(dx * 1.25, dy > 0 ? dy * 1.5 : dy);
+      // Neighbors melt into each other.
+      hollow *= 1 - (1 - smooth(0, 0.85, far)) * (0.75 + luck(n + 3, k + 5) * 0.25);
+    }
+  }
+  return ruts * (1 - worn * 0.75) + (1 - hollow) * worn * (high - 0.05);
+}
+/** Meters that white in the picture of `rough` is above black. */
+export const ROUGH = 0.55;
+/** What light needs to know about that surface, and the snow's color on it: scraped hollows are bluer, tops are white. */
+export function roughPictures(worn: number, [wide, long]: [number, number], alpha: number): { color: THREE.DataTexture; high: THREE.DataTexture } {
+  const [color, high] = [new Uint8Array(wide * long * 4), new Uint8Array(wide * long * 4)];
+  for (let y = 0; y < long; y++) for (let x = 0; x < wide; x++) {
+    const h = rough(x / wide, y / long, worn) / (worn > 0.5 ? 0.45 : 0.14);
+    const shade = Math.min(1, Math.max(0, 1 - h)) * (worn > 0.5 ? 1 : 0.6);
+    const o = (y * wide + x) * 4;
+    color.set([250 - shade * 74, 252 - shade * 52, 255 - shade * 20, alpha * 255], o);
+    high.fill(Math.min(255, Math.round((rough(x / wide, y / long, worn) / ROUGH) * 255)), o, o + 4);
+  }
+  const make = (data: Uint8Array, space: THREE.ColorSpace) => {
+    const texture = new THREE.DataTexture(data, wide, long);
+    texture.colorSpace = space;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = 16;
+    texture.needsUpdate = true;
+    return texture;
+  };
+  return { color: make(color, THREE.SRGBColorSpace), high: make(high, THREE.NoColorSpace) };
+}
+
 /** Steepness, as height by distance, at which snow starts to slide off, how much more it holds high up in the cold, and how much steeper it is until nothing is left. */
 const [HOLDS, COLD, GONE] = [0.78, 0.3, 0.5];
 /** How much snow covers the ground, from 0 for bare rock to 1. `steep` is height by distance, `high` from 0 in the valley to 1 on the peaks. */

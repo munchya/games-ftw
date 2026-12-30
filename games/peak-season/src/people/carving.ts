@@ -2,7 +2,7 @@ import type { GuestKind } from '../data/guests';
 
 /** How someone holds themselves in a turn. Everything is in meters and radians, and positive in a turn to the right. */
 export interface Carve {
-  /** Of the legs, at most 0.66. */
+  /** Of the legs, at most 0.8. */
   lean: number;
   /** How far the hips move from the line of travel into the turn. */
   hips: number;
@@ -12,7 +12,7 @@ export interface Carve {
   upright: number;
   /** How far the chest stays turned from the skis toward the way they go. */
   counter: number;
-  /** -1 standing tall between turns, 1 deep in the turn. */
+  /** How deep they stand, 0 to 1. Knees stay bent from one turn to the next, so the head keeps its height. */
   flex: number;
   /** The inside pole touching the snow: 1 is the right one. */
   plant: { side: -1 | 1; part: number; /** How much of this movement is left after a change of mind, 0 to 1. */ much: number } | null;
@@ -30,13 +30,15 @@ export interface Steering {
   gate: number;
 }
 
-const MOST = 0.66;
+export const MOST = 0.8;
 /** Meters from the feet to the hips, as far as leaning is concerned. */
 const LEGS = 0.8;
 /** Seconds the parts of the body take to follow: the feet lead, then the hips, then the chest. */
-const TAKES = { feet: 0.2, hips: 0.35, chest: 0.45 };
+const TAKES = { feet: 0.12, hips: 0.17, chest: 0.2 };
 /** Of the way between hips and feet, the part that the feet move. */
-const FEET = 0.65;
+const FEET = 0.35;
+/** How much of the legs' lean the chest takes on: it tips into the turn as well, but stays more upright. */
+const CHEST = 0.64;
 const GATE = { feet: 0.12, near: 6, far: 16 };
 /** Seconds that a pole touches the snow, and the least between two times. */
 const PLANT = { long: 0.42, pause: 0.45, fade: 0.25 };
@@ -67,7 +69,7 @@ class Spring {
   }
 }
 
-/** Turns steering into the movement of a skier: the legs swing from side to side under a quiet upper body. */
+/** Turns steering into the movement of a skier: the whole body tips into the turn, the legs more than the chest. */
 export class Carver {
   private readonly feet = new Spring(TAKES.feet);
   private readonly hips = new Spring(TAKES.hips);
@@ -93,7 +95,7 @@ export class Carver {
     feet.limit(room);
     hips.step(apart - out, seconds);
     const lean = Math.asin(Math.max(-1, Math.min(1, (feet.value + hips.value) / LEGS)));
-    roll.step(goal * 0.3, seconds);
+    roll.step(goal * CHEST, seconds);
     // Whoever slides backwards faces the other end of the skis' line, not over their own shoulder.
     const off = Math.asin(Math.max(-1, Math.min(1, Math.sin(drift))));
     counter.step(air ? 0 : Math.max(-TWIST, Math.min(TWIST, off * 0.75 + goal * 0.15)), seconds);
@@ -111,7 +113,7 @@ export class Carver {
     if (air || tucked || this.turning !== this.hand) this.much = Math.max(0, this.much - seconds / PLANT.fade);
     return {
       lean, hips: hips.value, feet: feet.value, upright: lean - roll.value, counter: counter.value,
-      flex: this.busy * (deep * 2 - 1),
+      flex: this.busy,
       plant: this.since < PLANT.long && this.much > 0 ? { side: this.hand, part: this.since / PLANT.long, much: this.much } : null,
     };
   }
@@ -120,8 +122,8 @@ export class Carver {
 /** How far the legs of others tip, and how much they use their poles. */
 const SKILL: Record<GuestKind, { lean: number; poles: boolean; quiet: number }> = {
   beginner: { lean: 0.13, poles: false, quiet: 0.2 },
-  regular: { lean: 0.42, poles: true, quiet: 0.55 },
-  expert: { lean: 0.62, poles: true, quiet: 0.7 },
+  regular: { lean: 0.48, poles: true, quiet: 0.45 },
+  expert: { lean: 0.7, poles: true, quiet: 0.5 },
 };
 const ROUND = Math.PI * 2;
 /** For people on a fixed path, who swing from side to side with the sine of `phase`; to the right is positive. `much` is how much of a turn it is, 0 to 1. */
@@ -138,6 +140,6 @@ export function carveAt(phase: number, much: number, skill: GuestKind): Carve {
   const begun = right >= 0 && right < 0.75 ? { side: 1 as const, part: right / 0.75, much: 1 } : left < 0.75 ? { side: -1 as const, part: left / 0.75, much: 1 } : null;
   return {
     lean, hips, feet, upright: lean * quiet, counter: (Math.cos(p) * 0.3 * quiet + lean * 0.15) * much,
-    flex: (Math.abs(Math.sin(p)) * 2 - 1) * much * (most / MOST), plant: poles && much > 0.3 ? begun : null,
+    flex: much * (most / MOST), plant: poles && much > 0.3 ? begun : null,
   };
 }

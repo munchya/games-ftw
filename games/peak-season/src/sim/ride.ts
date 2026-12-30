@@ -532,7 +532,7 @@ export class Ride {
         this.lift(rising + RIDE.jump);
         if (this.ramp > RIDE.step) this.takeOff(this);
       }
-      else if (!this.held && thrown > RIDE.stick && this.speed > 9 && this.fallen <= 0) this.lift(rising + (thrown - RIDE.stick) * 0.8);
+      else if (!this.held && thrown > RIDE.stick && this.speed > 9 && this.fallen <= 0) this.lift(rising + (thrown - RIDE.give) * 0.8);
       else {
         this.y = level;
         // Coming at a jump from the side is no way to be thrown into the sky.
@@ -563,7 +563,6 @@ export class Ride {
   private lift(up: number): void {
     this.air = true;
     this.vy = up;
-    this.y += 0.05;
   }
 
   private tumble(keep: number, reason: Ride['crash']['reason'], toward: number | null = null): void {

@@ -11,6 +11,7 @@ import { ABOVE } from './slopes';
 import { grained, sunlight } from './grain';
 import { HIGH, TRACKS, trackPictures } from './snow';
 import { onGround } from './strips';
+import { Steady } from './steady';
 import { dot } from './weather';
 import { dispose, SCALE } from './world';
 
@@ -143,6 +144,9 @@ export class RideView {
   private way = 0;
   private wide = 62;
   private started = false;
+  private readonly steady = new Steady();
+  /** How far the skis point down. */
+  private pitch = 0;
   /** The fall that is going on, and how many there have been. */
   private fall: { kind: FallKind; side: number; count: number; loose: Loose[] } | null = null;
   private lastFall: FallKind | null = null;
@@ -178,8 +182,8 @@ export class RideView {
     const { terrain } = this;
     const { x, z, heading, speed } = ride;
     const lift = this.lift(ride);
-    const shake = ride.air || ride.fallen > 0 ? 0 : (ride.ground.bumps * 0.09 + 0.012) * Math.min(1, speed / 14);
-    const y = ride.y + lift + Math.sin(ride.time * 37) * shake;
+    // Bumps are for the snow to show and the knees to take: nobody bobs up and down.
+    const y = ride.y + lift;
     // Stopping means turning the skis across.
     if (Math.abs(ride.edge) > 0.15) this.side = -Math.sign(ride.edge);
     const near = (rate: number) => 1 - Math.exp(-seconds * rate);
@@ -199,14 +203,17 @@ export class RideView {
       this.dig(ride, lift);
     }
     if (poles && poles.count > 0) this.tips -= (speed * seconds) / (LIFE / SCALE);
-const way = speed > 1 ? Math.atan2(ride.vx, ride.vz) : heading;
+    const way = speed > 1 ? Math.atan2(ride.vx, ride.vz) : heading;
     const drift = Math.atan2(Math.sin(way - heading - this.yaw), Math.cos(way - heading - this.yaw));
     // Skis that brake stand on their upper edges, so the body leans away from where it is going.
     const carve = (this.carve = this.carver.step({ edge: ride.braking ? -this.side * 0.7 : ride.edge, speed, drift: speed > 1 ? drift : 0, air: ride.air || ride.fallen > 0 || ride.onRail, tucked: ride.tucked, gate: this.gate }, seconds));
     const angle = heading + this.yaw;
     const d = 3;
     const slant = (a: number) => Math.atan2(terrain.height(x - Math.sin(a) * d, z - Math.cos(a) * d) - terrain.height(x + Math.sin(a) * d, z + Math.cos(a) * d), 2 * d);
-    const pitch = ride.air ? Math.max(-0.2, Math.min(0.5, -ride.vy * 0.03)) : ride.ramp > 0.2 ? -Math.atan2(ride.vy, Math.max(4, speed)) : slant(angle);
+    const slope = ride.air ? Math.max(-0.2, Math.min(0.5, -ride.vy * 0.03)) : ride.ramp > 0.2 ? -Math.atan2(ride.vy, Math.max(4, speed)) : slant(angle);
+    // The skis tip over an edge, they don't snap to another angle.
+    this.pitch = this.started ? this.pitch + (slope - this.pitch) * near(12) : slope;
+    const { pitch } = this;
     const sledge = this.gear === 'sledge';
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, sledge ? carve.lean * 0.4 : 0, 'YXZ'));
     const spot = new THREE.Vector3(x, y, z);
@@ -379,21 +386,19 @@ const way = speed > 1 ? Math.atan2(ride.vx, ride.vz) : heading;
     const lift = this.lift(ride);
     // Never inside the hill, not even with a ridge between the camera and the skier.
     const over = Math.max(...[0, 0.35, 0.7].map(f => terrain.height(from.x + fx * back * f, from.z + fz * back * f) + lift + 1.25 - f));
-    const eye = new THREE.Vector3(from.x, Math.max(ride.y + lift + 2.45 - fast * 0.4, over), from.z).multiplyScalar(SCALE);
+    const feet = ride.y + lift;
+    const view = this.steady.step({ y: feet, vy: ride.vy, above: Math.max(2.45 - fast * 0.4, over - feet) }, seconds);
+    this.eye.set(from.x, view.eye, from.z).multiplyScalar(SCALE);
     // It looks a little into the turn, so the skier moves across the picture instead of the world around them.
-    const into = ((this.carve?.lean ?? 0) / 0.66) * 1.5;
-    const aim = new THREE.Vector3(ride.x + fx * 7 - fz * into, ride.y + lift + 1.15 - Math.min(3.4, Math.max(-1.5, -ride.vy * 0.2)), ride.z + fz * 7 + fx * into).multiplyScalar(SCALE);
-    const near = this.started ? 1 - Math.exp(-seconds * 13) : 1;
-    // Sideways and ahead it stays with the skier; only bumps are smoothed away.
-    this.eye.set(eye.x, this.eye.y + (eye.y - this.eye.y) * near, eye.z);
-    this.aim.set(aim.x, this.aim.y + (aim.y - this.aim.y) * near, aim.z);
+    const into = ((this.carve?.lean ?? 0) / 0.8) * 1.2;
+    this.aim.set(ride.x + fx * 7 - fz * into, feet + 1.15 - view.down, ride.z + fz * 7 + fx * into).multiplyScalar(SCALE);
     // The faster, the wider the view, and the more the wind shakes it.
     this.wide += (60 + fast ** 1.15 * 36 - this.wide) * (this.started ? 1 - Math.exp(-seconds * 3) : 1);
     this.started = true;
     const tremble = fast * fast * (ride.air ? 0.2 : 1) * 0.0003 * (1 + ride.ground.bumps);
     const shaken = this.aim.clone().add(new THREE.Vector3(Math.sin(ride.time * 41), Math.sin(ride.time * 53 + 1), Math.sin(ride.time * 47 + 2)).multiplyScalar(tremble));
     this.rush(ride, fast);
-    return { eye: this.eye, aim: shaken, roll: ride.edge * Math.min(1, speed / 22) * 0.05, wide: this.wide };
+    return { eye: this.eye, aim: shaken, roll: ride.edge * Math.min(1, speed / 22) * 0.08, wide: this.wide };
   }
 
   private rush(ride: Ride, fast: number): void {
@@ -462,7 +467,7 @@ export class TrailView {
     geometry.setIndex(index);
     geometry.setDrawRange(0, 0);
     const pictures = trackPictures();
-    this.mesh = new THREE.Mesh(geometry, grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -5, polygonOffsetUnits: -5, map: pictures.color, bumpMap: pictures.high, bumpScale: HIGH * 5 * SCALE, roughness: 0.8 }), { name: 'trail', look: 'snow', patch: 0.75 }));
+    this.mesh = new THREE.Mesh(geometry, grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -5, polygonOffsetUnits: -5, map: pictures.color, bumpMap: pictures.high, bumpScale: HIGH * 1.5 * SCALE, roughness: 0.8 }), { name: 'trail', look: 'snow', patch: 0.75 }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
     this.group.add(this.mesh);
