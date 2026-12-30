@@ -34,6 +34,8 @@ export const isBuilding = (tool: Tool | null): tool is BuildingType => tool !== 
 const meters = (m: number): string => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
 /** What the price includes because of the land. */
 const also = (work: Work | null): string => (describeWork(work) ? ` (${describeWork(work)})` : '');
+/** Neighbors whose change is told one by one. */
+const TOLD = 3;
 const GOOD = 0x35a853;
 const POOR = 0xf07a1f;
 const tooShort = (problem: string | null) => problem?.startsWith('Too short') ?? false;
@@ -237,11 +239,18 @@ export class Tools {
     const { spot, nearby } = resort.spotAt(type, at);
     this.ring(at, radius, spot && spot.by < 0 ? POOR : GOOD, spot && spot.by !== 0 ? 5 : 1);
     const notes = spot ? [{ text: spot.by === 0 ? 'Ordinary spot' : `${spotName(spot.by)}: earns ${percent(spot.by)}`, good: spot.by >= 0 }, ...spot.reasons.map(r => ({ text: `${r.text} ${percent(r.by)}`, good: r.by > 0 }))] : [];
+    let told = 0;
+    const houses = resort.replaces(type, { at, turn });
+    if (houses > 0) notes.push({ text: `Replaces ${houses === 1 ? 'a small house' : `${houses} small houses`}, homes for ${houses * STREET.staff} staff`, good: false });
+    nearby.sort((a, b) => Math.abs(b.by) - Math.abs(a.by));
     for (const { id, at: next, by } of nearby) {
       const other = resort.buildings.find(b => b.id === id)!;
       this.ring(next, BUILDINGS[other.type].radius, by < 0 ? POOR : GOOD, 5);
-      notes.push({ text: `The ${other.name.toLowerCase()} next door then earns ${percent(by)}`, good: by > 0 });
+      if (told++ < TOLD) notes.push({ text: `The ${other.name.toLowerCase()} nearby then earns ${percent(by)}`, good: by > 0 });
     }
+    const [more, less] = [1, -1].map(way => nearby.slice(TOLD).filter(n => n.by * way > 0).length);
+    if (more > 0) notes.push({ text: `${more} more ${more === 1 ? 'place earns' : 'places earn'} more`, good: true });
+    if (less > 0) notes.push({ text: `${less} more ${less === 1 ? 'place earns' : 'places earn'} less`, good: false });
     this.hint = { text: `${name}, ${euros(resort.buildingCost(type, work))}${also(work)}. Click to build.`, bad: false, notes };
   }
 

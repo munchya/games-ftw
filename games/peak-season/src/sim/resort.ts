@@ -14,6 +14,7 @@ import { STREET } from '../data/street';
 import { NORDIC, TRAIL } from '../data/trail';
 import { VillageArea } from './area';
 import { type BuildingPlan, planBuilding } from './building';
+import { OLD_HOUSE } from '../data/footprints';
 import { ROLE_NAMES, type Role, ROLES, type Skill } from '../data/crew';
 import { CHALLENGES } from '../data/challenges';
 import { type ChallengeState, judge, mountainFor } from './challenge';
@@ -28,7 +29,7 @@ import { fits, fullness, pressure } from './crowding';
 import { GOALS } from './goals';
 import { Groups, type SavedGroups } from './groups';
 import { EVENING_OUT, type GroupId, GROUPS, PICKY } from '../data/groups';
-import { changesNearby, isRated, rateSpot, type Spot } from './spots';
+import { changesNearby, isRated, kindsAround, rateSpot, type Spot } from './spots';
 import { tonight } from './grooming';
 import { type Land, pointsOf, type Work } from './land';
 import { liftClash, type LiftPlan, planLift } from './lift';
@@ -36,7 +37,7 @@ import { buildNetwork, closest, type Edge, type Lift, type Network, type Routes,
 import { above, type PowderLine, powderLines, slideFrom } from './powder';
 import { lotsAlong, neededFor, type OwnStreet, planStreet, type StreetPlan, withStreets } from './lanes';
 import { type Layout, layoutOf, type Lot, standingOf } from './layout';
-import { boxOf, overlap } from './footprint';
+import { boxAt, boxOf, overlap } from './footprint';
 import { findRoad, wayOut } from './road';
 import { along, type PathPoint, planSlope, type SlopePlan, smoothPath } from './slope';
 import { type Memory, remember } from './stories';
@@ -399,6 +400,8 @@ export class Resort {
   readonly groups: Groups;
   /** How good the place of each building is, by its id. */
   private spots = new Map<number, Spot>();
+  /** How many different places are on the street of each building. */
+  private kinds = new Map<number, number>();
   private readonly trips = new WeakMap<Guest, Trip>();
   private readonly strolls = new WeakMap<Guest, Stroll>();
   private around: { version: number; standing: Set<Lot>; walks: Walks | null } | null = null;
@@ -599,7 +602,19 @@ export class Resort {
   }
 
   get staff(): { used: number; room: number } {
-    return { used: this.sum('staff'), room: BASICS.staff + this.count('housing') * ADDS.staff };
+    return { used: this.sum('staff'), room: BASICS.staff + this.count('housing') * ADDS.staff + this.homesUp() * STREET.staff };
+  }
+  /** Small houses that stand along the player's streets, where staff live. Only those of one street with `id`. */
+  homesUp(id?: number): number {
+    if (this.streets.length === 0) return 0;
+    const { standing } = this;
+    return this.streets.reduce((sum, s) => sum + (id === undefined || s.id === id ? s.lots.reduce((n, l) => n + (standing.has(l) ? 1 : 0), 0) : 0), 0);
+  }
+  /** How many of them a building would replace. */
+  replaces(type: BuildingType, { at, turn }: Pick<BuildingPlan, 'at' | 'turn'>): number {
+    const box = boxOf({ type, style: this.nextStyle(type), at, turn });
+    const { standing } = this;
+    return this.streets.reduce((sum, s) => sum + s.lots.filter(l => standing.has(l) && overlap(box, boxAt(OLD_HOUSE, l.at, l.turn), 1)).length, 0);
   }
 
   get power(): { used: number; room: number } {
@@ -748,13 +763,15 @@ export class Resort {
     const { staff, power } = BUILDINGS[type];
     // Housing and power stations have to stay possible when staff or power has run out.
     const needs = type === 'housing' || type === 'power' ? [0, 0] : [staff, power];
-    return { ...plan, problem: plan.problem ?? this.refusal(this.buildingCost(type, plan.work), needs[0], needs[1]) };
+    // Those who lived in small houses there need another home.
+    const homeless = needs[0] > 0 && !plan.problem ? this.replaces(type, plan) * STREET.staff : 0;
+    return { ...plan, problem: plan.problem ?? this.refusal(this.buildingCost(type, plan.work), needs[0] + homeless, needs[1]) };
   }
 
   /** How good a place would be for a building, and what that changes for its neighbors. */
   spotAt(type: BuildingType, at: Point): { spot: Spot | null; nearby: { id: number; at: Point; by: number }[] } {
     const { harm } = this.business.mode;
-    return { spot: isRated(type) ? rateSpot(type, at, this, harm) : null, nearby: changesNearby(type, at, this, harm) };
+    return { spot: isRated(type) ? rateSpot(type, at, this, harm, undefined, this.nextStyle(type)) : null, nearby: changesNearby(type, at, this, harm, this.nextStyle(type)) };
   }
 
   /** How good the place of a building is, or null if that doesn't matter for it. */
@@ -763,7 +780,17 @@ export class Resort {
   }
 
   private rateSpots(): void {
-    this.spots = new Map(this.buildings.filter(b => isRated(b.type)).map(b => [b.id, rateSpot(b.type, b.at, this, this.business.mode.harm, b.id)]));
+    this.spots = new Map(this.buildings.filter(b => isRated(b.type)).map(b => [b.id, rateSpot(b.type, b.at, this, this.business.mode.harm, b.id, b.style)]));
+    this.kinds = new Map(this.buildings.map(b => [b.id, kindsAround(b.type, b.at, this, b.id, b.style)]));
+  }
+  /** The most different places there are together on any street. */
+  get liveliest(): number {
+    return Math.max(0, ...this.kinds.values());
+  }
+  /** The same for one of the player's streets. */
+  livelyOf(id: number): number {
+    const path = this.streets.find(s => s.id === id)?.path;
+    return path ? Math.max(0, ...this.buildings.map(b => kindsAround(b.type, b.at, this, b.id, b.style, path))) : 0;
   }
 
   addLift(type: LiftType, a: Point, b: Point): LiftPlan {
@@ -1206,6 +1233,7 @@ export class Resort {
     if (type === 'housing' && this.staff.used - mine!.staff > this.staff.room - ADDS.staff) return 'Your staff still live here';
     if (type === 'power' && this.power.used > this.power.room - ADDS.power) return 'The resort needs its electricity';
     const street = this.streets.find(s => s.id === id);
+    if (street && this.staff.used > this.staff.room - this.homesUp(street.id) * STREET.staff) return neededFor(street, this.streets, this) ?? (this.homesUp(street.id) > 0 ? 'Your staff still live here' : null);
     return street ? neededFor(street, this.streets, this) : null;
   }
 

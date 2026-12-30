@@ -37,6 +37,8 @@ import { ResortPanel, running } from './status';
 import { isBuilding, type Tool, type Tools } from './tools';
 import { type Peek, PeekView } from './peek';
 import { TravelPanel } from './travel';
+import { LIVELY } from '../data/spots';
+import { STREET } from '../data/street';
 import { HEIGHT_COLORS } from '../view/world';
 import { fullness } from '../sim/crowding';
 import { UsagePanel } from './usage';
@@ -232,7 +234,7 @@ export class Hud {
         const { name, hint, staff, power } = BUILDINGS[type];
         this.card(row, type, name, hint, staff, power, () => resort.buildingCost(type));
       }
-      if (shelf === 'streets') this.card(row, 'street', 'Street', 'Longer streets, with room for more buildings', 0, 0, () => resort.streetCost({ length: 100 }), ' for 100 m');
+      if (shelf === 'streets') this.card(row, 'street', 'Street', 'Different places on one street all earn more', 0, 0, () => resort.streetCost({ length: 100 }), ' for 100 m');
     }
     this.panel = new MoneyPanel(resort, () => this.open(null));
 
@@ -434,7 +436,7 @@ export class Hud {
   private card(shelf: HTMLElement, tool: Exclude<Tool, 'slope'>, name: string, hint: string, staff: number, power: number, cost: () => number, per = ''): void {
     const card = button('', () => (isBuilding(tool) && this.resort.groups.lockedBy(tool) ? this.open('groups') : this.choose(tool)), 'card');
     const price = el('b');
-    const needs = tool === 'street' ? 'Small houses move in beside it' : tool === 'housing' || tool === 'power' ? '' : `${staff} staff, ${power} kW`;
+    const needs = tool === 'street' ? 'Small houses are homes for staff' : tool === 'housing' || tool === 'power' ? '' : `${staff} staff, ${power} kW`;
     const note = el('small', '', needs);
     card.append(photo(tool), price, el('strong', '', name), el('span', '', hint), note);
     this.cards.push({ tool, card, price, note, needs, cost });
@@ -745,6 +747,8 @@ export class Hud {
     let pic: Pic = 'skier';
     let title = '';
     let note = '';
+    /** Whether the note is only a tip. */
+    let tip = false;
     let mark = '';
     const week = (id: number) => {
       const item = resort.business.lastItems.get(id);
@@ -823,6 +827,12 @@ export class Hud {
       heads.push(['Long', `${Math.round(street.length)} m`], ['Small houses', `${homes}`]);
       const more = street.lots.length - street.homes;
       if (more > 0) heads.push(['On the way', `${more}`]);
+      heads.push(['Staff homes', `${homes * STREET.staff}`]);
+      const kinds = resort.livelyOf(street.id);
+      const bonus = Math.min(LIVELY.most, Math.max(0, kinds - 1) * LIVELY.each);
+      facts.push(['Different places', `${kinds}`], ['They earn', bonus > 0 ? percent(bonus) : 'nothing extra yet']);
+      tip = !note && bonus < LIVELY.most;
+      if (tip) note = 'Every new kind of place, like a bar or a ski rental, makes all of them on this street earn more.';
       note = resort.keepReason(street.id) ?? '';
     } else if (selected) {
       const { farewell } = resort;
@@ -911,7 +921,7 @@ export class Hud {
     if (isGuest) this.details.open = true;
     setText(this.note, note);
     this.note.hidden = !note;
-    this.note.classList.toggle('problem', !('guest' in selected));
+    this.note.classList.toggle('problem', !('guest' in selected) && !tip);
     const id = this.selectedId;
     this.removeButton.hidden = id === null;
     if (id !== null) {

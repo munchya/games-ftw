@@ -12,6 +12,8 @@ export const STREET = {
   perMeter: 600,
   /** Weeks until all houses beside it stand. */
   weeks: 4,
+  /** Staff who live in each of them. */
+  staff: 6,
   /** Meters of village around it. */
   grows: 110,
 };

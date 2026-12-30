@@ -21,3 +21,12 @@ themselves (no control over where), a square that brings its own streets (needs 
 
 **Technical:** `resort.streets` holds what was built; `resort.layout` is the old plan plus these, so everything that reads the layout (rows of
 buildings, walking, night life, trees) follows. Rules in `src/sim/lanes.ts`, numbers in `src/data/street.ts`. Older saves have no streets.
+
+## Why build them (added after the player asked)
+
+- **Lively streets:** each different kind of place (hotel, restaurant, fine dining, bar, ski rental, ski school, spa) on the same street, within 250 m,
+  beyond the first makes them all earn 5% more, up to 20%. Counts on every street, old or new, as part of "good spots".
+- **Staff homes:** every small house along a new street has room for 6 staff. Building over them needs room elsewhere.
+- **Goal:** 4 different places on one street, 80,000 euros.
+- **Too far out:** more than 400 m from the square and not along any street costs restaurants, bars and fine dining 25%, ski rentals and schools 20%,
+  hotels and spas 15%. Private chalets like it quiet, and mountain huts belong up there, so nothing changes for them.

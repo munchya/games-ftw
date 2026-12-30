@@ -89,6 +89,7 @@ const CHAPTERS: { name: string; body(): HTMLElement[] }[] = [
         ['housing', 'No staff left', 'Staff housing'],
         ['power', 'No electricity left', 'Power station'],
         ['familyHotel', 'Little money', 'Fair pass price, more hotels'],
+        ['street', 'Places earn too little', 'Different places on one street'],
       ]),
     ],
   },

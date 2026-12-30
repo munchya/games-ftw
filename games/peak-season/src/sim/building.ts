@@ -91,8 +91,30 @@ export const linesOf = ({ layout, road, land }: Pick<Surroundings, 'layout' | 'r
   ...(land ? lanesOf(land) : []),
 ];
 
+/** How far a front may be from the side of a street and still be on it. */
+const ON = 12;
+const found = new WeakMap<Layout, { road: PathPoint[]; land: Land | null; places: Map<string, { path: PathPoint[]; at: number }[]> }>();
+/** The streets a building stands on, two at a corner, and where along them. */
+export function streetsOf(type: BuildingType, at: Point, around: Pick<Surroundings, 'layout' | 'road' | 'land'>, style = 0): { path: PathPoint[]; at: number }[] {
+  const { layout, road, land } = around;
+  let known = found.get(layout);
+  // The player points at many places while choosing one.
+  if (!known || known.road !== road || known.land !== land || known.places.size > 5000) found.set(layout, (known = { road, land, places: new Map() }));
+  const key = `${type}${style},${at.x},${at.z}`;
+  let places = known.places.get(key);
+  if (!places) {
+    const front = footprintOf(type, style)[3];
+    places = linesNear(at, 90, around).flatMap(({ path, front: side }) => {
+      const near = closest(path, at);
+      return near.away - side - front < ON ? [{ path, at: near.at }] : [];
+    });
+    known.places.set(key, places);
+  }
+  return places;
+}
+
 /** Everything a building near a spot can stand along. */
-function linesNear(at: Point, room: number, { layout, road, land }: Surroundings): Line[] {
+function linesNear(at: Point, room: number, { layout, road, land }: Pick<Surroundings, 'layout' | 'road' | 'land'>): Line[] {
   const lanes = land ? lanesOf(land).filter(({ min, max }) => at.x > min.x - room && at.x < max.x + room && at.z > min.z - room && at.z < max.z + room) : [];
   return [...layout.streets.map(({ path, half }) => ({ path, front: half })), { path: road, front: FRONT }, ...lanes];
 }

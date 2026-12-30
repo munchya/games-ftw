@@ -107,17 +107,17 @@ test('every new building comes with exactly one group', () => {
 
 test('what stands nearby decides how good a spot is', () => {
   const resort = open();
-  const [far, close] = [{ x: 1700, z: 3300 }, { x: 2210, z: 2960 }];
+  const [far, close] = [{ x: 1730, z: 3270 }, { x: 2210, z: 2960 }];
   expect(rateSpot('budgetHotel', far, resort)).toEqual({ by: 0, reasons: [] });
   const good = rateSpot('budgetHotel', close, resort);
   expect(good.by).toBeGreaterThan(0.15);
   expect(good.reasons.map(r => r.text)).toContain('Right by a slope');
-  build(resort, 'power', 1790, 3300);
+  build(resort, 'power', 1820, 3270);
   expect(rateSpot('budgetHotel', far, resort).by).toBeCloseTo(-0.15);
   expect(rateSpot('budgetHotel', far, resort, 0.5).by).toBeCloseTo(-0.075);
   // Building something shows what it does to its neighbors.
-  expect(build(resort, 'budgetHotel', 1700, 3300)).toBeNull();
-  const { spot, nearby } = resort.spotAt('groomer', { x: 1700, z: 3380 });
+  expect(build(resort, 'budgetHotel', 1730, 3270)).toBeNull();
+  const { spot, nearby } = resort.spotAt('groomer', { x: 1730, z: 3350 });
   expect(spot).toBeNull();
   expect(nearby).toHaveLength(1);
   expect(nearby[0].by).toBeCloseTo(-0.1);

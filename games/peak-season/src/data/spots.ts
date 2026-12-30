@@ -47,3 +47,20 @@ export const SPOT_RULES: SpotRule[] = [
 export const SPOT = { least: -0.4, most: 0.6 };
 /** A great view: in this many of 16 directions the ground `away` meters farther is at least `drop` meters lower. */
 export const VIEW = { away: 500, drop: 50, ways: 7 };
+
+/** Streets with different kinds of places on them earn more. All hotels are one kind; what guests don't visit doesn't count. */
+export const LIVELY = {
+  kinds: { budgetHotel: 'hotel', familyHotel: 'hotel', luxuryHotel: 'hotel', chalets: 'hotel', restaurant: 'restaurant', fine: 'fine', bar: 'bar', rental: 'rental', school: 'school', spa: 'spa' } as Partial<Record<BuildingType, string>>,
+  /** Meters along the street that belong together. */
+  within: 250,
+  /** For every kind after the first, up to so much. */
+  each: 0.05,
+  most: 0.2,
+  text: 'Lively street',
+};
+/** Places this many meters from the square that are on no street. Chalets want it quiet, and huts belong on the mountain. */
+export const FAR_OUT = {
+  from: 400,
+  by: { restaurant: -0.25, fine: -0.25, bar: -0.25, rental: -0.2, school: -0.2, spa: -0.15, budgetHotel: -0.15, familyHotel: -0.15, luxuryHotel: -0.15 } as Partial<Record<BuildingType, number>>,
+  text: 'Far from the square, on no street',
+};

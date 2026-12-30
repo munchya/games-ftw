@@ -1,4 +1,5 @@
 import { groomingRoom } from '../sim/grooming';
+import { STREET } from '../data/street';
 import { SLOPE_WIDTH } from '../data/slopes';
 import { SNOW } from '../data/weather';
 import { BUILDINGS, type BuildingType, HOTELS } from '../data/buildings';
@@ -55,7 +56,7 @@ const SPECS: Spec[] = [
     read: resort => {
       const { used, room } = resort.staff;
       const wage = RUNNING.wage * SERVICE[resort.business.prices.service].wages;
-      return { used, room, text: `${used} of ${room} taken`, note: `Wages ${euros(used * wage)} a week.` };
+      return { used, room, text: `${used} of ${room} taken`, note: `Wages ${euros(used * wage)} a week.${resort.homesUp() > 0 ? ` ${resort.homesUp() * STREET.staff} live in small houses on your streets.` : ''}` };
     },
   },
   {

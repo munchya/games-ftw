@@ -28,12 +28,15 @@ The game has its own guide for new players: **New here?** on the start screen, a
 - **Streets**, the last tab under Buildings, make the village longer. Click a street, a road or the square, then along the way, and click the
   end again to build. A street is 60 to 500 m long and climbs at most 22%. The orange line moves out around it, buildings line up along
   it, and small houses move in over four weeks. They make way when you build there. Click a street to see it or remove it.
+  Different kinds of places on one street (hotel, restaurant, fine dining, bar, ski rental, school, spa) make each other earn more: 5% for every
+  kind after the first, up to 20%. Each small house is a home for 6 staff.
 - **Guests** (the people at the top, or G) come in groups: weekenders, families, sport skiers, luxury guests and celebrities. Give one
   group all it needs, and the next one comes and lets you build something new, like a bar, a spa, fine dining or private chalets. Word
   needs four weeks to get around. A group that misses something never leaves, but fewer of them come.
   Celebrities are easy to find: they wear gold under a golden star, and photographers follow them with flashing cameras.
 - **Good spots** earn more, bad ones less. While you place a building, the mouse says why: a hotel right by a slope, a hut with a great
   view, or a loud bar next to a luxury hotel. Green and orange rings show which neighbors gain or lose.
+  More than 400 m from the square and on no street, most places earn 15 to 25% less. A street to the door makes up for it.
 - **Money** has the ski pass price, room and food prices, service, loans, advertising and the weekly report.
 - **Resort** shows how much electricity, staff housing, beds, tables and grooming is used. A red dot means something is
   running short.
