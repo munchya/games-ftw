@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { MountainId } from '../src/data/mountains';
+import { SLOPE_WIDTH } from '../src/data/slopes';
 import { TRAIL } from '../src/data/trail';
+import { GOALS } from '../src/sim/goals';
+import { tonight } from '../src/sim/grooming';
 import { workAlong } from '../src/sim/land';
+import { Resort, type Saved, STEP } from '../src/sim/resort';
 import { distance, type Point } from '../src/sim/terrain';
 import { planTrail } from '../src/sim/trail';
-import { ramp, real } from './helpers';
+import { made, ramp, real } from './helpers';
 import { LOOPS } from './trails';
 
 const mountains = Object.keys(LOOPS) as MountainId[];
@@ -82,5 +86,175 @@ describe('planning a trail', () => {
     const plan = planTrail(terrain, around(260, 200, 4820, 4900), anywhere, land);
     expect(plan.problem).toBeNull();
     expect(workAlong(land, plan.path, plan.width).problem).toBe('A lake is in the way');
+  });
+});
+
+const village = { x: 2000, z: 3000 };
+/** A mountain in the north, and gentle ground around the village and south of it. */
+const valley = () => made((_x, z) => 1000 + (5000 - z) * 0.03 + Math.max(0, 3000 - z) * 0.17);
+const loop = around(500, -500, 2060, 3060);
+function rich(terrain = valley()): Resort {
+  const resort = new Resort(terrain, village, 4);
+  resort.business.money = 1e8;
+  return resort;
+}
+function withLift(resort = rich()): Resort {
+  expect(resort.addLift('chair', { x: 2000, z: 2900 }, { x: 2000, z: 1900 }).problem).toBeNull();
+  expect(resort.addSlope([{ x: 2040, z: 1900 }, { x: 2400, z: 2500 }, { x: 2100, z: 2950 }]).problem).toBeNull();
+  return resort;
+}
+function withTrail(resort = rich()): Resort {
+  expect(resort.addTrail(loop).problem).toBeNull();
+  return resort;
+}
+
+describe('trails of a resort', () => {
+  it('are bought and get a name', () => {
+    const resort = rich();
+    const before = resort.business.money;
+    const plan = resort.addTrail(loop);
+    expect(resort.trails).toHaveLength(1);
+    expect(resort.trails[0]).toMatchObject({ name: 'Trail 1', use: 'trail', width: TRAIL.width, climb: plan.climb, runs: [0], worn: 0 });
+    expect(before - resort.business.money).toBe(resort.trailCost(plan));
+    expect(resort.slopes).toHaveLength(0);
+    expect(resort.runOf(resort.trails[0].id)).toBe(resort.trails[0]);
+    resort.business.money = 10;
+    expect(resort.planTrail(around(-500, -500, 1940, 3060)).problem).toBe('Not enough money');
+  });
+
+  it('cost less than a slope of the same length', () => {
+    const resort = rich();
+    const plan = resort.planTrail(loop);
+    expect(resort.trailCost(plan)).toBeLessThan(resort.slopeCost({ ...plan, width: SLOPE_WIDTH }) / 2);
+    const work = { problem: null, forest: 0, scree: 0, roads: 1, streams: 1 };
+    const more = (cost: (w: typeof work | null) => number) => cost(work) - cost(null);
+    expect(more(w => resort.trailCost({ ...plan, work: w })) / more(w => resort.slopeCost({ ...plan, work: w }))).toBeCloseTo(TRAIL.crossing, 1);
+  });
+
+  it('change nothing for lifts, slopes and their guests', () => {
+    const look = (r: Resort) => JSON.stringify([r.network.routes.regular.from.map(e => e.length), r.network.places, r.demand, r.fairPass, r.patrolled, [...r.network.problems]]);
+    const resort = withLift();
+    const before = look(resort);
+    withTrail(resort);
+    expect(look(resort)).toBe(before);
+  });
+
+  it('are saved and come back', () => {
+    const resort = withTrail(withLift());
+    const [trail] = resort.trails;
+    trail.wear[3] = trail.worn = 0.5;
+    trail.name = 'Forest trail';
+    trail.runs = [7, 3];
+    trail.cups = { 'slalom-village': { rank: 2, winter: 1, paid: 1000, now: 2 } };
+    trail.best = { slalom: { time: 50, rate: 8 } as never };
+    const saved = JSON.parse(JSON.stringify(resort.save())) as Saved;
+    const again = Resort.load(valley(), village, 4, saved);
+    expect(again.trails[0]).toMatchObject({ id: trail.id, name: 'Forest trail', runs: [7, 3], cups: trail.cups, best: trail.best, length: trail.length, climb: trail.climb, use: 'trail' });
+    expect(again.trails[0].wear).toEqual(trail.wear);
+    expect(JSON.parse(JSON.stringify(again.save()))).toEqual(saved);
+    // What comes next gets a number and a name of its own.
+    again.addTrail(around(-500, -500, 1940, 3060));
+    expect(again.trails[1].name).toBe('Trail 2');
+    expect(again.trails[1].id).toBeGreaterThan(trail.id);
+  });
+
+  it('are missing in older saves, which open as they were', () => {
+    const resort = withLift();
+    for (let i = 0; i < 20 / STEP; i++) resort.step();
+    const saved = JSON.parse(JSON.stringify(resort.save())) as Saved;
+    const old = JSON.parse(JSON.stringify(saved)) as Saved;
+    delete old.trails;
+    delete old.built.trails;
+    delete old.seasonStart!.trails;
+    delete old.seasonStart!.built.trails;
+    const again = Resort.load(valley(), village, 4, old);
+    expect(again.trails).toEqual([]);
+    const { seasonStart: _, ...now } = JSON.parse(JSON.stringify(again.save())) as Saved;
+    const { seasonStart: __, ...then } = saved;
+    expect(now).toEqual(then);
+  });
+
+  it('are groomed at night, with an eighth to a fifth of the work of a slope', () => {
+    const resort = withTrail();
+    const [trail] = resort.trails;
+    resort.ruin(trail, 0.8);
+    expect(tonight(resort)).toEqual([{ slope: trail, until: 0 }]);
+    // A long one, because prices are rounded.
+    const km = (width: number) => resort.groomCost({ length: 100_000, width }) - resort.groomCost({ length: 0, width });
+    const [share, slope] = [km(trail.width), km(SLOPE_WIDTH)];
+    expect(share / slope).toBeGreaterThan(1 / 8);
+    expect(share / slope).toBeLessThan(1 / 5);
+    resort.groomAll();
+    expect(trail.worn).toBe(0);
+    resort.ruin(trail, 0.8);
+    expect(resort.groomNow(trail.id)).toBeNull();
+    expect(trail.worn).toBe(0);
+  });
+
+  it('lose their snow at their lowest point first', () => {
+    const resort = withTrail();
+    // This one stays as high as the village.
+    expect(resort.addTrail(around(-450, 100, 1940, 3060)).problem).toBeNull();
+    const [low, high] = resort.trails;
+    const { weather, terrain } = resort;
+    const lowest = Math.min(...low.path.map(p => terrain.height(p.x, p.z)));
+    expect(resort.snowOn(low)).toBeCloseTo(weather.depthAt(lowest), 6);
+    expect(lowest).toBeLessThan(terrain.height(low.path[0].x, low.path[0].z) - 10);
+    expect(resort.snowOn(low)).toBeLessThan(resort.snowOn(high));
+  });
+
+  it('are sold for half their price', () => {
+    const resort = withTrail();
+    const { money } = resort.business;
+    const [{ id, price }] = resort.trails;
+    expect(resort.remove(id)).toBe(true);
+    expect(resort.trails).toHaveLength(0);
+    expect(resort.business.money - money).toBe(price / 2);
+  });
+
+  it('cost something every week, for their size', () => {
+    const resort = rich();
+    const week = (r: Resort) => r.save().business && (r as unknown as { running: { id: number; upkeep: number }[] }).running.find(x => x.id === r.trails[0]?.id)?.upkeep;
+    withTrail(resort);
+    expect(week(resort)).toBeGreaterThan(0);
+  });
+
+  it('keep their place', () => {
+    const resort = withTrail();
+    expect(resort.planBuilding('rental', { x: 2160, z: 3062 }).problem).toBe('A trail is in the way');
+    // A slope may cross them, but not take their place.
+    const down = (list: [number, number][]) => resort.planSlope(points(list)).problem;
+    expect(down([[2300, 2900], [2310, 3300]])).toBeNull();
+    expect(down([[2300, 2900], [2550, 3080], [2562, 3400]])).toBe('A trail is in the way');
+    expect(resort.planTrail(around(500, -500, 2060, 3064)).problem).toBe('A trail is in the way');
+  });
+
+  it('do not run along a slope', () => {
+    const resort = rich();
+    expect(resort.addSlope([{ x: 2300, z: 2900 }, { x: 2310, z: 3500 }]).problem).toBeNull();
+    expect(resort.planTrail(around(500, -300, 2060, 3060)).problem).toBeNull();
+    expect(resort.planTrail(around(240, -500, 2060, 3060)).problem).toBe('A slope is in the way');
+  });
+
+  it('are worn by whoever is on them, and new snow covers that', () => {
+    const resort = withTrail();
+    const [trail] = resort.trails;
+    resort.ruin(trail, 0.5);
+    resort.weather.sky = 'snow';
+    (resort as unknown as { snowfall(s: number): void }).snowfall(5);
+    expect(trail.worn).toBeLessThan(0.5);
+  });
+
+  it('are a goal, and their medals count', () => {
+    const resort = rich();
+    const goal = GOALS.find(g => g.id === 'trail')!;
+    expect(goal).toMatchObject({ name: 'Open a cross-country trail', reward: 60_000 });
+    expect(goal.have(resort)).toBeLessThan(goal.want);
+    withTrail(resort);
+    expect(goal.have(resort)).toBe(goal.want);
+    expect(resort.unlocked('national')).toBe(false);
+    resort.trails[0].cups = { 'slalom-village': { rank: 1, winter: 1, paid: 1 } };
+    expect(resort.medals).toEqual([1, 0, 0]);
+    expect(resort.unlocked('national')).toBe(true);
   });
 });

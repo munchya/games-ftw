@@ -23,6 +23,7 @@ interface Surroundings {
   land: Land | null;
   lifts: readonly Lift[];
   slopes: readonly Slope[];
+  trails?: readonly Slope[];
   buildings: readonly { type: BuildingType; at: Point }[];
   network: Network;
   road: PathPoint[];
@@ -33,7 +34,7 @@ interface Surroundings {
 /** Plans a building; its front faces the village, or downhill on the mountain. */
 export function planBuilding(terrain: Terrain, type: BuildingType, at: Point, around: Surroundings): BuildingPlan {
   const { radius, where } = BUILDINGS[type];
-  const { village, area, lifts, slopes, buildings, network, road, rail, land, mountain } = around;
+  const { village, area, lifts, slopes, trails = [], buildings, network, road, rail, land, mountain } = around;
   const d = terrain.cell;
   const downhill = Math.atan2(terrain.height(at.x - d, at.z) - terrain.height(at.x + d, at.z), terrain.height(at.x, at.z - d) - terrain.height(at.x, at.z + d));
   const turn = where === 'village' ? Math.atan2(village.x - at.x, village.z - at.z) : downhill;
@@ -50,6 +51,7 @@ export function planBuilding(terrain: Terrain, type: BuildingType, at: Point, ar
   else if (inTheWay(road, 8)) problem = 'The road is here';
   else if (rail && inTheWay(rail, 6)) problem = 'The railway is here';
   else if (slopes.some(s => inTheWay(s.path, s.width / 2))) problem = 'A slope is in the way';
+  else if (trails.some(t => inTheWay(t.path, t.width / 2))) problem = 'A trail is in the way';
   else if (lifts.some(l => inTheWay([{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }], 10))) problem = 'A lift is in the way';
   else if (work?.problem) problem = work.problem;
   return { type, at, turn, problem, work };

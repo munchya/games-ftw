@@ -12,6 +12,12 @@ export const TRAIL = {
   closes: 60,
   /** Bridges and pipes for something this narrow cost this part of what a slope pays. */
   crossing: 0.3,
+  /** Two parts may be next to each other, or on a slope, for this many meters: plenty to cross it. */
+  touch: 60,
+  /** Parts of the same trail only count as two when they are this far apart along it. */
+  apart: 90,
+  /** Meters each skier needs to feel free. */
+  room: 45,
   costPerMeter: 45,
   /** How fast skiers wear it out, compared with a slope. */
   wear: 0.5,

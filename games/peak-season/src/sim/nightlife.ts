@@ -61,8 +61,8 @@ export function climb(terrain: Terrain, p: Point, room: number): number {
 }
 
 /** Tells whether a place is clear of everything the player built. */
-export function unbuilt({ buildings, lifts, slopes, road, rail }: Resort): (p: Point, room: number, own?: number) => boolean {
-  const paths = [...slopes.map(s => ({ path: s.path, room: s.width / 2 })), ...lifts.map(l => ({ path: [{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }], room: 6 })), { path: road.filter(p => p.at > 40), room: 8 }, ...(rail ? [{ path: rail, room: 8 }] : [])];
+export function unbuilt({ buildings, lifts, groomed, road, rail }: Resort): (p: Point, room: number, own?: number) => boolean {
+  const paths = [...groomed.map(s => ({ path: s.path, room: s.width / 2 })), ...lifts.map(l => ({ path: [{ ...l.bottom, at: 0 }, { ...l.top, at: l.length }], room: 6 })), { path: road.filter(p => p.at > 40), room: 8 }, ...(rail ? [{ path: rail, room: 8 }] : [])];
   return (p, room, own) => buildings.every(b => b.id === own || distance(b.at, p) >= BUILDINGS[b.type].radius + room) && paths.every(({ path, room: wide }) => closest(path, p).away >= wide + room);
 }
 

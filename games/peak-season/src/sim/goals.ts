@@ -24,6 +24,7 @@ export const GOALS: Goal[] = [
   { id: 'profit', name: 'Earn €100k in a week', reward: 100_000, want: 100_000, unit: 'euros', have: r => (r.business.last ? Math.max(0, profit(r.business.last)) : 0) },
   { id: 'stars3', name: 'Reach 3 stars', reward: 120_000, want: 3, unit: 'stars', have: r => r.stars ?? 0 },
   { id: 'km5', name: '5 km of slopes', reward: 120_000, want: 5, unit: 'km', have: r => r.slopes.reduce((sum, s) => sum + s.length, 0) / 1000 },
+  { id: 'trail', name: 'Open a cross-country trail', reward: 60_000, want: 1, have: r => Math.min(1, r.trails.length) },
   { id: 'guests600', name: '600 guests on the mountain', reward: 200_000, want: 600, have: r => r.people },
   { id: 'cannons', name: 'Snow cannons on 2 slopes', reward: 120_000, want: 2, have: r => r.slopes.filter(s => s.cannons).length },
   { id: 'winter', name: 'Get through the first winter', reward: 200_000, want: 2, have: r => r.business.winter },

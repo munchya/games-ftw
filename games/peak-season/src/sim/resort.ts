@@ -10,6 +10,7 @@ import {
   CAMPAIGN, DAY_GUESTS, WEEKS_IN_WINTER, LAND_COSTS, LEVELS, LIFT_COSTS, type ModeName, PRICES, RESALE, RUNNING, SERVICE, SKI_DAYS, SLOPE_COST_PER_METER, WEEK,
 } from '../data/money';
 import { type BuiltUse, PARK_COST_PER_METER, SLEDGE, SLOPE_WIDTH, USES, WIDENED, WIDTHS } from '../data/slopes';
+import { TRAIL } from '../data/trail';
 import { VillageArea } from './area';
 import { type BuildingPlan, planBuilding } from './building';
 import { ROLE_NAMES, type Role, ROLES, type Skill } from '../data/crew';
@@ -37,6 +38,7 @@ import { along, type PathPoint, planSlope, type SlopePlan, smoothPath } from './
 import { type Memory, remember } from './stories';
 import { distance, type Point, type Terrain } from './terrain';
 import { streetsFor } from './streets';
+import { planTrail, runsAlong, type TrailPlan } from './trail';
 import { type SavedWeather, Weather } from './weather';
 
 export const STEP = 1 / 60;
@@ -141,7 +143,7 @@ export interface SlopeState extends Slope, Owned {
   made: number;
   /** Skiers on it now. */
   skiers: number;
-  use: BuiltUse;
+  use: BuiltUse | 'trail';
   /** Seconds of ski patrol work until it is safe again; 0 is open. */
   closed: number;
   /** Runs skied on it, this week first and then the weeks before. */
@@ -153,6 +155,10 @@ export interface SlopeState extends Slope, Owned {
   /** The player's best run through it as a snow park. */
   show?: { score: number; trick: string };
 }
+
+/** A cross-country trail: a loop with a start in the village. It is groomed, worn and raced on like a slope. */
+export type TrailState = SlopeState & Pick<TrailPlan, 'climb' | 'lowest'> & { use: 'trail' };
+const isTrail = (slope: SlopeState): slope is TrailState => slope.use === 'trail';
 
 /** 1 is gold. The prize is paid once a winter; a better medal pays the rest. `now` is the best one of that winter. */
 export type Cups = Record<string, { rank: number; winter: number; paid: number; now?: number }>;
@@ -186,12 +192,14 @@ export interface Saved {
   business: Pick<Business, 'money' | 'loan' | 'rescue' | 'prices' | 'campaign' | 'weeks' | 'last'>;
   mood: number | null;
   left: number;
-  built: { lifts: number; slopes: number };
+  built: { lifts: number; slopes: number; trails?: number };
   // Ids are missing in saves from the first version.
   lifts: { id?: number; name: string; price: number; type: LiftType; bottom: Point; top: Point; carried: number; age?: number; broken?: number | null; crew?: boolean }[];
   /** Whether slopes already have their newer, larger widths. */
   wide?: boolean;
   slopes: { id?: number; name: string; price: number; points: Point[]; width?: number; wear?: number[]; cannons?: boolean; made?: number; use?: BuiltUse; closed?: number; runs?: number[]; best?: SlopeState['best']; cups?: Cups; show?: SlopeState['show'] }[];
+  /** Missing in saves from before there were cross-country trails. */
+  trails?: { id: number; name: string; price: number; points: Point[]; wear: number[]; runs: number[]; best?: SlopeState['best']; cups?: Cups }[];
   buildings: { id?: number; name: string; price: number; type: BuildingType; at: Point; turn: number; style?: number; opens?: number }[];
   weather?: SavedWeather;
   contracts?: { bus: number; plane: number };
@@ -278,6 +286,8 @@ interface Trip {
 export class Resort {
   readonly lifts: LiftState[] = [];
   readonly slopes: SlopeState[] = [];
+  /** Cross-country trails. No lift leads to them, so they stay out of the network. */
+  readonly trails: TrailState[] = [];
   /** Runs off the slopes, week by week like those on each slope. */
   offRuns = [0];
   readonly buildings: BuildingState[] = [];
@@ -361,7 +371,7 @@ export class Resort {
   private arriving = 0;
   /** Guests who have gone home. */
   private left = 0;
-  private built = { lifts: 0, slopes: 0 };
+  private built = { lifts: 0, slopes: 0, trails: 0 };
   private running: Running[] = [];
   private steps = 0;
 
@@ -394,6 +404,15 @@ export class Resort {
     this.seasonStart = this.save(false);
   }
 
+  /** Everything the groomers look after: slopes and trails. */
+  get groomed(): SlopeState[] {
+    return [...this.slopes, ...this.trails];
+  }
+  /** A slope or a trail. */
+  runOf(id: number): SlopeState | undefined {
+    return this.slopes.find(s => s.id === id) ?? this.trails.find(t => t.id === id);
+  }
+
   // The people in charge
 
   /** What the people in charge change about something, or undefined. */
@@ -422,13 +441,13 @@ export class Resort {
   /** The hardest race the player may enter: a medal opens the next one. */
   unlocked(level: LevelName): boolean {
     const i = LEVEL_NAMES.indexOf(level);
-    return i === 0 || this.slopes.some(s => Object.entries(s.cups ?? {}).some(([key]) => LEVEL_NAMES.findIndex(l => key.endsWith(`-${l}`)) >= i - 1));
+    return i === 0 || this.groomed.some(s => Object.entries(s.cups ?? {}).some(([key]) => LEVEL_NAMES.findIndex(l => key.endsWith(`-${l}`)) >= i - 1));
   }
 
   /** How many gold, silver and bronze medals the player has. */
   get medals(): [number, number, number] {
     const all: [number, number, number] = [0, 0, 0];
-    for (const { cups } of this.slopes) for (const { rank } of Object.values(cups ?? {})) all[rank - 1]++;
+    for (const { cups } of this.groomed) for (const { rank } of Object.values(cups ?? {})) all[rank - 1]++;
     return all;
   }
 
@@ -490,7 +509,7 @@ export class Resort {
   }
   /** Sends a groomer at once instead of at night. */
   groomNow(id: number): string | null {
-    const slope = this.slopes.find(s => s.id === id);
+    const slope = this.runOf(id);
     if (!slope) return 'This slope is gone';
     if (!this.business.buy(this.groomCost(slope))) return 'Not enough money';
     this.groom(slope, 0);
@@ -524,6 +543,12 @@ export class Resort {
   /** Steep ground takes more work. */
   slopeCost({ length, steepest, width, work }: Pick<SlopePlan, 'length' | 'steepest' | 'width'> & { work?: Work | null }, use: BuiltUse = 'ski'): number {
     return this.priced(SLOPE_COST_PER_METER * length * (1 + steepest) * (width / SLOPE_WIDTH) + (use === 'park' ? PARK_COST_PER_METER * length : 0) + this.landCost(work));
+  }
+
+  /** Trails are narrow and follow the ground, so there is less to build. */
+  trailCost({ length, work }: Pick<TrailPlan, 'length' | 'work'>): number {
+    const land = work && { ...work, roads: work.roads * TRAIL.crossing, streams: work.streams * TRAIL.crossing };
+    return this.priced(TRAIL.costPerMeter * length + this.landCost(land));
   }
 
   buildingCost(type: BuildingType, work?: Work | null): number {
@@ -585,12 +610,25 @@ export class Resort {
   private fixedSlope(points: Point[], width: number, use: BuiltUse): SlopePlan {
     const plan = planSlope(this.terrain, points, use === 'sledge' ? SLEDGE.width : width, this.land);
     const steep = use === 'sledge' && plan.steepest > SLEDGE.steepest ? 'Too steep for sledges, try going around' : null;
-    return { ...plan, problem: plan.problem ?? steep ?? this.blocked(plan) ?? this.refusal(this.slopeCost(plan, use), 0, 0) };
+    return { ...plan, problem: plan.problem ?? steep ?? this.blocked(plan) ?? this.besideTrail(plan) ?? this.refusal(this.slopeCost(plan, use), 0, 0) };
+  }
+
+  planTrail(points: Point[]): TrailPlan {
+    const plan = planTrail(this.terrain, points, p => this.area.has(p), this.land);
+    if (plan.path.length === 0) return plan;
+    const { path } = plan;
+    const slope = this.slopes.some(s => runsAlong(path, s.path, s.width / 2)) ? 'A slope is in the way' : null;
+    return { ...plan, problem: plan.problem ?? this.blocked(plan) ?? slope ?? this.besideTrail(plan) ?? this.refusal(this.trailCost(plan), 0, 0) };
+  }
+
+  /** Anything may cross a trail, but not take its place. */
+  private besideTrail({ path, width }: Pick<SlopePlan, 'path' | 'width'>): string | null {
+    return this.trails.some(t => runsAlong(t.path, path, (width + t.width) / 2)) ? 'A trail is in the way' : null;
   }
 
   /** A railway from the station that keeps away from what has been built. */
   private findRail(at: Point): PathPoint[] {
-    const lines = [this.road.filter(p => p.at > 80), ...this.slopes.map(s => s.path)];
+    const lines = [this.road.filter(p => p.at > 80), ...this.groomed.map(s => s.path)];
     const rails = (this.land?.map.rails ?? []).map(line => smoothPath(pointsOf(line)));
     return wayOut(this.terrain, at, p => {
       const crossed = lines.some(path => closest(path, p).away < 70) ? 12 : 0;
@@ -1011,6 +1049,20 @@ export class Resort {
     return plan;
   }
 
+  addTrail(points: Point[]): TrailPlan {
+    const plan = this.planTrail(points);
+    const price = this.trailCost(plan);
+    if (!plan.problem && this.business.buy(price)) {
+      this.trails.push(this.newTrail(plan, { id: this.nextId++, name: `Trail ${++this.built.trails}`, price, runs: [0] }));
+      this.changed();
+    }
+    return plan;
+  }
+
+  private newTrail(plan: TrailPlan, { wear, ...rest }: Owned & Pick<SlopeState, 'runs' | 'best' | 'cups'> & { wear?: number[] }): TrailState {
+    return { ...plan, ...rest, use: 'trail', closed: 0, skiers: 0, ...this.wearOf(plan.length, wear), cannons: false, made: 0 };
+  }
+
   addBuilding(type: BuildingType, at: Point): BuildingPlan {
     const plan = this.planBuilding(type, at);
     const price = this.buildingCost(type, plan.work);
@@ -1046,7 +1098,7 @@ export class Resort {
   /** Removes something for half its price. */
   remove(id: number): boolean {
     if (this.keepReason(id)) return false;
-    for (const list of [this.lifts, this.slopes, this.buildings] as Owned[][]) {
+    for (const list of [this.lifts, this.slopes, this.trails, this.buildings] as Owned[][]) {
       const i = list.findIndex(item => item.id === id);
       if (i < 0) continue;
       this.business.refund(list[i].price * RESALE);
@@ -1088,8 +1140,9 @@ export class Resort {
     return (1 - slope.worn) * (0.4 + 0.6 * this.cover(slope));
   }
 
-  /** Centimeters of snow at the lower end of a slope, where there is least. */
+  /** Centimeters of snow at the lower end of a slope or at the lowest point of a trail, where there is least. */
   snowOn(slope: SlopeState): number {
+    if (isTrail(slope)) return this.weather.depthAt(slope.lowest);
     const end = slope.path[slope.path.length - 1];
     return this.weather.depthAt(this.terrain.height(end.x, end.z)) + slope.made;
   }
@@ -1227,7 +1280,7 @@ export class Resort {
   private get lastCall(): boolean {
     const { weeks, elapsed } = this.business;
     const left = (NIGHT.every - (weeks % NIGHT.every)) * WEEK - elapsed;
-    return left < NIGHT.lastCall && this.slopes.length > 0;
+    return left < NIGHT.lastCall && this.groomed.length > 0;
   }
 
   /** The end of the ski day: nobody gets on a lift any more, unless it is the only way home. */
@@ -1329,7 +1382,7 @@ export class Resort {
     if (sky === 'storm') this.tell('A storm is coming in. Chairlifts and gondolas run slowly.', 'storm');
     const { cold } = this.weather;
     const falling = SKIES[this.weather.sky].snow;
-    for (const slope of this.slopes) {
+    for (const slope of this.groomed) {
       const { perSecond, most } = SNOW.cannon;
       slope.made = clamp(slope.made + (cold ? (slope.cannons ? perSecond * (this.skill('cannons') ?? 1) : 0) : -perSecond) * seconds, 0, most);
       // New snow fills some of the tracks.
@@ -1362,7 +1415,9 @@ export class Resort {
     const i = Math.floor(now / STRETCH);
     if (Math.floor(before / STRETCH) === i || i >= slope.wear.length) return;
     const heavy = slope.use === 'sledge' ? 0.6 : guest.kind === 'beginner' ? 0.8 : guest.kind === 'expert' ? 1.2 : 1;
-    slope.wear[i] += (1 - slope.wear[i]) * WEAR * (this.skill('wear') ?? 1) * heavy * (SLOPE_WIDTH / slope.width) * (1.6 - 0.6 * this.cover(slope));
+    // On a trail everyone stays in the tracks.
+    const each = isTrail(slope) ? TRAIL.wear : heavy * (SLOPE_WIDTH / slope.width);
+    slope.wear[i] += (1 - slope.wear[i]) * WEAR * (this.skill('wear') ?? 1) * each * (1.6 - 0.6 * this.cover(slope));
   }
 
   private checkGoals(): void {
@@ -1379,7 +1434,7 @@ export class Resort {
   }
 
   private countGuests(): void {
-    for (const slope of this.slopes) slope.skiers = 0;
+    for (const slope of this.groomed) slope.skiers = 0;
     const serving = new Map<number, number>();
     const serve = (id: number | null | undefined) => id != null && serving.set(id, (serving.get(id) ?? 0) + 1);
     for (const { doing, edge, hotel, rental, school, table, evenings } of this.everyone) {
@@ -1423,7 +1478,7 @@ export class Resort {
     const end = business.run(seconds, this.running);
     if (!end) return;
     addWeek(this.season, this, business.last!, ((business.weeks - 1) % WEEKS_IN_WINTER) + 1);
-    for (const runs of [this.offRuns, ...this.slopes.map(s => s.runs)]) {
+    for (const runs of [this.offRuns, ...this.groomed.map(s => s.runs)]) {
       runs.unshift(0);
       runs.length = Math.min(runs.length, RUN_WEEKS);
     }
@@ -1433,7 +1488,7 @@ export class Resort {
     const opened = this.buildings.find(b => b.opens === business.weeks);
     if (opened) this.tell('The first train arrives! The railway is open.', 'goal');
     if (business.weeks % NIGHT.every === 0) {
-      if (this.slopes.length > 0) this.nightDue = true;
+      if (this.groomed.length > 0) this.nightDue = true;
       else this.openAgain();
     }
     this.events.weekBegins();
@@ -2050,7 +2105,7 @@ export class Resort {
     if (ROLES.school.needs && this.count(ROLES.school.needs) === 0) delete this.crew.school;
     this.running = [
       ...this.lifts.map(({ id, type, price }) => ({ id, staff: LIFT_COSTS[type].staff, power: LIFT_COSTS[type].power, upkeep: price * RUNNING.upkeep })),
-      ...this.slopes.map(({ id, length, width, cannons }) => ({
+      ...this.groomed.map(({ id, length, width, cannons }) => ({
         id, staff: 0, power: cannons ? Math.round(length * SNOW.cannon.powerPerMeter) : 0, upkeep: length * RUNNING.slopePerMeter * (width / SLOPE_WIDTH),
       })),
       ...this.buildings.map(({ id, type, price }) => ({ id, staff: BUILDINGS[type].staff, power: BUILDINGS[type].power, upkeep: price * RUNNING.upkeep, transport: type === 'station' ? TRAIN.weeklyCost : 0 })),
@@ -2093,7 +2148,8 @@ export class Resort {
       left: this.left,
       built: { ...this.built },
       lifts: this.lifts.map(({ id, name, price, type, bottom, top, carried, age, broken, crew }) => ({ id, name, price, type, bottom, top, carried, age, broken, crew })),
-      slopes: this.slopes.map(({ id, name, price, points, width, wear, cannons, made, use, closed, runs, best, cups, show }) => ({ id, name, price, points, width, wear: wear.map(w => Math.round(w * 1000) / 1000), cannons, made, use, closed, runs: [...runs], ...(best ? { best: structuredClone(best) } : {}), ...(cups ? { cups: structuredClone(cups) } : {}), ...(show ? { show: { ...show } } : {}) })),
+      slopes: this.slopes.map(({ id, name, price, points, width, wear, cannons, made, use, closed, runs, best, cups, show }) => ({ id, name, price, points, width, wear: wear.map(w => Math.round(w * 1000) / 1000), cannons, made, use: use as BuiltUse, closed, runs: [...runs], ...(best ? { best: structuredClone(best) } : {}), ...(cups ? { cups: structuredClone(cups) } : {}), ...(show ? { show: { ...show } } : {}) })),
+      trails: this.trails.map(({ id, name, price, points, wear, runs, best, cups }) => ({ id, name, price, points, wear: wear.map(w => Math.round(w * 1000) / 1000), runs: [...runs], ...(best ? { best: structuredClone(best) } : {}), ...(cups ? { cups: structuredClone(cups) } : {}) })),
       buildings: this.buildings.map(({ id, name, price, type, at, turn, style, opens }) => ({ id, name, price, type, at, turn, style, ...(opens === undefined ? {} : { opens }) })),
       weather: this.weather.save(),
       contracts: { ...this.contracts },
@@ -2151,7 +2207,7 @@ export class Resort {
     }
     resort.mood = saved.mood === null ? null : clamp(Number(saved.mood), 0, 1);
     resort.left = saved.left;
-    resort.built = { ...saved.built };
+    resort.built = { ...saved.built, trails: saved.built.trails ?? 0 };
     // Saves from before a cost existed don't have a line for it.
     if (business.last) business.last = { ...emptyBooks(), ...business.last };
     if (saved.weather) resort.weather.restore(saved.weather);
@@ -2171,16 +2227,21 @@ export class Resort {
     resort.offPiste = saved.offPiste ?? true;
     resort.offRuns = weekly(saved.offRuns);
     resort.safe = saved.safe ? new Set(saved.safe) : null;
-    const ids = [...saved.lifts, ...saved.slopes, ...saved.buildings, ...(saved.live?.guests ?? []), ...(saved.live?.asleep ?? [])].map(o => o.id ?? 0);
+    const ids = [...saved.lifts, ...saved.slopes, ...(saved.trails ?? []), ...saved.buildings, ...(saved.live?.guests ?? []), ...(saved.live?.asleep ?? [])].map(o => o.id ?? 0);
     resort.nextId = ids.reduce((high, id) => Math.max(high, id), 0) + 1;
     for (const { type, bottom, top, id, age = 0, broken = null, crew = false, ...rest } of saved.lifts) {
       const plan = planLift(terrain, type, bottom, top);
       if (!plan.problem) resort.lifts.push({ ...plan, ...rest, id: id ?? resort.nextId++, queue: [], turn: 0, clock: 0, age, broken, crew });
     }
     for (const { points, id, width, wear, cannons = false, made = 0, use = 'ski', closed = 0, runs, ...rest } of saved.slopes) {
-      if (!USES[use]) throw new Error('Unknown slope');
+      if (!(use in USES) || (use as string) === 'trail') throw new Error('Unknown slope');
       const plan = planSlope(terrain, points, use === 'sledge' ? SLEDGE.width : clamp(width ?? SLOPE_WIDTH - WIDENED, WIDTHS.min - WIDENED, WIDTHS.max));
       if (!plan.problem) resort.slopes.push({ ...plan, ...rest, id: id ?? resort.nextId++, skiers: 0, ...resort.wearOf(plan.length, wear), cannons, made, use, closed, runs: weekly(runs) });
+    }
+    for (const { points, ...rest } of saved.trails ?? []) {
+      // The village can have grown around its start, or away from it.
+      const plan = planTrail(terrain, points, () => true);
+      if (!plan.problem) resort.trails.push(resort.newTrail(plan, { ...rest, runs: weekly(rest.runs) }));
     }
     for (const b of saved.buildings) {
       if (!BUILDINGS[b.type]) throw new Error('Unknown building');

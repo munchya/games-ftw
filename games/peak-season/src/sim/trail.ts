@@ -6,30 +6,30 @@ import { distance, type Point, type Terrain } from './terrain';
 export interface TrailPlan extends SlopePlan {
   /** Meters it goes up in one lap. */
   climb: number;
+  /** Meters above the sea at its lowest point. */
+  lowest: number;
 }
 
 const GRADES = Object.keys(TRAIL_GRADES) as TrailColor[];
 const gradeFor = (steepest: number, climb = 0): TrailColor | null => GRADES.find(g => steepest < TRAIL_GRADES[g].steepest && climb <= TRAIL_GRADES[g].climb) ?? null;
 
-/** Another part of the loop only counts when it is this far away along it, in meters. */
-const APART = 90;
-/** Two parts may touch for this many meters, which is plenty for a crossing. */
-const TOUCH = 60;
-
-function alongItself(path: PathPoint[], width: number): boolean {
+/** Whether a path stays closer than `room` meters to another one for longer than it takes to cross it. */
+export function runsAlong(path: PathPoint[], other: PathPoint[], room: number): boolean {
   const STEP = 10;
   const length = path[path.length - 1].at;
   let beside = 0;
   for (let at = 0; at < length; at += STEP) {
     const p = along(path, at);
-    const near = path.some((b, i) => {
+    const near = other.some((b, i) => {
       if (!i) return false;
-      const a = path[i - 1];
+      const a = other[i - 1];
+      if (awayFrom([a, b] as Piece, p) >= room) return false;
+      if (path !== other) return true;
       const apart = Math.abs((a.at + b.at) / 2 - at);
-      return Math.min(apart, length - apart) > APART && awayFrom([a, b] as Piece, p) < width + 4;
+      return Math.min(apart, length - apart) > TRAIL.apart;
     });
     beside = near ? beside + STEP : 0;
-    if (beside > TOUCH) return true;
+    if (beside > TRAIL.touch) return true;
   }
   return false;
 }
@@ -41,12 +41,13 @@ export function planTrail(terrain: Terrain, clicked: Point[], inVillage: (p: Poi
   const { width } = TRAIL;
   const outside = points.length > 0 && !inVillage(points[0]) ? 'Start it inside the orange line around the village' : null;
   if (points.length < 2) {
-    return { points, path: [], width, length: 0, drop: 0, climb: 0, steepest: 0, colors: [], color: 'blue', problem: outside ?? 'Click where the trail goes next', work: null };
+    return { points, path: [], width, length: 0, drop: 0, climb: 0, lowest: 0, steepest: 0, colors: [], color: 'blue', problem: outside ?? 'Click where the trail goes next', work: null };
   }
   const path = smoothPath([...points, points[0]]);
   const heights = path.map(p => terrain.height(p.x, p.z));
   const length = path[path.length - 1].at;
-  const drop = Math.max(...heights) - Math.min(...heights);
+  const lowest = Math.min(...heights);
+  const drop = Math.max(...heights) - lowest;
   const climb = heights.reduce((sum, h, i) => sum + (i ? Math.max(0, h - heights[i - 1]) : 0), 0);
 
   // The first and last point are the same one, so a stretch may run on through the start.
@@ -66,11 +67,11 @@ export function planTrail(terrain: Terrain, clicked: Point[], inVillage: (p: Poi
   else if (outside) problem = outside;
   else if (!color) problem = 'Too steep, try going around';
   else if (length > TRAIL.most) problem = `Too long: ${TRAIL.most / 1000} km at most`;
-  else if (points.length > 2 && alongItself(path, width)) problem = 'Part of it runs along itself';
+  else if (points.length > 2 && runsAlong(path, path, width + 4)) problem = 'Part of it runs along itself';
   const work = land && workAlong(land, path, width, 0, true);
   problem ??= work?.problem ?? null;
   // What is not finished yet matters least.
   if (points.length < 3) problem ??= 'A loop needs at least 3 points';
   else if (length < TRAIL.least) problem ??= `Too short: needs at least ${TRAIL.least} m`;
-  return { points, path, width, length, drop, climb, steepest, colors: worst.map(w => gradeFor(w)), color: color ?? 'black', problem, work };
+  return { points, path, width, length, drop, climb, lowest, steepest, colors: worst.map(w => gradeFor(w)), color: color ?? 'black', problem, work };
 }

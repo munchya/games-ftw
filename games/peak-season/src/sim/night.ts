@@ -85,7 +85,7 @@ export class Night {
     for (const { slope, at } of this.groomers) this.resort.groom(slope, at);
     if (!this.active) {
       // Also whatever the last groomer didn't quite reach.
-      for (const { slope, until } of this.teams.flat()) if (this.resort.slopes.includes(slope)) this.resort.groom(slope, until);
+      for (const { slope, until } of this.teams.flat()) if (this.resort.groomed.includes(slope)) this.resort.groom(slope, until);
       this.resort.nightDue = false;
       this.resort.openAgain();
     }
@@ -99,7 +99,9 @@ export class Night {
     const jobs: Job[] = tonight(resort).map(task => ({ ...task, side: 0 }));
     // With more groomers than slopes they drive side by side.
     const slopes = jobs.length;
-    for (let i = slopes; slopes > 0 && i < Math.min(machines, slopes * 3); i++) jobs.push({ ...jobs[i % slopes] });
+    // A trail is only as wide as one of them.
+    const wide = jobs.filter(j => j.slope.use !== 'trail');
+    for (let i = 0; wide.length > 0 && slopes + i < machines && i < wide.length * 2; i++) jobs.push({ ...wide[i % wide.length] });
     for (const { slope } of jobs) {
       const together = jobs.filter(j => j.slope === slope);
       together.forEach((job, k) => (job.side = (k - (together.length - 1) / 2) * (slope.width / 3.3)));
@@ -110,7 +112,7 @@ export class Night {
     for (const job of jobs) this.teams.reduce((a, b) => (work(b) < work(a) ? b : a)).push(job);
     this.speed = Math.max(35, ...this.teams.map(work).map(m => m / (NIGHT.seconds - NIGHT.dusk * 1.5)));
     const km = (m: number) => (m / 1000).toFixed(1);
-    const all = resort.slopes.reduce((sum, s) => sum + s.length, 0);
+    const all = resort.groomed.reduce((sum, s) => sum + s.length, 0);
     const done = jobs.slice(0, slopes).reduce((sum, j) => sum + j.slope.length - j.until, 0);
     const who = machines === 1 ? 'The village’s old groomer smooths' : `${machines} groomers smooth`;
     resort.tell(`Night falls. ${who} ${km(done)} of ${km(all)} km.${done < all - 50 ? ' Build a groomer garage for the rest.' : ''}`);
@@ -119,7 +121,7 @@ export class Night {
   /** The groomers at work, each driving up its slope. */
   get groomers(): Groomer[] {
     if (!this.active) return [];
-    const standing = new Set(this.resort.slopes);
+    const standing = new Set(this.resort.groomed);
     return this.teams.flatMap(team => {
       let covered = Math.max(0, this.passed - NIGHT.dusk * 0.5) * this.speed;
       for (const { slope, side, until } of team) {
