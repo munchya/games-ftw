@@ -21,6 +21,7 @@ The game has its own guide for new players: **New here?** on the start screen, a
   money: the price next to the mouse says what is included.
 - Beginners need green or blue slopes. Everyone dislikes long queues and wants variety.
 - **Buildings** go inside the orange line, which is everywhere houses stand together, with some room around them. The
+  streets of the old village have rows of houses, and what you build next to one lines up in its row; farther away it stands where you click. The
   village grows when you build near its border, and yellow ski buses take guests across it on the real roads; a mountain hut or ski patrol can also stand near a lift or slope up on
   the mountain. Guests need ski rental and food. Hotels bring more guests. Staff housing and power stations let you
   build more.
@@ -37,8 +38,8 @@ The game has its own guide for new players: **New here?** on the start screen, a
   last four weeks. While it is open, the map shows busy slopes darker. Click a slope in the list to go there.
 - Skiers wear the slopes down, from smooth snow to tracks to bumps. Every four weeks the lifts stop, the last guests ski
   home, night falls and the groomers smooth them again. Meanwhile hotel guests and locals go out in the village: dinner at your
-  restaurants, a bonfire, a market and an ice rink. Day and night, locals are out wherever there are houses: they walk the
-  streets, visit each other, meet at small fires, markets, rinks and tables, and their children build snowmen. In the morning the guests come back. Garages bring more groomers.
+  restaurants, a stroll along the lit streets, a market and an ice rink. Day and night, locals are out wherever there are houses: they walk the
+  streets, visit each other, meet at small huts, markets, rinks and tables, and their children build snowmen. In the morning the guests come back. Garages bring more groomers.
 - Slopes can be 36 to 72 m wide (48 to start with, less where houses are in the way). Choose while drawing, or click a slope later. Wide ones cost more, but hold more people and
   wear more slowly. On a slope more than half full guests ski slower, enjoy it less and look for another one. Click a slope to
   see how many people it has room for.

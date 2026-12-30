@@ -32,6 +32,7 @@ import { type Land, pointsOf, type Work } from './land';
 import { liftClash, type LiftPlan, planLift } from './lift';
 import { buildNetwork, closest, type Edge, type Lift, type Network, type Routes, routesWithout, type Slope } from './network';
 import { above, type PowderLine, powderLines, slideFrom } from './powder';
+import { type Layout, layoutOf } from './layout';
 import { findRoad, wayOut } from './road';
 import { along, type PathPoint, planSlope, type SlopePlan, smoothPath } from './slope';
 import { type Memory, remember } from './stories';
@@ -609,6 +610,11 @@ export class Resort {
     this.rail = smoothPath(this.railPoints);
   }
 
+  /** The streets and old houses of the village. */
+  get layout(): Layout {
+    return layoutOf(this.terrain, this.village, this.road, this.land);
+  }
+
   planBuilding(type: BuildingType, at: Point): BuildingPlan {
     const plan = planBuilding(this.terrain, type, at, this);
     if (type === 'station' && this.buildings.some(b => b.type === type)) plan.problem ??= 'One station is enough';
@@ -1015,10 +1021,10 @@ export class Resort {
     const plan = this.planBuilding(type, at);
     const price = this.buildingCost(type, plan.work);
     if (!plan.problem && this.business.buy(price)) {
-      const building: BuildingState = { id: this.nextId++, name: BUILDINGS[type].name, type, at, turn: plan.turn, style: this.nextStyle(type), price, guests: 0 };
+      const building: BuildingState = { id: this.nextId++, name: BUILDINGS[type].name, type, at: { ...plan.at }, turn: plan.turn, style: this.nextStyle(type), price, guests: 0 };
       if (type === 'station') {
         building.opens = this.business.weeks + TRAIN.buildWeeks;
-        this.layRail(this.findRail(at).filter((_, i, all) => i % 6 === 0 || i === all.length - 1));
+        this.layRail(this.findRail(plan.at).filter((_, i, all) => i % 6 === 0 || i === all.length - 1));
       }
       this.buildings.push(building);
       this.changed();

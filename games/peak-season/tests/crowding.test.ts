@@ -56,7 +56,7 @@ test('between buildings a slope only gets as wide as there is room for', () => {
   resort.business.money = 1e9;
   const way = [{ x: 2000, z: 2000 }, { x: 2000, z: 2900 }];
   expect(resort.planSlope(way, 72)).toMatchObject({ width: 72, problem: null });
-  for (let x = 2040; x < 2100 && resort.buildings.length === 0; x += 2) resort.addBuilding('restaurant', { x, z: 2880 });
+  for (let x = 2040; x < 2100 && resort.buildings.length === 0; x += 2) resort.addBuilding('restaurant', { x, z: 2620 });
   expect(resort.buildings).toHaveLength(1);
   const plan = resort.planSlope(way, 72);
   expect(plan.problem).toBeNull();

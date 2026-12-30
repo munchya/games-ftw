@@ -1,7 +1,7 @@
 import type { BufferGeometry } from 'three';
 import { Color } from 'three';
 import { describe, expect, it } from 'vitest';
-import { church, cottage, HOUSES, nearby, PROPS } from '../src/view/houses';
+import { church, cottage, HOUSES, nearby, pagoda, PROPS } from '../src/view/houses';
 import { kindOf } from '../src/view/surfaces';
 import sizes from './houses.json';
 
@@ -15,6 +15,7 @@ const all = (): Record<string, number[]> => {
   for (const [type, looks] of Object.entries(HOUSES)) looks.forEach((look, i) => Object.assign(found, { [`${type} ${i}`]: box(look()), [`${type} ${i} close`]: box(nearby(look)) }));
   for (let i = 0; i < 7; i++) found[`cottage ${i}`] = box(cottage(i));
   found.church = box(church());
+  found.pagoda = box(pagoda());
   for (const [name, prop] of Object.entries(PROPS)) found[name] = box((prop as (style: number) => BufferGeometry)(0));
   return found;
 };

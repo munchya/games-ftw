@@ -13,11 +13,11 @@ test.each(Object.keys(MOUNTAINS) as MountainId[])('people meet in the village of
   while (!night.active) if (!night.step(STEP)) resort.step();
   const places = meetings(resort, []);
   const { houses } = resort.land!;
-  // A fire, a market and ice, none of them on a road, a house or each other.
-  expect(places.map(p => p.what)).toEqual(expect.arrayContaining(['fire', 'market', 'rink']));
+  // A market, a hut with drinks and ice, none of them on a road, a house or each other.
+  expect(places.map(p => p.what)).toEqual(expect.arrayContaining(['market', 'stand', 'rink', 'chat']));
   for (const p of places.filter(p => p.what !== 'dinner')) {
     expect(resort.land!.houseNear(p.at, 8)).toBeUndefined();
-    for (const q of places) if (q !== p && q.what !== 'dinner') expect(distance(p.at, q.at)).toBeGreaterThan(20);
+    for (const q of places) if (q !== p && q.what !== 'dinner') expect(distance(p.at, q.at)).toBeGreaterThan(p.what === 'chat' || q.what === 'chat' ? 5 : 20);
   }
 
   const before = JSON.stringify(resort.save());
