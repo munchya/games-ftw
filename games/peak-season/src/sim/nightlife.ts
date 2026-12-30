@@ -117,7 +117,7 @@ export function meetings(resort: Resort, taken: { at: Point; room: number }[]): 
   // People stop to talk along the streets, in front of the shops.
   const passable = (p: Point) => buildings.every(b => distance(b.at, p) > BUILDINGS[b.type].radius) && groomed.every(s => closest(s.path, p).away > s.width / 2 + 4) && lifts.every(l => [l.bottom, l.top].every(q => distance(q, p) > 14));
   for (const { path, half } of layout.streets) {
-    for (let at = 58, i = 0; at < path[path.length - 1].at - 8; at += 23, i++) {
+    for (let at = distance(path[0], village) < 1 ? 58 : 24, i = 0; at < path[path.length - 1].at - 8; at += 23, i++) {
       const spot = beside(path, at, (i % 2 ? 1 : -1) * (half - 2.6));
       if (passable(spot.at) && used.every(u => distance(u.at, spot.at) >= u.room + 1)) found.push({ what: 'chat', at: spot.at, turn: spot.turn, tables: [], seats: ring(spot.at, 1.9, 2 + (i % 2), false, i * 1.3) });
     }

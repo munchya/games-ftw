@@ -10,6 +10,7 @@ import {
   CAMPAIGN, DAY_GUESTS, WEEKS_IN_WINTER, LAND_COSTS, LEVELS, LIFT_COSTS, type ModeName, PRICES, RESALE, RUNNING, SERVICE, SKI_DAYS, SLOPE_COST_PER_METER, WEEK,
 } from '../data/money';
 import { type BuiltUse, PARK_COST_PER_METER, SLEDGE, SLOPE_WIDTH, USES, WIDENED, WIDTHS } from '../data/slopes';
+import { STREET } from '../data/street';
 import { NORDIC, TRAIL } from '../data/trail';
 import { VillageArea } from './area';
 import { type BuildingPlan, planBuilding } from './building';
@@ -33,13 +34,14 @@ import { type Land, pointsOf, type Work } from './land';
 import { liftClash, type LiftPlan, planLift } from './lift';
 import { buildNetwork, closest, type Edge, type Lift, type Network, type Routes, routesWithout, type Slope } from './network';
 import { above, type PowderLine, powderLines, slideFrom } from './powder';
+import { lotsAlong, neededFor, type OwnStreet, planStreet, type StreetPlan, withStreets } from './lanes';
 import { type Layout, layoutOf, type Lot, standingOf } from './layout';
 import { boxOf, overlap } from './footprint';
 import { findRoad, wayOut } from './road';
 import { along, type PathPoint, planSlope, type SlopePlan, smoothPath } from './slope';
 import { type Memory, remember } from './stories';
 import { distance, type Point, type Terrain } from './terrain';
-import { streetsFor } from './streets';
+import { footpathsFor, streetsFor } from './streets';
 import { planTrail, runsAlong, type TrailPlan } from './trail';
 import { Walks } from './walks';
 import { type SavedWeather, Weather } from './weather';
@@ -184,6 +186,11 @@ export interface BuildingState extends Owned {
   opens?: number;
 }
 
+export interface StreetState extends Owned, OwnStreet {
+  /** The week it was built. */
+  since: number;
+}
+
 /** Weeks for which runs are counted. */
 export const RUN_WEEKS = 4;
 /** Meters on a slope that make it a run. */
@@ -198,7 +205,7 @@ export interface Saved {
   business: Pick<Business, 'money' | 'loan' | 'rescue' | 'prices' | 'campaign' | 'weeks' | 'last'>;
   mood: number | null;
   left: number;
-  built: { lifts: number; slopes: number; trails?: number };
+  built: { lifts: number; slopes: number; trails?: number; streets?: number };
   // Ids are missing in saves from the first version.
   lifts: { id?: number; name: string; price: number; type: LiftType; bottom: Point; top: Point; carried: number; age?: number; broken?: number | null; crew?: boolean }[];
   /** Whether slopes already have their newer, larger widths. */
@@ -209,6 +216,8 @@ export interface Saved {
   /** Missing in saves from before there were cross-country trails. */
   trails?: { id: number; name: string; price: number; points: Point[]; wear: number[]; runs: number[]; best?: SlopeState['best']; cups?: Cups }[];
   buildings: { id?: number; name: string; price: number; type: BuildingType; at: Point; turn: number; style?: number; opens?: number }[];
+  /** Missing in saves from before the player could build streets. */
+  streets?: { id: number; name: string; price: number; points: Point[]; since: number }[];
   weather?: SavedWeather;
   contracts?: { bus: number; plane: number };
   rail?: Point[] | null;
@@ -312,6 +321,8 @@ export class Resort {
   /** Runs off the slopes, week by week like those on each slope. */
   offRuns = [0];
   readonly buildings: BuildingState[] = [];
+  /** Streets the player added to the village. */
+  readonly streets: StreetState[] = [];
   readonly business: Business;
   /** The mountain road, from the village to the edge of the map. */
   readonly road: PathPoint[];
@@ -397,7 +408,7 @@ export class Resort {
   private arriving = 0;
   /** Guests who have gone home. */
   private left = 0;
-  private built = { lifts: 0, slopes: 0, trails: 0 };
+  private built = { lifts: 0, slopes: 0, trails: 0, streets: 0 };
   private running: Running[] = [];
   private steps = 0;
 
@@ -677,9 +688,13 @@ export class Resort {
     this.rail = smoothPath(this.railPoints);
   }
 
-  /** The streets and old houses of the village. */
-  get layout(): Layout {
+  /** The streets and old houses the village had when the player came. */
+  get oldLayout(): Layout {
     return layoutOf(this.terrain, this.village, this.road, this.land);
+  }
+  /** The same with the streets that the player built since. */
+  get layout(): Layout {
+    return withStreets(this.oldLayout, this.streets);
   }
 
   /** What is left of the old village. */
@@ -692,6 +707,37 @@ export class Resort {
   get walks(): Walks {
     const { standing } = this;
     return (this.around!.walks ??= new Walks({ village: this.village, land: this.land, road: this.road, layout: this.layout, standing, groomed: this.groomed, buildings: this.buildings }));
+  }
+
+  streetCost({ length, work }: Pick<StreetPlan, 'length'> & { work?: Work | null }): number {
+    return this.priced(STREET.perMeter * length + this.landCost(work));
+  }
+
+  planStreet(points: Point[]): StreetPlan {
+    const plan = planStreet(points, this);
+    return { ...plan, problem: plan.problem ?? this.refusal(this.streetCost(plan), 0, 0) };
+  }
+
+  addStreet(points: Point[]): StreetPlan {
+    const plan = this.planStreet(points);
+    const price = this.streetCost(plan);
+    if (!plan.problem && this.business.buy(price)) {
+      this.pave(plan.points, { id: this.nextId++, name: `Street ${++this.built.streets}`, price, since: this.business.weeks });
+      this.changed();
+    }
+    return plan;
+  }
+
+  private pave(points: Point[], rest: Owned & { since: number }): void {
+    const path = smoothPath(points);
+    const street: StreetState = { ...rest, points, path, half: STREET.half, main: false, length: path[path.length - 1].at, lots: lotsAlong(path, this), homes: 0 };
+    street.homes = this.homesBy(street);
+    this.streets.push(street);
+  }
+
+  /** How many of the houses along a street are finished. */
+  private homesBy({ lots, since }: StreetState): number {
+    return Math.floor(lots.length * clamp((this.business.weeks - since) / STREET.weeks, 0, 1));
   }
 
   planBuilding(type: BuildingType, at: Point): BuildingPlan {
@@ -1159,13 +1205,14 @@ export class Resort {
     const mine = this.running.find(r => r.id === id);
     if (type === 'housing' && this.staff.used - mine!.staff > this.staff.room - ADDS.staff) return 'Your staff still live here';
     if (type === 'power' && this.power.used > this.power.room - ADDS.power) return 'The resort needs its electricity';
-    return null;
+    const street = this.streets.find(s => s.id === id);
+    return street ? neededFor(street, this.streets, this) : null;
   }
 
   /** Removes something for half its price. */
   remove(id: number): boolean {
     if (this.keepReason(id)) return false;
-    for (const list of [this.lifts, this.slopes, this.trails, this.buildings] as Owned[][]) {
+    for (const list of [this.lifts, this.slopes, this.trails, this.buildings, this.streets] as Owned[][]) {
       const i = list.findIndex(item => item.id === id);
       if (i < 0) continue;
       this.business.refund(list[i].price * RESALE);
@@ -1588,6 +1635,11 @@ export class Resort {
       if (this.groomed.length > 0) this.nightDue = true;
       else this.openAgain();
     }
+    const homes = this.streets.map(s => this.homesBy(s));
+    if (this.streets.some((s, i) => s.homes !== homes[i])) {
+      this.streets.forEach((s, i) => (s.homes = homes[i]));
+      this.changed();
+    }
     this.events.weekBegins();
     if (business.week === 1) this.weather.startWinter();
     if (business.week === 1 && end !== 'closed') {
@@ -1978,7 +2030,8 @@ export class Resort {
     }
     this.trips.delete(guest);
     if (!this.land || distance(guest.at, to) <= CROWD.bus.from || !this.area.has(guest.at)) return null;
-    const path = streetsFor(this.land).route(guest.at, to);
+    // Buses also use the streets that the player built.
+    const path = (this.streets.length > 0 ? footpathsFor(this.land, this.layout) : streetsFor(this.land)).route(guest.at, to);
     const trip = { to: { ...to }, path, at: 0, spot: { ...guest.at } };
     this.trips.set(guest, trip);
     return trip;
@@ -2227,10 +2280,11 @@ export class Resort {
   private changed(): void {
     this.version++;
     const things = [
-      ...this.buildings.filter(b => BUILDINGS[b.type].where === 'village').map(b => ({ id: b.id, ...b.at })),
-      ...this.lifts.map(l => ({ id: l.id, ...l.bottom })),
+      ...this.buildings.filter(b => BUILDINGS[b.type].where === 'village').map(b => ({ id: b.id, ...b.at, radius: VILLAGE_GROWS })),
+      ...this.lifts.map(l => ({ id: l.id, ...l.bottom, radius: VILLAGE_GROWS })),
+      ...this.streets.flatMap(s => s.path.filter((_, i, all) => i % 4 === 0 || i === all.length - 1).map(p => ({ id: s.id, x: p.x, z: p.z, radius: STREET.grows }))),
     ].sort((a, b) => a.id - b.id);
-    this.area = new VillageArea(this.village, this.terrain.size, this.land, things.map(({ x, z }) => ({ x, z, radius: VILLAGE_GROWS })));
+    this.area = new VillageArea(this.village, this.terrain.size, this.land, things.map(({ x, z, radius }) => ({ x, z, radius })));
     this.network = buildNetwork(this.village, this.lifts, this.slopes, p => this.area.has(p));
     this.open = this.network.routes;
     this.parties.clear();
@@ -2349,6 +2403,7 @@ export class Resort {
       slopes: this.slopes.map(({ id, name, price, points, width, wear, cannons, made, use, closed, runs, best, cups, show }) => ({ id, name, price, points, width, wear: wear.map(w => Math.round(w * 1000) / 1000), cannons, made, use: use as BuiltUse, closed, runs: [...runs], ...(best ? { best: structuredClone(best) } : {}), ...(cups ? { cups: structuredClone(cups) } : {}), ...(show ? { show: { ...show } } : {}) })),
       trails: this.trails.map(({ id, name, price, points, wear, runs, best, cups }) => ({ id, name, price, points, wear: wear.map(w => Math.round(w * 1000) / 1000), runs: [...runs], ...(best ? { best: structuredClone(best) } : {}), ...(cups ? { cups: structuredClone(cups) } : {}) })),
       buildings: this.buildings.map(({ id, name, price, type, at, turn, style, opens }) => ({ id, name, price, type, at, turn, style, ...(opens === undefined ? {} : { opens }) })),
+      ...(this.streets.length > 0 ? { streets: this.streets.map(({ id, name, price, points, since }) => ({ id, name, price, points, since })) } : {}),
       weather: this.weather.save(),
       contracts: { ...this.contracts },
       rail: this.railPoints,
@@ -2405,7 +2460,7 @@ export class Resort {
     }
     resort.mood = saved.mood === null ? null : clamp(Number(saved.mood), 0, 1);
     resort.left = saved.left;
-    resort.built = { ...saved.built, trails: saved.built.trails ?? 0 };
+    resort.built = { ...saved.built, trails: saved.built.trails ?? 0, streets: saved.built.streets ?? 0 };
     // Saves from before a cost existed don't have a line for it.
     if (business.last) business.last = { ...emptyBooks(), ...business.last };
     if (saved.weather) resort.weather.restore(saved.weather);
@@ -2425,7 +2480,7 @@ export class Resort {
     resort.offPiste = saved.offPiste ?? true;
     resort.offRuns = weekly(saved.offRuns);
     resort.safe = saved.safe ? new Set(saved.safe) : null;
-    const ids = [...saved.lifts, ...saved.slopes, ...(saved.trails ?? []), ...saved.buildings, ...(saved.live?.guests ?? []), ...(saved.live?.asleep ?? [])].map(o => o.id ?? 0);
+    const ids = [...saved.lifts, ...saved.slopes, ...(saved.trails ?? []), ...saved.buildings, ...(saved.streets ?? []), ...(saved.live?.guests ?? []), ...(saved.live?.asleep ?? [])].map(o => o.id ?? 0);
     resort.nextId = ids.reduce((high, id) => Math.max(high, id), 0) + 1;
     for (const { type, bottom, top, id, age = 0, broken = null, crew = false, ...rest } of saved.lifts) {
       const plan = planLift(terrain, type, bottom, top);
@@ -2445,6 +2500,7 @@ export class Resort {
       if (!BUILDINGS[b.type]) throw new Error('Unknown building');
       resort.buildings.push({ ...b, id: b.id ?? resort.nextId++, style: b.style ?? resort.nextStyle(b.type), guests: 0 });
     }
+    for (const { points, ...rest } of saved.streets ?? []) if (points.length > 1) resort.pave(points, rest);
     if (!saved.wide) resort.widen();
     resort.groups.restore(saved.groups);
     resort.changed();

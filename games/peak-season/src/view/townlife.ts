@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Meeting } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
-import { carAt, roomOf, Townlife } from '../sim/townlife';
+import { carAt, NEWCOMERS, roomOf, Townlife } from '../sim/townlife';
 import type { Hovered } from '../ui/peek';
 import { CALM, gather, isClose, LAMPS, REAL, type Spot, spotsOf } from './closeup';
 import { car, lamp, MEETING, PROPS } from './houses';
@@ -39,7 +39,7 @@ export class TownlifeView {
   ) {
     const { land, terrain, village } = resort;
     this.life = land && new Townlife(land, terrain, village, cottages, resort.layout);
-    this.people = new People(Math.max(1, this.life?.locals.length ?? 0));
+    this.people = new People(Math.max(1, (this.life?.locals.length ?? 0) + NEWCOMERS));
     this.cars = new THREE.InstancedMesh(car(), toy, Math.max(1, this.life?.cars.length ?? 0));
     this.cars.frustumCulled = false;
     for (let i = 0; i < this.cars.count; i++) this.cars.setColorAt(i, new THREE.Color(CAR_COLORS[i % CAR_COLORS.length]));

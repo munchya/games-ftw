@@ -42,7 +42,7 @@ import { fullness } from '../sim/crowding';
 import { UsagePanel } from './usage';
 import { crowd, doing, feel, percent, roomOn, shape } from './words';
 
-export type Selected = { lift: number } | { slope: number } | { building: number } | { guest: number } | null;
+export type Selected = { lift: number } | { slope: number } | { building: number } | { street: number } | { guest: number } | null;
 
 type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | 'travel' | 'usage' | 'goals' | 'groups' | 'snow' | 'event' | 'skiing' | 'challenge' | null;
 
@@ -72,6 +72,7 @@ const SHELVES = {
   evening: { name: 'Evenings', types: ['bar', 'fine', 'spa'] },
   crew: { name: 'Staff and power', types: ['housing', 'power', 'groomer', 'patrol'] },
   travel: { name: 'Getting here', types: ['parking', 'station'] },
+  streets: { name: 'Streets', types: [] },
 } satisfies Record<string, { name: string; types: BuildingType[] }>;
 type Shelf = keyof typeof SHELVES;
 /** What to do first, in this order, with a photo of it. */
@@ -231,6 +232,7 @@ export class Hud {
         const { name, hint, staff, power } = BUILDINGS[type];
         this.card(row, type, name, hint, staff, power, () => resort.buildingCost(type));
       }
+      if (shelf === 'streets') this.card(row, 'street', 'Street', 'Longer streets, with room for more buildings', 0, 0, () => resort.streetCost({ length: 100 }), ' for 100 m');
     }
     this.panel = new MoneyPanel(resort, () => this.open(null));
 
@@ -317,7 +319,7 @@ export class Hud {
     bar.append(
       toggle('Lifts', 'chair', () => this.open('lifts'), () => this.menu === 'lifts' || (tools.active !== null && tools.active in LIFTS)),
       toggle('Slope', 'red', () => this.choose('slope'), () => tools.active === 'slope'),
-      toggle('Buildings', 'school', () => this.open('buildings'), () => this.menu === 'buildings' || (tools.active !== null && tools.active in BUILDINGS)),
+      toggle('Buildings', 'school', () => this.open('buildings'), () => this.menu === 'buildings' || tools.active === 'street' || (tools.active !== null && tools.active in BUILDINGS)),
       toggle('Ski & race', 'racer', () => this.open('skiing'), () => this.menu === 'skiing'),
       el('hr'),
       toggle('Money', 'money', () => this.open('money'), () => this.menu === 'money'),
@@ -432,7 +434,7 @@ export class Hud {
   private card(shelf: HTMLElement, tool: Exclude<Tool, 'slope'>, name: string, hint: string, staff: number, power: number, cost: () => number, per = ''): void {
     const card = button('', () => (isBuilding(tool) && this.resort.groups.lockedBy(tool) ? this.open('groups') : this.choose(tool)), 'card');
     const price = el('b');
-    const needs = tool === 'housing' || tool === 'power' ? '' : `${staff} staff, ${power} kW`;
+    const needs = tool === 'street' ? 'Small houses move in beside it' : tool === 'housing' || tool === 'power' ? '' : `${staff} staff, ${power} kW`;
     const note = el('small', '', needs);
     card.append(photo(tool), price, el('strong', '', name), el('span', '', hint), note);
     this.cards.push({ tool, card, price, note, needs, cost });
@@ -474,7 +476,7 @@ export class Hud {
 
   choose(tool: Tool): void {
     // Lifts go up, and slopes must not be too steep.
-    if (!isBuilding(tool)) this.colors = tool === 'slope' ? 'steep' : 'height';
+    if (!isBuilding(tool) && tool !== 'street') this.colors = tool === 'slope' ? 'steep' : 'height';
     this.menu = null;
     this.select(null);
     this.tools.choose(tool);
@@ -506,7 +508,7 @@ export class Hud {
   get selectedId(): number | null {
     const { selected } = this;
     if (!selected || 'guest' in selected) return null;
-    return 'lift' in selected ? selected.lift : 'slope' in selected ? selected.slope : selected.building;
+    return 'lift' in selected ? selected.lift : 'slope' in selected ? selected.slope : 'street' in selected ? selected.street : selected.building;
   }
 
   private remove(): void {
@@ -668,10 +670,10 @@ export class Hud {
     this.building.hidden = !tools.active || tools.active === 'slope';
     if (tools.active && tools.active !== 'slope') {
       setPhoto(this.buildingPic, tools.active);
-      setText(this.buildingName, isBuilding(tools.active) ? BUILDINGS[tools.active].name : LIFTS[tools.active].name);
+      setText(this.buildingName, tools.active === 'street' ? 'Street' : isBuilding(tools.active) ? BUILDINGS[tools.active].name : LIFTS[tools.active].name);
     }
     this.widthTools.hidden = tools.active !== 'slope' || tools.use === 'sledge' || tools.use === 'trail';
-    setText(this.finish, tools.use === 'trail' ? 'Finish trail' : 'Finish slope');
+    setText(this.finish, tools.active === 'street' ? 'Finish street' : tools.use === 'trail' ? 'Finish trail' : 'Finish slope');
     setText(this.widthText, `${tools.width} m wide`);
     this.statusButton.classList.toggle('alert', running(resort));
     for (const [node, on] of this.toggles) node.setAttribute('aria-pressed', `${on()}`);
@@ -681,7 +683,7 @@ export class Hud {
     this.pause.classList.toggle('waiting', loop.paused);
     setText(this.speed, `${loop.speed}x`);
     this.drawBar.hidden = tools.active === null;
-    this.finish.hidden = tools.active !== 'slope';
+    this.finish.hidden = tools.active !== 'slope' && tools.active !== 'street';
     this.finish.disabled = !tools.canFinish;
     this.undo.hidden = !tools.drawing;
 
@@ -812,6 +814,16 @@ export class Hud {
       }
       week(building.id);
       note = resort.keepReason(building.id) ?? '';
+    } else if (selected && 'street' in selected) {
+      const street = resort.streets.find(s => s.id === selected.street);
+      if (!street) return this.closePopup();
+      title = street.name;
+      pic = 'street';
+      const homes = street.lots.slice(0, street.homes).filter(l => resort.standing.has(l)).length;
+      heads.push(['Long', `${Math.round(street.length)} m`], ['Small houses', `${homes}`]);
+      const more = street.lots.length - street.homes;
+      if (more > 0) heads.push(['On the way', `${more}`]);
+      note = resort.keepReason(street.id) ?? '';
     } else if (selected) {
       const { farewell } = resort;
       const gone = farewell?.guest.id === selected.guest ? farewell : null;
@@ -903,7 +915,7 @@ export class Hud {
     const id = this.selectedId;
     this.removeButton.hidden = id === null;
     if (id !== null) {
-      const owned = [...resort.lifts, ...resort.groomed, ...resort.buildings].find(o => o.id === id)!;
+      const owned = [...resort.lifts, ...resort.groomed, ...resort.buildings, ...resort.streets].find(o => o.id === id)!;
       this.removeButton.disabled = resort.keepReason(id) !== null;
       setText(this.removeButton, this.sure ? 'Sure? Click again' : `Remove, get ${euros(owned.price * RESALE)} back`);
     }

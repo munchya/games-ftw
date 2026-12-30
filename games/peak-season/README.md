@@ -25,6 +25,9 @@ The game has its own guide for new players: **New here?** on the start screen, a
   village grows when you build near its border, and yellow ski buses take guests across it on the real roads; a mountain hut or ski patrol can also stand near a lift or slope up on
   the mountain. Guests need ski rental and food. Hotels bring more guests. Staff housing and power stations let you
   build more.
+- **Streets**, the last tab under Buildings, make the village longer. Click a street, a road or the square, then along the way, and click the
+  end again to build. A street is 60 to 500 m long and climbs at most 22%. The orange line moves out around it, buildings line up along
+  it, and small houses move in over four weeks. They make way when you build there. Click a street to see it or remove it.
 - **Guests** (the people at the top, or G) come in groups: weekenders, families, sport skiers, luxury guests and celebrities. Give one
   group all it needs, and the next one comes and lets you build something new, like a bar, a spa, fine dining or private chalets. Word
   needs four weeks to get around. A group that misses something never leaves, but fewer of them come.
@@ -120,6 +123,9 @@ finishes a slope.
 
 Cross-country trails are kept in `resort.trails`, apart from the slopes and lifts, because no lift leads to them. Their numbers are in `src/data/trail.ts`, the rules
 for drawing them in `src/sim/trail.ts`, and how it feels to ski one in `src/sim/stride.ts`.
+
+Streets the player adds are in `resort.streets`. `resort.layout` is the plan of the old village (`src/sim/layout.ts`) with these added (`src/sim/lanes.ts`), so whatever
+follows the layout follows them, too. Their numbers are in `src/data/street.ts`.
 
 ## Credits
 

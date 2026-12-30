@@ -2,14 +2,16 @@ import { ArrowHelper, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } 
 import { BUILDINGS, type BuildingType } from '../data/buildings';
 import { LIFTS, type LiftType } from '../data/lifts';
 import { type BuiltUse, SLOPE_WIDTH, USES, WIDTHS } from '../data/slopes';
+import { STREET } from '../data/street';
 import { TRAIL_GRADES, type TrailColor } from '../data/trail';
 import type { VillageArea } from '../sim/area';
 import type { Work } from '../sim/land';
+import { joinAt } from '../sim/lanes';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { type Way, waysUp } from '../sim/ways';
 import { LiftModel } from '../view/lifts';
-import { borderOnGround, ringOnGround, slopePreview } from '../view/slopes';
+import { borderOnGround, ringOnGround, slopePreview, streetPreview } from '../view/slopes';
 import { trailPreview } from '../view/trails';
 import { houseModel } from '../view/village';
 import { wayArrow } from '../view/ways';
@@ -18,7 +20,7 @@ import { euros } from './dom';
 import { closesLoop, fitLift, snap, stationAt } from './snap';
 import { describeWork, percent, roomOn, spotName } from './words';
 
-export type Tool = LiftType | 'slope' | BuildingType;
+export type Tool = LiftType | 'slope' | 'street' | BuildingType;
 
 export interface Hint {
   text: string;
@@ -71,6 +73,7 @@ export class Tools {
   }
 
   get canFinish(): boolean {
+    if (this.active === 'street') return this.points.length > 1 && this.resort.planStreet(this.points).problem === null;
     if (this.active === 'slope' && this.use === 'trail') return this.points.length > 2 && this.resort.planTrail(this.points).problem === null;
     return this.active === 'slope' && this.points.length > 1 && this.use !== 'trail' && this.resort.planSlope(this.points, this.width, this.use).problem === null;
   }
@@ -107,6 +110,7 @@ export class Tools {
       if (!resort.addBuilding(active, p).problem) this.finished(resort.buildings);
       return;
     }
+    if (active === 'street') return this.addToStreet(p);
     if (active !== 'slope') {
       // Keeps the click itself: the best place beside another station depends on where the lift goes.
       if (this.points.length === 0) {
@@ -133,6 +137,20 @@ export class Tools {
     if (to && !problem && length > 250) this.finish();
   }
 
+  private addToStreet(p: Point): void {
+    const { points, resort } = this;
+    if (points.length === 0) {
+      const at = joinAt(p, resort);
+      if (at && resort.area.has(at)) this.points = [at];
+      return;
+    }
+    // A second click on the end finishes it.
+    if (distance(p, points[points.length - 1]) < STREET.half * 2) return this.finish();
+    const next = [...points, p];
+    const { problem } = resort.planStreet(next);
+    if (!problem || tooShort(problem)) this.points = next;
+  }
+
   /** The way back to the start changes with every click, so a problem there can wait until the end. */
   private addToTrail(p: Point): void {
     const { points, resort } = this;
@@ -143,6 +161,11 @@ export class Tools {
 
   finish(): void {
     if (!this.canFinish) return;
+    if (this.active === 'street') {
+      this.resort.addStreet(this.points);
+      this.finished(this.resort.streets);
+      return;
+    }
     if (this.use === 'trail') {
       this.resort.addTrail(this.points);
       this.finished(this.resort.trails);
@@ -168,6 +191,7 @@ export class Tools {
     this.hint = null;
     if (!this.active) return;
     if (isBuilding(this.active)) this.showBuilding(this.active);
+    else if (this.active === 'street') this.showStreet();
     else if (this.active === 'slope' && this.use === 'trail') this.showTrail();
     else this.showLine(this.active, this.use as BuiltUse);
   }
@@ -224,6 +248,32 @@ export class Tools {
   /** Lines are one pixel wide, so a strong ring is several of them. */
   private ring(at: Point, radius: number, color: number, lines: number): void {
     for (let i = 0; i < lines; i++) this.preview.add(ringOnGround(this.resort.terrain, at, radius + i * 0.8, color));
+  }
+
+  private showStreet(): void {
+    const { resort, hover, points } = this;
+    this.preview.add(this.border());
+    for (const p of points) this.preview.add(this.dot(p, 0x1d2b4a));
+    if (!hover) return;
+    const join = joinAt(hover, resort);
+    if (points.length === 0) {
+      const good = join !== null && resort.area.has(join);
+      this.preview.add(this.dot(join ?? hover, good ? 0xff9f1c : 0x1d2b4a));
+      this.hint = good ? { text: 'Click to start a new street here.', bad: false } : { text: join ? 'Start inside the orange line.' : 'Start on a street, a road or the village square.', bad: true };
+      return;
+    }
+    const onEnd = points.length > 1 && distance(hover, points[points.length - 1]) < STREET.half * 2;
+    if (!onEnd) this.preview.add(this.dot(join ?? hover, join ? 0xff9f1c : 0x1d2b4a));
+    const plan = resort.planStreet(onEnd ? points : [...points, hover]);
+    const { path, problem, length, steepest, work } = plan;
+    const short = tooShort(problem);
+    if (path.length > 1) this.preview.add(streetPreview(resort.terrain, path, STREET.half, !problem || short));
+    if (problem) {
+      this.hint = { text: `${problem}.`, bad: !short };
+      return;
+    }
+    const next = onEnd ? 'Click to build.' : `${join ? 'It joins the street here. ' : ''}Click, then click the end again to build, or go on.`;
+    this.hint = { text: `${meters(length)}, climbs up to ${Math.round(steepest * 100)}%, ${euros(resort.streetCost(plan))}${also(work)}. ${next}`, bad: false };
   }
 
   private showTrail(): void {

@@ -79,6 +79,8 @@ export function peekAt(resort: Resort, hovered: Hovered, out: { all: number; din
       more: true,
     };
   }
+  const street = resort.streets.find(s => s.id === id);
+  if (street) return { title: street.name, text: 'Buildings line up along it.', facts: [`${Math.round(street.length)} m long`], pic: 'street', more: true };
   const slope = resort.slopes.find(s => s.id === id);
   if (!slope) return null;
   const condition = resort.condition(slope);

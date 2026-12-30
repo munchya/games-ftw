@@ -53,7 +53,8 @@ const [FRONT, MAIN_FRONT, LANE_FRONT] = [ROAD + 5, 11, 7];
 /** Buildings that stand by themselves still face a street that is this near. */
 const FACES = 130;
 
-interface Line {
+/** A street, a road or a lane that buildings can stand along. */
+export interface Line {
   path: PathPoint[];
   /** Meters from the middle to the front of the houses. */
   front: number;
@@ -82,6 +83,13 @@ function even(line: number[]): PathPoint[] | null {
   const path = points.map((p, i) => ({ ...p, at: (at += i ? distance(p, points[i - 1]) : 0) }));
   return at > 40 ? evenly(path) : null;
 }
+
+/** All streets and roads there are. */
+export const linesOf = ({ layout, road, land }: Pick<Surroundings, 'layout' | 'road' | 'land'>): Line[] => [
+  ...layout.streets.map(({ path, half }) => ({ path, front: half })),
+  { path: road, front: FRONT },
+  ...(land ? lanesOf(land) : []),
+];
 
 /** Everything a building near a spot can stand along. */
 function linesNear(at: Point, room: number, { layout, road, land }: Surroundings): Line[] {

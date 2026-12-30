@@ -227,7 +227,7 @@ class Session {
     this.tools = new Tools(resort, id => {
       const { lifts } = resort;
       sound.cue('built');
-      this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : resort.runOf(id) ? { slope: id } : { building: id });
+      this.hud.select(lifts.some(l => l.id === id) ? { lift: id } : resort.runOf(id) ? { slope: id } : resort.streets.some(s => s.id === id) ? { street: id } : { building: id });
     });
     this.hud = new Hud(resort, this.loop, this.tools, this.night, sound, {
       resetCamera: stage.resetCamera,
@@ -798,7 +798,9 @@ class Session {
     // Anywhere on a slope or trail counts, so people and cables above it have to be hit well.
     const ground = stage.groundAt(x, y);
     const slope = ground && slopeAt(resort.groomed, ground);
+    const street = ground && !slope && resort.streets.find(s => closest(s.path, ground).away < s.half + 1);
     if (slope) [best, away] = [{ slope: slope.id }, SLOPE_REACH];
+    else if (street) [best, away] = [{ street: street.id }, SLOPE_REACH];
     if (guests) for (const [id, at] of this.skiers.drawn) consider(at, { guest: id });
     for (const b of resort.buildings) {
       const middle = this.world(b.at, 14);
@@ -839,6 +841,10 @@ class Session {
       const building = resort.buildings.find(b => b.id === selected.building);
       return building ? this.world(building.at, 20) : null;
     }
+    if ('street' in selected) {
+      const path = resort.streets.find(s => s.id === selected.street)?.path;
+      return path ? this.world(path[Math.floor(path.length / 2)], 4) : null;
+    }
     const slope = resort.runOf(selected.slope);
     return slope ? this.world(slope.path[Math.floor(slope.path.length / 2)]) : null;
   }
@@ -861,7 +867,7 @@ class Session {
   private look(cursor: Pixel | null): Hovered | null {
     if (!cursor || this.tools.active) return null;
     const found = this.pick(cursor, false);
-    if (found && !('guest' in found)) return { id: 'lift' in found ? found.lift : 'slope' in found ? found.slope : found.building };
+    if (found && !('guest' in found)) return { id: 'lift' in found ? found.lift : 'slope' in found ? found.slope : 'street' in found ? found.street : found.building };
     return this.pointed && (this.townlife.placeAt(this.pointed) ?? villageThing(this.resort, this.pointed));
   }
 

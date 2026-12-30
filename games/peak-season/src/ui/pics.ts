@@ -4,7 +4,7 @@ import type { MountainId } from '../data/mountains';
 import type { SlopeColor, SlopeUse } from '../data/slopes';
 import { el } from './dom';
 
-export type Pic = BuildingType | LiftType | SlopeColor | MountainId | 'park' | 'sledge' | 'skier' | 'boarder' | 'racer' | 'trail' | 'nordic' | 'guide-ways' | 'guide-draw';
+export type Pic = BuildingType | LiftType | SlopeColor | MountainId | 'park' | 'sledge' | 'skier' | 'boarder' | 'racer' | 'trail' | 'nordic' | 'street' | 'guide-ways' | 'guide-draw';
 
 const files = import.meta.glob<string>('../pics/*.webp', { eager: true, query: '?url', import: 'default' });
 

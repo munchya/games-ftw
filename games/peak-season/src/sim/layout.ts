@@ -153,13 +153,6 @@ function plan(terrain: Terrain, village: Point, road: PathPoint[], land: Land | 
   lay(MAIN, true);
   for (let i = 0; i < LANES; i++) lay(LANE, false);
 
-  const clear = (at: Point): boolean =>
-    terrain.inside(at, 40) &&
-    terrain.grade(at.x, at.z) < 0.42 &&
-    distance(at, village) > SQUARE + 18 &&
-    !(land && (land.houseNear(at, ROOM + 1) || land.at(at) === 'water' || land.roadNear(at, ROOM + 3))) &&
-    closest(road, at).away > ROAD + ROOM - 1 &&
-    streets.every(s => closest(s.path, at).away > s.half + DEEP - 2.5);
   // The church looks over the square from where no street begins.
   const ways = [road, ...streets.map(s => s.path)].map(path => headingOf(village, along(path, 46)));
   const free = (a: number) => Math.min(...ways.map(w => angleBetween(w, a)));
@@ -170,20 +163,36 @@ function plan(terrain: Terrain, village: Point, road: PathPoint[], land: Land | 
   const church: Lot = { at: step(village, angle, 50), turn: angle + Math.PI };
 
   const lots: Lot[] = [];
-  const row = (path: PathPoint[], half: number, from: number, to: number) => {
-    for (const side of [1, -1]) {
-      // Tries a bit further on where something is in the way.
-      for (let at = from; at < to; ) {
-        const lot = beside(path, at, side * (half + DEEP));
-        const fits = clear(lot.at) && distance(lot.at, church.at) > 34 && lots.every(l => distance(l.at, lot.at) > GAP - 3);
-        if (fits) lots.push(lot);
-        at += fits ? GAP : 5;
-      }
-    }
-  };
+  const row = (path: PathPoint[], half: number, from: number, to: number) => rowsAlong({ terrain, village, road, land, streets, church, lots }, path, half, from, to);
   for (const { path, half } of streets) row(path, half, SQUARE + 14, path[path.length - 1].at - 6);
   row(road, ROAD + 5, ROAD_HOUSES.from, Math.min(ROAD_HOUSES.to, road[road.length - 1].at - 20));
   return { streets, lots, church, things: furnish(village, road, land, streets, church) };
+}
+
+/** Adds houses to `lots`, in a row on each side of a street, wherever there is room. */
+export function rowsAlong(
+  { terrain, village, road, land, streets, church, lots }: { terrain: Terrain; village: Point; road: PathPoint[]; land: Land | null; streets: readonly Street[]; church: Lot; lots: Lot[] },
+  path: PathPoint[],
+  half: number,
+  from: number,
+  to: number,
+): void {
+  const clear = (at: Point): boolean =>
+    terrain.inside(at, 40) &&
+    terrain.grade(at.x, at.z) < 0.42 &&
+    distance(at, village) > SQUARE + 18 &&
+    !(land && (land.houseNear(at, ROOM + 1) || land.at(at) === 'water' || land.roadNear(at, ROOM + 3))) &&
+    closest(road, at).away > ROAD + ROOM - 1 &&
+    streets.every(s => closest(s.path, at).away > s.half + DEEP - 2.5);
+  for (const side of [1, -1]) {
+    // Tries a bit further on where something is in the way.
+    for (let at = from; at < to; ) {
+      const lot = beside(path, at, side * (half + DEEP));
+      const fits = clear(lot.at) && distance(lot.at, church.at) > 34 && lots.every(l => distance(l.at, lot.at) > GAP - 3);
+      if (fits) lots.push(lot);
+      at += fits ? GAP : 5;
+    }
+  }
 }
 
 /** What stands on the square, where skiers meet at the end of the main street, and beside the road. */

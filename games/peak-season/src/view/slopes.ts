@@ -193,6 +193,13 @@ export function slopePreview(terrain: Terrain, path: PathPoint[], colorAt: (i: n
   return group;
 }
 
+/** A street that isn't built yet. */
+export function streetPreview(terrain: Terrain, path: PathPoint[], half: number, good: boolean): THREE.Mesh {
+  const [edge, middle] = good ? [new THREE.Color(0x8d857c), new THREE.Color(0xd8cdbf)] : [new THREE.Color(FORBIDDEN), new THREE.Color(0xffffff).lerp(new THREE.Color(FORBIDDEN), 0.4)];
+  const rails = [-half, -half + 1.8, -half + 1.81, half - 1.81, half - 1.8, half].map((offset, k) => ({ offset: flat(offset), color: k < 2 || k > 3 ? edge : middle, opacity: 0.95 }));
+  return new THREE.Mesh(strip(terrain, path, { rails, above: 2, step: 6 }), bold);
+}
+
 /** A line on the ground around a spot. */
 export function ringOnGround(terrain: Terrain, center: Point, radius: number, hex: number): THREE.LineLoop {
   const points = Array.from({ length: 72 }, (_, i) => {

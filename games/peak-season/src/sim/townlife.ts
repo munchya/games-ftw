@@ -23,6 +23,8 @@ const LARGE = 14;
 const LOCALS = { each: 0.45, most: 760, square: 26 };
 /** How often people choose a hut, a market or a rink over a spot next to a house. */
 const POPULAR = 0.6;
+/** The most who move into new houses along the player's streets. */
+export const NEWCOMERS = 60;
 const CARS = { each: 1 / 45, least: 4, most: 28, speed: 40 };
 /** Shorter ways than this go around the houses, longer ones along the streets. */
 const ON_FOOT = 260;
@@ -181,6 +183,8 @@ export class Townlife {
   private walks: Walks | null = null;
   /** The old houses around the square. */
   private central: Quarter | null = null;
+  /** The new houses along each street that the player built. */
+  private fresh: Quarter[] = [];
   /** For each quarter the places its people go to. */
   private readonly near = new Map<Quarter, Meeting[]>();
   private readonly quarterOf = new Map<Point, Quarter>();
@@ -192,7 +196,7 @@ export class Townlife {
     private readonly village: Point,
     /** The old houses around the square, which are not on the map. */
     cottages: Point[] = [],
-    private readonly layout: Layout = { streets: [], lots: [], church: { at: village, turn: 0 }, things: [] },
+    private layout: Layout = { streets: [], lots: [], church: { at: village, turn: 0 }, things: [] },
   ) {
     const { quarters, lamps } = townOf(land, terrain);
     this.quarters = quarters;
@@ -236,6 +240,8 @@ export class Townlife {
   /** Follows what was built. `square` are the places around the village square, with everything else that stands there. */
   sync(resort: Resort, square: Meeting[], standing: { at: Point; room: number }[]): void {
     this.walks = resort.walks;
+    this.layout = resort.layout;
+    this.moveIn(resort);
     const clear = unbuilt(resort);
     const used = [...standing, ...square.flatMap(m => (m.what === 'dinner' ? m.tables.map(at => ({ at, room: 6 })) : [{ at: m.at, room: roomOf(m) }]))];
     const free = (p: Point, room: number) => distance(p, resort.village) > 42 + room && clear(p, room) && used.every(u => distance(u.at, p) >= u.room + room);
@@ -247,6 +253,8 @@ export class Townlife {
       const lonely = q.houses.length < 6 && q !== this.central;
       this.near.set(q, this.open.filter(m => (lonely ? q.places.includes(m) : distance(m.at, q.at) < REACH.place)));
     }
+    // Those along a new street also meet on it, however far from the square it is.
+    for (const q of this.fresh) this.near.set(q, [...this.open, ...square].filter(m => distance(m.at, q.at) < REACH.place));
     this.sendHome(m => !this.open.includes(m) && !square.includes(m));
     if (!first) return;
     // Many are out already when the player arrives.
@@ -257,6 +265,40 @@ export class Townlife {
       this.taken.add(choice.seat);
       Object.assign(local, { ...choice, until: this.random() * 16 });
     }
+  }
+
+  /** People come to live in the new houses along the player's streets, and leave with them. */
+  private moveIn({ streets, standing, village }: Resort): void {
+    const next = streets.flatMap(({ path, lots, homes }) => {
+      const houses = lots.slice(0, homes).filter(l => standing.has(l)).map(l => l.at);
+      return houses.length > 0 ? [{ at: along(path, path[path.length - 1].at / 2), houses, places: [] }] : [];
+    });
+    const key = (list: Quarter[]) => list.map(q => q.houses.map(h => `${h.x},${h.z}`).join()).join('|');
+    if (key(next) === key(this.fresh)) return;
+    const old = new Set(this.fresh.flatMap(q => q.houses));
+    const now = new Set(next.flatMap(q => q.houses));
+    for (const q of this.fresh) this.near.delete(q);
+    const stay = this.locals.filter(l => {
+      if (!old.has(l.home) || now.has(l.home)) return true;
+      if (l.seat) this.taken.delete(l.seat);
+      return false;
+    });
+    this.locals.splice(0, this.locals.length, ...stay);
+    this.fresh = next;
+    const lived = new Set(stay.map(l => l.home));
+    let room = NEWCOMERS - stay.filter(l => now.has(l.home)).length;
+    for (const q of next) {
+      const close = this.quarters.filter(o => distance(o.at, q.at) < 420).flatMap(o => o.houses);
+      this.around.set(q, [...q.houses, ...close, ...(distance(q.at, village) < REACH.square ? (this.central?.houses ?? []) : [])]);
+      for (const h of q.houses) {
+        this.quarterOf.set(h, q);
+        if (lived.has(h) || room <= 0) continue;
+        this.settle({ ...q, houses: [h] }, 1);
+        room--;
+      }
+    }
+    // Whoever visits a house that is gone goes home.
+    for (const l of this.locals) if (old.has(l.spot) && !now.has(l.spot)) Object.assign(l, { spot: l.home, walk: null });
   }
 
   lampsFor(resort: Resort): Point[] {
