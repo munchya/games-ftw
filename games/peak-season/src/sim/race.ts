@@ -283,9 +283,9 @@ export function pilot(ride: Ride, { path, line, finish, kind }: Course, pace: nu
 
 const PACES: Record<SlopeRace, number[]> = { slalom: [24, 17, 12, 9.5], downhill: [60, 32, 24, 17] };
 /** The fastest clean run of the computer, which the others are measured by. Null if even it can't get down. */
-export function cleanRun(course: Course, world: RideWorld): Track | null {
+export function cleanRun(course: Course, world: RideWorld, pacing?: Pacing): Track | null {
   const step = 1 / 60;
-  if (course.kind === 'sprint' || course.kind === 'distance') return cleanLap(course, world);
+  if (course.kind === 'sprint' || course.kind === 'distance') return cleanLap(course, world, pacing);
   for (const pace of PACES[course.kind]) {
     const ride = new Ride(world, ...gridOf(course), RACES[course.kind].skis);
     const race = new Race(course, ride);
@@ -304,8 +304,14 @@ export function cleanRun(course: Course, world: RideWorld): Track | null {
   }
   return null;
 }
-/** The same on a trail, where the computer moves in rhythm. */
-export function cleanLap(course: Course, world: RideWorld): Track | null {
+/** How fast a good racer is on a trail and how steep it is, at each piece of so many meters after the start. */
+export interface Pacing {
+  speed: number[];
+  climb: number[];
+}
+export const PIECE = 5;
+/** The same on a trail, where the computer moves in rhythm. Fills in `pacing`, if somebody needs it. */
+export function cleanLap(course: Course, world: RideWorld, pacing?: Pacing): Track | null {
   const step = 1 / 60;
   const ride = new Ride(world, ...gridOf(course), RACES[course.kind].skis);
   const strider = new Strider(ride, course.path, course.start);
@@ -315,6 +321,11 @@ export function cleanLap(course: Course, world: RideWorld): Track | null {
     if (ride.time > 3600) return null;
     strider.step(skier(strider), step);
     race.step(ride, step);
+    const piece = Math.floor((strider.at - course.start) / PIECE);
+    if (pacing && piece >= pacing.speed.length) {
+      pacing.speed.push(ride.speed);
+      pacing.climb.push(ride.climb);
+    }
     film.note(ride, race.time);
   }
   return film.done(ride, race.time, race.passed);

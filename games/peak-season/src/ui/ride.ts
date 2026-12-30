@@ -4,6 +4,7 @@ import type { Tip } from '../sim/scout';
 import type { Show, Trick } from '../sim/tricks';
 import type { Input, Ride } from '../sim/ride';
 import type { Push, Start } from '../sim/start';
+import type { Dare } from '../sim/dares';
 import type { Strider } from '../sim/stride';
 import { STRIDE } from '../data/trail';
 import { button, el, euros, setText } from './dom';
@@ -11,6 +12,8 @@ import { LessonCard } from './lesson';
 import { Strokes } from './strokes';
 
 type Action = 'left' | 'right' | 'tuck' | 'brake' | 'jump';
+/** On a cross-country trail these mean something else. */
+const TRACKS: Record<string, -1 | 1> = { a: -1, d: 1 };
 const KEYS: Record<string, Action> = {
   arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right', arrowup: 'tuck', w: 'tuck', arrowdown: 'brake', s: 'brake', ' ': 'jump',
 };
@@ -46,6 +49,8 @@ export interface ParkResult {
   rank: number;
   prize: number;
   points: number[] | null;
+  /** What else happened. */
+  extra?: string;
 }
 /** The next better medal and its points. */
 const nextMedal = (score: number, points: number[] | null): { name: string; points: number } | null => {
@@ -97,6 +102,14 @@ export class RidePanel {
   private readonly help = el('p', 'ride-help');
   /** On a trail this stays instead. */
   private readonly lesson = new LessonCard();
+  /** What matters on a trail right now, and the small challenge of a calm lap. */
+  private readonly cue = el('p', 'ride-cue');
+  private readonly dare = el('p', 'ride-dare');
+  private readonly rank = el('b', 'race-place');
+  /** Changes of tracks and sprints that wait to be done, and keys for them that are still down. */
+  private moves: (-1 | 1)[] = [];
+  private dashed = false;
+  private readonly down = new Set<string>();
   private readonly card = el('section', 'ride-card');
   private readonly result = el('p');
   private readonly pads = el('div', 'pads');
@@ -126,6 +139,7 @@ export class RidePanel {
   private readonly praise = el('strong');
   private readonly jumpPad: HTMLButtonElement;
   private readonly brakePad: HTMLButtonElement;
+  private readonly sprintPad: HTMLButtonElement;
   private starting = false;
   private pushed = false;
   private touch = matchMedia('(pointer: coarse)').matches;
@@ -154,7 +168,9 @@ export class RidePanel {
     this.energy.hidden = true;
     meter.append(this.energy, this.grip, this.speed, el('small', '', 'km/h'), this.more);
     const stop = button('Stop skiing', actions.end, 'ride-stop');
-    this.clock.append(this.watch, this.split, this.gates);
+    this.clock.append(this.watch, this.split, this.rank, this.gates);
+    this.cue.setAttribute('aria-live', 'polite');
+    this.cue.hidden = this.dare.hidden = this.rank.hidden = true;
     this.clock.hidden = this.big.hidden = this.wrong.hidden = true;
     this.big.setAttribute('aria-live', 'assertive');
     this.wrong.setAttribute('role', 'alert');
@@ -176,6 +192,15 @@ export class RidePanel {
       this.pads.append(pad);
     }
     [this.brakePad, this.jumpPad] = [...this.pads.children] as [HTMLButtonElement, HTMLButtonElement];
+    this.sprintPad = button('Sprint', () => undefined);
+    this.sprintPad.hidden = true;
+    this.sprintPad.addEventListener('pointerdown', event => {
+      event.preventDefault();
+      if (this.starting) this.press('jump');
+      else this.dashed = true;
+    });
+    for (const end of ['pointerup', 'pointercancel', 'pointerleave']) this.sprintPad.addEventListener(end, () => this.held.delete('jump'));
+    this.pads.append(this.sprintPad);
     const zone = el('b');
     zone.style.left = `${((START.beat - START.soon) / METER) * 100}%`;
     zone.style.width = `${((START.soon + START.window) / METER) * 100}%`;
@@ -183,7 +208,7 @@ export class RidePanel {
     bar.append(zone, this.fill);
     this.meter.append(this.praise, bar);
     this.meter.hidden = true;
-    this.node.append(meter, stop, this.meter, this.clock, this.help, this.lesson.node, this.big, this.wrong, this.trick, this.skip, this.pads, this.card);
+    this.node.append(meter, stop, this.meter, this.clock, this.help, this.lesson.node, this.big, this.wrong, this.trick, this.cue, this.dare, this.skip, this.pads, this.card);
   }
 
   private press(action: Action): void {
@@ -198,6 +223,20 @@ export class RidePanel {
   /** Returns whether the key means something here. */
   key(key: string, down: boolean): boolean {
     const small = key.toLowerCase();
+    const track = TRACKS[small];
+    if (this.nordic && (track || (small === ' ' && !this.starting))) {
+      // Keys that repeat count once.
+      if (down && !this.down.has(small)) {
+        if (track) this.moves.push(track);
+        else this.dashed = true;
+      }
+      if (down) this.down.add(small);
+      else {
+        this.down.delete(small);
+        this.held.delete('jump');
+      }
+      return true;
+    }
     const action = KEYS[small];
     if (action) {
       if (down) this.press(action);
@@ -215,9 +254,10 @@ export class RidePanel {
   }
 
   /** Holding the left or right half of the picture steers. */
-  pointer(id: number, side: 'left' | 'right' | null, touch: boolean): void {
+  pointer(id: number, side: 'left' | 'right' | null, touch: boolean, x = 0): void {
     if (touch) this.touch = true;
     if (!side) {
+      this.strokes.lift(id);
       const was = this.fingers.get(id);
       if (was === 'left' || was === 'right') this.strokes.release(was);
       this.fingers.delete(id);
@@ -227,12 +267,26 @@ export class RidePanel {
       this.pushers.add(id);
     } else {
       this.fingers.set(id, side);
-      if (this.nordic) this.strokes.press(side);
+      if (this.nordic && touch) this.strokes.touch(id, side, x);
+      else if (this.nordic) this.strokes.press(side);
     }
+  }
+
+  /** A finger that moves may change tracks. */
+  slide(id: number, x: number): void {
+    this.strokes.move(id, x);
+  }
+
+  /** Changes of tracks and whether to sprint, since the last question. */
+  takeMoves(): { tracks: (-1 | 1)[]; sprint: boolean } {
+    const now = { tracks: [...this.moves.splice(0), ...this.strokes.takeSwipes()], sprint: this.dashed };
+    this.dashed = false;
+    return now;
   }
 
   /** When the window loses the keyboard, nothing stays pressed. */
   release(): void {
+    this.down.clear();
     this.held.clear();
     this.strokes.clear();
     this.fingers.clear();
@@ -240,7 +294,8 @@ export class RidePanel {
   }
 
   /** Which leg pushed since the last question. */
-  takeStroke(): { left: boolean; right: boolean } {
+  takeStroke(seconds: number): { left: boolean; right: boolean; ago?: number } {
+    this.strokes.step(seconds);
     return this.strokes.take();
   }
 
@@ -297,6 +352,10 @@ export class RidePanel {
     this.name = name;
     this.nordic = nordic;
     this.strokes.clear();
+    this.moves = [];
+    this.dashed = false;
+    this.cue.hidden = this.dare.hidden = this.rank.hidden = true;
+    this.sprintPad.hidden = !nordic;
     this.energy.hidden = !nordic;
     this.grip.hidden = nordic;
     this.lesson.node.hidden = !nordic;
@@ -394,11 +453,13 @@ export class RidePanel {
   }
 
   /** The clock of a race: `wait` is how many seconds are left until it starts. */
-  racing(race: Race, compare: Compare | null, best: Best | null, wait: number, level: LevelName): void {
+  racing(race: Race, compare: Compare | null, best: Best | null, wait: number, level: LevelName, rank: { place: number; of: number } | null = null): void {
     const { course, next, missed, splits, time, done } = race;
     this.clock.hidden = false;
     setText(this.watch, clockText(time));
     this.watch.classList.toggle('void', missed !== null);
+    this.rank.hidden = !rank || done;
+    if (rank) setText(this.rank, `${place(rank.place)} of ${rank.of}`);
     const { laps } = course;
     const where = laps ? (laps > 1 ? `Lap ${race.lap} of ${laps}` : 'all out') : course.gates[next]?.finish ? 'Finish' : `Gate ${next + 1} of ${course.gates.length - 1}`;
     const k = splits.length - 1;
@@ -443,25 +504,29 @@ export class RidePanel {
   }
 
   /** The bottom of the slope. The ride can simply go on. */
-  finish({ time, top, falls }: Ride, show: Show | null, old: number, { news, rank, prize, points }: ParkResult): void {
+  finish({ time, top, falls }: Ride, show: Show | null, old: number, { news, rank, prize, points, extra = '' }: ParkResult): void {
     const next = show && nextMedal(show.score, points);
     setText(this.head, show ? `${rank ? `${MEDALS[rank - 1]}! ` : ''}${show.score.toLocaleString('en')} points` : `${this.name} done`);
     this.trick.hidden = true;
     this.table.hidden = true;
     const [minutes, seconds] = [Math.floor(time / 60), Math.floor(time % 60)];
     if (show) setText(this.result, `${show.tricks} ${show.tricks === 1 ? 'trick' : 'tricks'}${show.best ? `, the best one a ${show.best.name} for ${show.best.points.toLocaleString('en')}` : ''}.${show.score > old && show.score > 0 ? ' Your best run here!' : old ? ` Your best is ${old.toLocaleString('en')}.` : ''}${prize ? ` Prize money for the resort: ${euros(prize)}.` : ''}${next ? ` ${next.name} needs ${next.points.toLocaleString('en')}.` : ''}${news ? ` ${news}` : ''}`);
-    else setText(this.result, `${minutes}:${`${seconds}`.padStart(2, '0')} min, up to ${Math.round(top * 3.6)} km/h${falls ? `, ${falls} ${falls === 1 ? 'fall' : 'falls'}` : ', no falls'}`);
+    else setText(this.result, `${minutes}:${`${seconds}`.padStart(2, '0')} min, up to ${Math.round(top * 3.6)} km/h${falls ? `, ${falls} ${falls === 1 ? 'fall' : 'falls'}` : ', no falls'}.${extra ? ` ${extra}` : ''}`);
     this.card.hidden = false;
   }
 
-  update(ride: Ride, left: number | null, park = false, strider: Strider | null = null): void {
+  update(ride: Ride, left: number | null, park = false, strider: Strider | null = null, seconds = 0): void {
     if (this.aboard) return;
     this.pads.hidden = false;
     const flying = ride.air && ride.stunt !== null;
     if (flying !== this.flying) this.fresh.clear();
     this.flying = flying;
     if (!this.starting) setText(this.jumpPad, strider ? 'Double pole' : flying ? 'Grab' : 'Jump');
-    if (strider) this.breathe(strider);
+    if (strider) {
+      this.breathe(strider);
+      this.toast -= seconds;
+      if (this.toast <= 0) this.trick.hidden = true;
+    }
     setText(this.brakePad, flying ? 'Backflip' : 'Brake');
     this.node.classList.toggle('touch', this.touch);
     this.grip.classList.toggle('on', ride.cut > 0.3 || ride.strain > 0.05);
@@ -475,12 +540,37 @@ export class RidePanel {
     if (strider) this.lesson.show(strider, this.touch, this.starting);
   }
 
+  /** The most important thing on a trail right now. `news` is what just happened, if it still matters. */
+  tell(strider: Strider, news: string, dare: Dare | null): void {
+    const { bend, sprinting, drafting, sliding, flow } = strider;
+    const [text, kind] = this.starting || !this.card.hidden ? ['', '']
+      : bend ? [`${bend.side < 0 ? '←' : ''} ${sliding ? 'Too fast! Step' : 'Step'} ${bend.side < 0 ? 'left' : 'right'} ${bend.side > 0 ? '→' : ''}`.trim(), sliding ? 'bad' : 'act']
+      : news ? [news, 'bad']
+      : sprinting > 0 ? ['Sprint!', 'act']
+      : drafting ? ['Out of the wind', 'good']
+      : flow > 0.95 && strider.style === 'stride' ? ['In the flow', 'good'] : ['', ''];
+    this.cue.hidden = !text;
+    setText(this.cue, text);
+    this.cue.className = `ride-cue ${kind}`;
+    this.dare.hidden = !dare || !this.card.hidden;
+    if (dare) setText(this.dare, `${dare.text}: ${Math.floor(dare.done)} of ${dare.goal}${dare.unit ? ` ${dare.unit}` : ''}`);
+  }
+
+  /** A challenge that was done. */
+  dared(text: string): void {
+    this.trick.replaceChildren(el('strong', '', 'Well done!'), el('span', '', text));
+    this.trick.hidden = false;
+    this.toast = TOAST;
+  }
+
   /** The bar of energy, and whose turn it is. */
-  private breathe({ energy, side, ready, style }: Strider): void {
+  private breathe({ energy, next, ready, style, flow, sprinting }: Strider): void {
+    this.energy.style.setProperty('--flow', flow.toFixed(2));
+    this.energy.classList.toggle('dash', sprinting > 0);
     this.energy.style.setProperty('--left', energy.toFixed(3));
     this.energy.classList.toggle('tired', energy < STRIDE.tired);
     const now = ready && !this.starting && style !== 'tuck';
-    this.turns.left.classList.toggle('now', now && side > 0);
-    this.turns.right.classList.toggle('now', now && side < 0);
+    this.turns.left.classList.toggle('now', now && next < 0);
+    this.turns.right.classList.toggle('now', now && next > 0);
   }
 }

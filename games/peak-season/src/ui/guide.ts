@@ -102,7 +102,7 @@ const CHAPTERS: { name: string; body(): HTMLElement[] }[] = [
         keys('Skiing', [['← →', 'Turn'], ['↑', 'Faster, push at the start'], ['↓', 'Brake'], ['Space', 'Jump'], ['R', 'Start again'], ['Esc', 'Stop']]),
         keys('Cross-country', [['← →', 'One leg after the other, in rhythm'], ['↑', 'Both poles, tuck downhill'], ['↓', 'Brake']]),
       );
-      return [both, el('p', 'hint', 'On a phone: two fingers turn the map. When skiing, hold the left or right side to turn. On a trail, tap left and right in turn.')];
+      return [both, el('p', 'hint', 'On a phone: two fingers turn the map. When skiing, hold the left or right side to turn. On a trail, tap left and right in turn, and swipe to change tracks.')];
     },
   },
 ];

@@ -85,7 +85,7 @@ export const STRIDE = {
   /** Seconds in which a stroke gives its speed. */
   drive: 0.26,
   /** Meters per second that a stroke gives, times the speed it is made at: legs work as hard uphill as on the flat. Slower than `least` it gives no more. */
-  power: { stride: 2.95, pole: 2.8 },
+  power: { stride: 2.75, pole: 2.8 },
   least: 1.1,
   /** Which part of that is left when it comes too early, and with no energy. Below `tired` it gets less and less. */
   early: 1 / 3,
@@ -103,10 +103,26 @@ export const STRIDE = {
   bend: { look: 12, from: 0.9, speed: 9, slowing: 5 },
   /** Bends tighter than this many meters are skied in the middle, from this many meters before them: the inner tracks have no room to turn there. */
   tight: { radius: 7, before: 18, after: 5 },
-  /** To pass someone, skiers change lanes when there is somebody this many meters ahead, and go back when they are this far behind. */
-  pass: { ahead: 15, behind: 3, room: 1.7, speed: 2.4 },
+  /** To pass someone, skiers change lanes when there is somebody this many meters ahead, and go back when they are this far behind. Others count as slower by this many meters per second, or when they are this close. A lane is kept for some seconds. */
+  pass: { ahead: 15, behind: 3, room: 1.7, speed: 2.4, slower: 0.3, close: 2.2, keep: 1.5 },
   /** Tracks hold skis that are at most `reach` meters beside them: how quickly they pull them in, at how many meters per second at most, and how quickly they turn them along. */
   hold: { reach: 1.2, pull: 18, most: 4, turn: 14 },
+  /** Good strokes in a row bring the skier into flow, 0 to 1: how much each adds, what a mistimed one takes, how much goes each second without strokes, and how much stronger strokes are in full flow. */
+  flow: { gain: 0.08, slip: 0.5, fade: 0.12, power: 0.1 },
+  /** Uphill steps are shorter and quicker: by this part, on a climb this steep. `follow` is how quickly the rhythm changes, each second. */
+  hill: { quick: 0.25, steep: 0.1, follow: 1.5 },
+  /** Out of the wind behind someone in the same tracks, from and until so many meters behind them: which part of the drag and of the energy for strokes it saves, and how quickly it comes and goes, each second. */
+  draft: { from: 1, until: 9, aside: 0.8, drag: 0.4, cost: 0.35, comes: 1.2, goes: 0.4 },
+  /** Running into someone: from how many meters, from how many meters per second more than they have, and which part of their speed is left. Closer than `near`, skiers ease off by so much each second, so they can stay behind without touching. */
+  bump: { ahead: 1.9, aside: 0.9, beside: 2.4, hard: 1.2, keeps: 0.85, least: 0.8, near: 3.6, ease: 1.4 },
+  /** A sprint: how long it lasts, the energy it needs and takes at once, how much stronger and more tiring strokes are, and how much quicker. */
+  sprint: { seconds: 4, needs: 0.2, takes: 0.03, power: 1.75, cost: 3.2, quick: 0.12 },
+  /**
+   * Stepping around bends that turn more than `from` radians over 12 meters, for whoever is faster than `least`: seconds and meters before one from which it counts,
+   * seconds until the next step, how long one holds and how strong it is, and how much faster it lets them through. Without steps, whoever has more
+   * than `slides` for speed times bend slides outward, at so many meters per second.
+   */
+  step: { from: 0.5, least: 5, soon: 0.5, near: 4, again: 0.26, holds: 0.75, power: 0.7, faster: 1.6, slides: 5, wide: 1.5, most: 3.3 },
   /** Meters around where they were in which they look for where they are on the trail. */
   near: 40,
   /** Long, light and narrow skis without edges, which hold when pushed down. */

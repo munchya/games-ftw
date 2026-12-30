@@ -50,6 +50,42 @@ describe('keys that are legs', () => {
   });
 });
 
+describe('fingers on a trail', () => {
+  it('tap after a moment, which is known', () => {
+    const strokes = new Strokes();
+    strokes.touch(1, 'left', 100);
+    strokes.step(0.03);
+    expect(strokes.take()).toEqual(NONE);
+    strokes.step(0.05);
+    const tap = strokes.take();
+    expect(tap).toMatchObject({ left: true, right: false });
+    expect(tap.ago).toBeCloseTo(0.08, 5);
+    strokes.step(1);
+    strokes.lift(1);
+    expect(strokes.take()).toEqual(NONE);
+  });
+
+  it('tap at once when they are lifted sooner', () => {
+    const strokes = new Strokes();
+    strokes.touch(1, 'right', 300);
+    strokes.lift(1);
+    expect(strokes.take()).toEqual({ left: false, right: true });
+  });
+
+  it('change tracks when they swipe, and push no leg', () => {
+    const strokes = new Strokes();
+    strokes.touch(1, 'right', 300);
+    strokes.move(1, 290);
+    strokes.move(1, 260);
+    strokes.move(1, 200);
+    strokes.step(0.2);
+    strokes.lift(1);
+    expect(strokes.takeSwipes()).toEqual([-1]);
+    expect(strokes.takeSwipes()).toEqual([]);
+    expect(strokes.take()).toEqual(NONE);
+  });
+});
+
 describe('legs that follow the strokes', () => {
   it('show the leg that pushes, whichever comes first', () => {
     for (const strokes of [1, 2]) {

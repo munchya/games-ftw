@@ -1819,6 +1819,61 @@ details dd {
   background: var(--lamp);
 }
 
+/* Flow glows around the bar, and a sprint burns. */
+.ride-energy div {
+  box-shadow: 0 0 calc(var(--flow, 0) * 12px) calc(var(--flow, 0) * 2px) #b9f7cd;
+}
+
+.ride-energy.dash i {
+  background: var(--lamp);
+}
+
+/* What matters on a trail right now */
+.ride-cue,
+.ride-dare {
+  position: absolute;
+  left: 50%;
+  margin: 0;
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 1px 5px #0a2b2acc, 0 0 2px #0a2b2a;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.ride-cue {
+  bottom: 24px;
+  padding: 0.1rem 0.8rem;
+  border-radius: 8px;
+  font: 800 1.9rem/1.3 var(--sign);
+}
+
+.ride-cue.act {
+  background: var(--lamp);
+  color: var(--ink);
+  text-shadow: none;
+}
+
+.ride-cue.bad {
+  background: var(--signal);
+}
+
+.ride-dare {
+  top: 18px;
+  font: 700 1.35rem/1.3 var(--sign);
+}
+
+.ride-cue[hidden],
+.ride-dare[hidden],
+.race-place[hidden] {
+  display: none;
+}
+
+.race-clock .race-place {
+  grid-column: 1 / -1;
+  font: 800 2rem/1.1 var(--sign);
+}
+
 /* How much strain the edges are under in a carved turn. */
 .ride-grip {
   width: 150px;
@@ -3051,6 +3106,12 @@ button.stat {
   }
 
   .lesson .keys i {
+    display: none;
+  }
+
+  /* The buttons say what they do. Crouching matters only downhill. */
+  .lesson-row:nth-of-type(3),
+  .lesson-row:nth-of-type(4):not(.now) {
     display: none;
   }
 

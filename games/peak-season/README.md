@@ -57,9 +57,11 @@ The game has its own guide for new players: **New here?** on the start screen, a
 - **Cross-country:** pick **Slope**, then **Cross-country trail**, and click a loop that starts and ends in the village. A click on the start, Enter or **Finish**
   closes it. It may be 800 m to 6 km long and at most 18% steep; how steep it is and how much it climbs make it easy, medium or hard. Trails need no lift and cost less than
   slopes. Cross-country skiers come as soon as there is one. They park at the trail, pay 40% of a ski pass and want ski rental and a restaurant.
-- Click a trail to ski it, or to race: the **Sprint** is 1.2 km at most, the **Distance** race at least 3 km, in laps. ← and → (or A and D) push off with one leg after
-  the other. A steady rhythm is fastest; hurrying is slow and tiring. Hold ↑ to push with both poles, and to tuck downhill. ↓ brakes. The skier follows the tracks and passes others alone. The bar shows
-  how much energy is left: climbs take more, and gliding gives it back. On a phone, tap left and right in turn and hold **Double pole**.
+- Click a trail to ski it, or to race: the **Sprint** is 1.2 km at most, the **Distance** race at least 3 km, in laps. ← and → push off with one leg after
+  the other. A steady rhythm is fastest and brings you into the flow; hurrying is slow and tiring. Uphill the steps are shorter and quicker. In a sharp bend, tap the leg inside to step around at speed, or you slide wide.
+  A and D change tracks, and right behind someone you are out of the wind: that saves energy and gives a swing to pass them. Space is a short sprint that takes a lot of energy. Hold ↑ to push with both poles, and to tuck downhill. ↓ brakes. The skier follows the tracks, and passes others alone until you change tracks yourself. The bar shows
+  how much energy is left: climbs take more, and gliding gives it back. On a phone, tap left and right in turn, swipe to change tracks, hold **Double pole**, and tap **Sprint**.
+  In a race eight rivals start with you: some begin too fast, some follow you and sprint at the end. On a lap without a race there are small challenges, such as passing five skiers.
 - **Carving:** tap ← or → to slide the skis around, hold it on groomed snow to carve: the edges bite, you lean deep and
   gain speed, the more the deeper the turn. A bar above the speed shows the strain. When it turns red, let go or change sides, or the edges slip and you fall.
 - From close by everybody is a real person with boots, skis and poles that bend, lean and look into the turn. The mountains,
@@ -91,7 +93,7 @@ The game has its own guide for new players: **New here?** on the start screen, a
 - **Ski & race** in the toolbar (or K) lists everything you can ski: races, the snow park, cross-country trails, or just a run. There are three levels, the
   village cup, the national race and the World Cup. A medal opens the next level, pays prize money and puts you on the podium.
 - On a cross-country trail, a card explains the keys the whole time. What helps right now lights up: which side to tap, when to tuck and when to save energy.
-- Your best run comes along as a see-through skier, or a rival does if you have no time yet. At each gate, green or red shows how far
+- On slopes your best run comes along as a see-through skier, or a rival does if you have no time yet. At each gate, green or red shows how far
   ahead or behind you are.
 - In a snow park, jumps are for tricks: ← → spin, ↓ and ↑ flip, Space grabs. Let go before you land. Tricks in a row count for
   more, repeating one counts for less, and a fall ends the row. Enough points win bronze, silver or gold with prize money once a winter,
@@ -129,7 +131,7 @@ finishes a slope.
 - `tools/fetch-map.mjs`: makes the files with forests, rock, lakes, streams, roads and houses
 
 Cross-country trails are kept in `resort.trails`, apart from the slopes and lifts, because no lift leads to them. Their numbers are in `src/data/trail.ts`, the rules
-for drawing them in `src/sim/trail.ts`, and how it feels to ski one in `src/sim/stride.ts`.
+for drawing them in `src/sim/trail.ts`, and how it feels to ski one in `src/sim/stride.ts`. Rivals are in `src/sim/rivals.ts`, their plans in `src/data/rivals.ts`, and challenges in `src/sim/dares.ts`.
 
 Streets the player adds are in `resort.streets`. `resort.layout` is the plan of the old village (`src/sim/layout.ts`) with these added (`src/sim/lanes.ts`), so whatever
 follows the layout follows them, too. Their numbers are in `src/data/street.ts`.

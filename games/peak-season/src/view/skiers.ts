@@ -50,7 +50,7 @@ export interface CloseUp {
   /** The player, if they are on the trail. */
   me?: Pick<OnTrail, 'at' | 'speed' | 'aside'> | null;
   /** Fills up with everyone close by. */
-  people: { id: number; x: number; z: number }[];
+  people: { id: number; x: number; z: number; at?: number; aside?: number; speed?: number }[];
   spray(x: number, z: number, outX: number, outZ: number, speed: number): void;
 }
 export interface Before {
@@ -407,7 +407,7 @@ export class SkierViews {
       if (guest.fallen) lying = this.lie(guest, id, pickFall.bind(null, 'person', 6, false), own, angle, position, turn);
       else this.falls.delete(id);
       position.multiplyScalar(SCALE);
-      if (away < JOINTED) close.people.push({ id: guest.id, x, z });
+      if (away < JOINTED) close.people.push(here ? { id, x, z, at, aside, speed } : { id, x, z });
       if (away > JOINTED) {
         this.skiing.add(matrix.compose(position, turn, new THREE.Vector3(size, size, size)), ...outfit(guest, GUESTS[guest.kind].color, color, id, i));
         continue;

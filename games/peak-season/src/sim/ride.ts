@@ -223,6 +223,9 @@ export class Ride {
     this.vx = this.vz = 0;
   }
 
+  /** Which part of the wind reaches them. Less than 1 behind somebody else. */
+  wind = 1;
+
   /** A push forward, in meters per second. */
   shove(by: number): void {
     this.vx += Math.sin(this.heading) * by;
@@ -305,7 +308,7 @@ export class Ride {
       aside = held;
       this.skid = Math.abs(aside);
       if (ahead > 0) ahead += this.drive;
-      const against = surface.friction * gravity + (this.tucked ? RIDE.drag.tuck : RIDE.drag.up) * this.tune.drag * ahead * ahead + (input.brake ? (RIDE.brake * gravity) / RIDE.gravity : 0);
+      const against = surface.friction * gravity + (this.tucked ? RIDE.drag.tuck : RIDE.drag.up) * this.tune.drag * this.wind * ahead * ahead + (input.brake ? (RIDE.brake * gravity) / RIDE.gravity : 0);
       ahead = Math.sign(ahead) * Math.max(0, Math.abs(ahead) - against * seconds);
       // Pushing gets everyone over flat parts.
       if (own) ahead = Math.max(0, ahead);

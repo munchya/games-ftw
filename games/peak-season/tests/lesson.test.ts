@@ -6,7 +6,11 @@ const skier = (climb: number, energy = 1) => ({ energy, ride: { climb } });
 
 it('tells skiers to use their legs on the flat and uphill', () => {
   expect(lessonFor(skier(0), null)).toBe('legs');
-  expect(lessonFor(skier(0.1), null)).toBe('legs');
+  expect(lessonFor(skier(0.1), null)).toBe('hill');
+});
+
+it('tells them to step around a sharp bend, whatever else there is', () => {
+  expect(lessonFor({ ...skier(-0.05, 0), bend: { side: 1 } }, 'tuck')).toBe('bend');
 });
 
 it('tells them to tuck downhill, even when they are tired', () => {
