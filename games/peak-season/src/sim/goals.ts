@@ -1,3 +1,4 @@
+import { GROUPS } from '../data/groups';
 import { CROWD } from '../data/guests';
 import { profit } from './business';
 import type { Resort } from './resort';
@@ -33,5 +34,5 @@ export const GOALS: Goal[] = [
   { id: 'km15', name: '15 km of slopes', reward: 400_000, want: 15, unit: 'km', have: r => r.slopes.reduce((sum, s) => sum + s.length, 0) / 1000 },
   { id: 'guests2000', name: '2,000 guests on the mountain', reward: 800_000, want: 2000, have: r => r.people },
   { id: 'luxury', name: 'Luxury guests come', reward: 500_000, want: 1, have: r => (r.groups.has('luxury') ? 1 : 0) },
-  { id: 'legend', name: 'Celebrities have all they need', reward: 1_500_000, want: 1, have: r => (r.groups.legend ? 1 : 0) },
+  { id: 'legend', name: 'Celebrities have all they need', reward: 1_500_000, want: GROUPS.star.needs.length, have: r => (r.groups.legend ? GROUPS.star.needs.length : r.groups.has('star') ? r.groups.needs('star').filter(n => n.ok).length : 0) },
 ];

@@ -7,7 +7,8 @@ import type { Terrain } from '../sim/terrain';
 import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
 import type { Company } from '../sim/company';
 import type { LiftViews } from './lifts';
-import { clothesFor, type Riders, type Stance } from './riders';
+import { dress, Fame, famous, outfit } from './fame';
+import type { Riders, Stance } from './riders';
 import { ABOVE } from './slopes';
 import { parkSpots, parkThings } from '../sim/park';
 import { SCALE } from './world';
@@ -79,7 +80,7 @@ const smoothstep = (v: number): number => {
   const f = Math.min(1, Math.max(0, v));
   return f * f * (3 - 2 * f);
 };
-type Someone = Pick<Guest, 'id' | 'kind' | 'lane' | 'speed'> & { fallen?: number };
+type Someone = Pick<Guest, 'id' | 'kind' | 'lane' | 'speed'> & Partial<Pick<Guest, 'group' | 'fallen'>>;
 const edgeOf = (guest: Guest) => (guest.edge?.kind === 'ski' ? guest.edge : null);
 /** How far a lift has turned, between two steps. */
 export const glide = ({ before, part }: Pick<CloseUp, 'before' | 'part'>, { id, clock }: LiftState): number => {
@@ -100,6 +101,7 @@ export class SkierViews {
     new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xdfeaff, emissiveIntensity: 0.35, transparent: true, opacity: 0.75, depthWrite: false }),
     PUFFS,
   );
+  private readonly fame = new Fame();
   private readonly spray: Puff[] = [];
   private readonly last = new Map<number, { x: number; z: number; turn: number }>();
   private time = 0;
@@ -113,7 +115,7 @@ export class SkierViews {
     mark(this.group, 'moving');
     this.puffs.frustumCulled = false;
     this.puffs.count = 0;
-    this.group.add(...this.crowds.flatMap(c => c.meshes), this.puffs);
+    this.group.add(...this.crowds.flatMap(c => c.meshes), this.puffs, this.fame.group);
   }
 
   /** How steeply the ground falls in the direction someone faces, as an angle. */
@@ -140,6 +142,7 @@ export class SkierViews {
     const taken = new Map<string, number>(close?.taken);
     // Whoever is close enough for details has joints.
     for (const crowd of this.crowds) crowd.begin(size, close !== null);
+    this.fame.begin(performance.now() / 1000);
     if (close?.slope) for (const one of close.company.people) this.together(one, close.slope, one.done, close, size, color, matrix, FRIENDS.slice(0, 1));
 
     for (const guest of guests) {
@@ -248,7 +251,8 @@ export class SkierViews {
         const place = seat ?? { at: position, turn: angle, sway: 0, sits: false };
         const floor = terrain.height(position.x / SCALE, position.z / SCALE);
         const steep = seat && riding ? Math.atan2(riding.lift.rise, riding.lift.length) : 0;
-        close.riders.add(aboard(place, floor, steep), { gear: board ? 'board' : 'skis', low: 0.05, lean: 0, time: close.clock + guest.lane * 9, sit: seat?.sits ? 1 : 0 }, clothesFor(guest.id * 5));
+        close.riders.add(aboard(place, floor, steep), { gear: board ? 'board' : 'skis', low: 0.05, lean: 0, time: close.clock + guest.lane * 9, sit: seat?.sits ? 1 : 0 }, dress(guest));
+        if (famous(guest)) this.fame.star(place.at, guest.id, (seat?.sits ? 1.7 : 2.5) * LIFE, 0.25 * LIFE);
         continue;
       }
       const drawn = seat ? Math.min(size, seat.sits ? seat.size : size) : size;
@@ -256,8 +260,8 @@ export class SkierViews {
       const crowd = sits ? this.sledging
         : board ? this.boarding[seat?.sits ? 'sit' : guest.doing === 'skiing' ? 'ride' : seat || guest.doing === 'queuing' ? 'wait' : 'carry']
         : seat?.sits ? this.sitting : guest.doing === 'skiing' ? this.skiing : this.standing;
-      // Small differences, so a crowd isn't made of copies.
-      crowd.add(matrix, color.set(GUESTS[guest.kind].color).offsetHSL(guest.lane * 0.045, 0, guest.lane * 0.09), guest.id);
+      crowd.add(matrix, ...outfit(guest, GUESTS[guest.kind].color, color, guest.id));
+      if (!close && famous(guest)) this.fame.mark(position, guest.id, drawn);
       if (size > 0.1) this.drawn.set(guest.id, position.clone());
     }
     if (this.last.size > guests.length + 200) {
@@ -265,6 +269,7 @@ export class SkierViews {
       for (const id of this.last.keys()) if (!here.has(id)) this.last.delete(id);
     }
     for (const crowd of this.crowds) crowd.end();
+    this.fame.end();
     this.updateSpray(elapsed, size);
   }
 
@@ -342,11 +347,13 @@ export class SkierViews {
       if (away < JOINTED) close.people.push({ id: guest.id, x, z });
       if (sledge || away > JOINTED) {
         matrix.compose(position, turn, new THREE.Vector3(size, size, size));
-        (sledge ? this.sledging : board ? this.boarding.ride : this.skiing).add(matrix, color.set(GUESTS[guest.kind].color).offsetHSL(guest.lane * 0.045, 0, guest.lane * 0.09), id);
+        (sledge ? this.sledging : board ? this.boarding.ride : this.skiing).add(matrix, ...outfit(guest, GUESTS[guest.kind].color, color, id, i));
         continue;
       }
       matrix.compose(position, turn, new THREE.Vector3(LIFE, LIFE, LIFE));
-      close.riders.add(matrix, { gear: board ? 'board' : 'skis', low: guest.kind === 'expert' ? 0.35 : guest.kind === 'regular' ? 0.18 : 0.06, lean, wedge: guest.kind === 'beginner' && !board ? 0.8 : 0, air, time: close.clock + own * 9, ...lying }, clothesFor(id));
+      close.riders.add(matrix, { gear: board ? 'board' : 'skis', low: guest.kind === 'expert' ? 0.35 : guest.kind === 'regular' ? 0.18 : 0.06, lean, wedge: guest.kind === 'beginner' && !board ? 0.8 : 0, air, time: close.clock + own * 9, ...lying }, dress(guest, i));
+      if (i === 0 && famous(guest)) this.fame.star(position, guest.id, 2.5 * LIFE, 0.25 * LIFE);
+      else if (famous(guest)) this.fame.shoot(new THREE.Vector3(position.x + Math.sin(angle) * 0.4 * LIFE, position.y + 1.5 * LIFE, position.z + Math.cos(angle) * 0.4 * LIFE), id, 0.8 * LIFE);
       const hard = Math.abs(Math.sin(phase)) * turns.lean;
       if (hard > 0.12 && guest.speed > 4 && !air && !guest.fallen) close.spray(x, z, -Math.sign(lean) * fz, Math.sign(lean) * fx, guest.speed * hard * 2);
     }

@@ -78,9 +78,9 @@ export class Groups {
     return this.here.reduce((sum, id) => sum + (id === 'weekend' ? 0 : this.size(id)), 0);
   }
 
-  /** Weeks until word has got around, so that the next group can come. Nobody waits for the first new one. */
+  /** Weeks until word has got around, so that the next group can come. Nobody waits for the first new one, or after the last. */
   get wait(): number {
-    return this.count === 1 ? 0 : Math.max(0, this.since + RUMOR - this.resort.business.weeks);
+    return this.count === 1 || this.next === null ? 0 : Math.max(0, this.since + RUMOR - this.resort.business.weeks);
   }
   /** The next group to come, or null after the last. */
   get next(): GroupId | null {

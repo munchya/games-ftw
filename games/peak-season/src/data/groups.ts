@@ -77,7 +77,7 @@ export const GROUPS: Record<GroupId, GroupSpec> = {
     brings: ['luxuryHotel', 'spa', 'fine'], size: 8, skill: { beginner: 1, regular: 1.3, expert: 0.5 }, spend: 1.5, hotel: { type: 'luxuryHotel', more: 8 }, bar: 0.1, spa: 0.8,
   },
   star: {
-    name: 'Celebrities', one: 'celebrity', hint: 'Film stars and champions who don’t want to be seen, but talked about.',
+    name: 'Celebrities', one: 'celebrity', hint: 'Film stars and champions who don’t want to be seen, but talked about. Look for the golden stars and camera flashes.',
     needs: [
       { what: 'building', types: ['chalets'], name: 'Private chalets' },
       { what: 'flights', name: 'Guests can fly here' },

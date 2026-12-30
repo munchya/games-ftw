@@ -27,6 +27,7 @@ The game has its own guide for new players: **New here?** on the start screen, a
 - **Guests** (the people at the top, or G) come in groups: weekenders, families, sport skiers, luxury guests and celebrities. Give one
   group all it needs, and the next one comes and lets you build something new, like a bar, a spa, fine dining or private chalets. Word
   needs four weeks to get around. A group that misses something never leaves, but fewer of them come.
+  Celebrities are easy to find: they wear gold under a golden star, and photographers follow them with flashing cameras.
 - **Good spots** earn more, bad ones less. While you place a building, the mouse says why: a hotel right by a slope, a hut with a great
   view, or a loud bar next to a luxury hotel. Green and orange rings show which neighbors gain or lose.
 - **Money** has the ski pass price, room and food prices, service, loans, advertising and the weekly report.
