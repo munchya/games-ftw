@@ -137,7 +137,7 @@ export class NightlifeView {
         stand(MEETING.table(), gather(table, this.gathered)).scale.setScalar((what === 'market' ? 1.2 : 1) * real);
         if (what === 'dinner') light(table, 12);
       }
-      for (const seat of seats) if (seat.sits) stand(MEETING.stool(), gather(seat, this.gathered));
+      for (const seat of seats) if (seat.sits) stand(MEETING.stool(), gather(seat, this.gathered)).scale.y = close ? REAL.stool : 1;
     }
     const [fire] = places;
     if (fire?.what === 'fire') this.fireLight.position.set(fire.at.x * SCALE, (terrain.height(fire.at.x, fire.at.z) + 12) * SCALE, fire.at.z * SCALE);

@@ -55,7 +55,13 @@ export function writeBones(j: Joints, rest: Readonly<Record<string, Vec>>, into:
   put('hips', rigid(vec(), j.hip, j.body));
   for (const [name, y] of [['spine', 0.2], ['chest', 0.4]] as const) put(name, rigid(vec(0, y, 0), onBack(j, 0, y, 0), back(y)));
   put('neck', rigid(rest.neck, onBack(j, rest.neck.x, rest.neck.y, rest.neck.z), back(SPINE).slerp(j.look, 0.35)));
-  put('head', rigid(rest.skull.clone().add(vec(0, -0.025, -0.01)), j.head, j.look));
+  const head = rigid(rest.skull.clone().add(vec(0, -0.025, -0.01)), j.head, j.look);
+  if (j.skull) {
+    // It grows from the neck up.
+    const { x, y, z } = rest.neck;
+    head.multiply(new THREE.Matrix4().makeTranslation(x, y, z)).multiply(new THREE.Matrix4().makeScale(j.skull, j.skull, j.skull)).multiply(new THREE.Matrix4().makeTranslation(-x, -y, -z));
+  }
+  put('head', head);
 
   ['R', 'L'].forEach((s, i) => {
     const knee = bend(j.sockets[i], j.knees[i], j.ankles[i], AHEAD.clone().applyQuaternion(j.body));

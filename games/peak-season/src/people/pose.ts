@@ -57,6 +57,8 @@ export interface Joints extends Back {
   /** The middle of the head. */
   head: Vec;
   look: THREE.Quaternion;
+  /** How large the head is next to that of adults, for children. */
+  skull?: number;
 }
 export interface Place {
   at: Vec;
@@ -94,7 +96,7 @@ export function onBack({ hip, body, curl }: Back, x: number, y: number, z: numbe
   return vec(x, y, z).lerp(bent, curl).applyQuaternion(body).add(hip);
 }
 /** What to add to `p` so that it is no farther than this from `from`. */
-function within(p: Vec, from: Vec, far: number): Vec {
+export function within(p: Vec, from: Vec, far: number): Vec {
   const way = p.clone().sub(from);
   const over = way.length() - far + 0.003;
   return over > 0 ? way.setLength(-over) : vec();
@@ -240,7 +242,7 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
 }
 
 /** Where a knee or an elbow is: it bends toward `out`. */
-function between(a: Vec, b: Vec, first: number, second: number, out: Vec): Vec {
+export function between(a: Vec, b: Vec, first: number, second: number, out: Vec): Vec {
   const way = b.clone().sub(a);
   const d = Math.min(way.length(), first + second - 0.002) || 0.001;
   way.normalize();

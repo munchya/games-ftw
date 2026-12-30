@@ -265,8 +265,7 @@ function dress(sex) {
     const RINGS = 7;
     for (let r = 1; r <= RINGS; r++) {
       const t = r / RINGS, ring = loop.map(i => {
-        const [x, , z] = coat.p[i], leg = smooth(-0.07, 0.07, x), w = new Float64Array(BONES.length);
-        w[B.hips] = 1 - 0.55 * t; w[B.thighL] = 0.55 * t * leg; w[B.thighR] = 0.55 * t * (1 - leg);
+        const [x, , z] = coat.p[i], leg = smooth(-0.07, 0.07, x), w = new Float64Array(BONES.length), follow = 0.35 + 0.6 * smooth(0, 0.6, t); w[B.hips] = 1 - follow; w[B.thighL] = follow * leg; w[B.thighR] = follow * (1 - leg);
         coat.w.push(w);
         return coat.p.push([x * (1 + 0.1 * t), HEM - 0.3 * t, z * (1 + 0.14 * t)]) - 1;
       });
@@ -291,6 +290,8 @@ function dress(sex) {
     return m;
   };
   const trousers = legs(1), winterTrousers = legs(0.6);
+  // Nothing sticks out through the coat.
+  push(winterTrousers, p => -0.018 * smooth(HEM - 0.33, HEM - 0.27, p[1]));
 
   const gloves = piece((p, w) => sum(w, 'handL', 'handR', 'foreL', 'foreR') > 0.6 && lower(p) > 0.8);
   give(gloves, 'fore', 'hand');

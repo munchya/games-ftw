@@ -76,3 +76,16 @@ export const player = (more: Pick<Clothes, 'ski' | 'board' | 'bib' | 'long'>): L
   id: -1, body: 'man', skin: 1, hair: 1, size: 1, you: true, style: 0,
   jacket: new THREE.Color(0xf4511e), second: new THREE.Color(0x23262e), trousers: new THREE.Color(0x1f2a44), helmet: new THREE.Color(0xf7f9fc), boot: new THREE.Color(0xe9ecf2), pole: new THREE.Color(0xf4511e), goggles: 0, shell: 0, maker: 1, ...more,
 });
+
+const COATS = colors(0x3f5a6b, 0x7a3f32, 0x3c5a45, 0x5f3a58, 0xa98a55, 0x2c3f63, 0x8f2f38, 0x4d535e, 0x23262e, 0x8d8272);
+const JEANS = colors(0x2a3a56, 0x23262e, 0x4a4238, 0x35404f, 0x5a4a3a, 0x1d2430, 0x4f5561);
+const LEATHER = colors(0x4a3020, 0x1b1b1e, 0x6b4a30, 0x33363d, 0x8a6a48);
+const WOOL = colors(0xe6e2d8, 0x2f343f, 0xa8323a, 0x2c4a78, 0xc79a3a, 0x3f6b4d, 0x8a8f99, 0x6d4560);
+/** Someone in winter clothes in the village. `luck` (0 to 1) is their own, and guests have the color of their kind on the coat. */
+export function wrapped(luck: number, child: boolean, color?: number | null): Look {
+  const id = Math.floor(luck * 99991);
+  const usual = lookFor(id);
+  const tone = (color == null ? pick(COATS, id) : new THREE.Color(color)).clone().offsetHSL((part(id * 0.37) - 0.5) * 0.04, color == null ? 0 : -0.12, (part(id * 0.71) - 0.5) * 0.08);
+  return { ...usual, size: usual.size * (child ? 0.68 : 1), jacket: tone, trousers: pick(JEANS, id * 3), second: pick(WOOL, id + 3).clone().multiplyScalar(0.6), helmet: pick(WOOL, id * 3 + 1), pole: pick(WOOL, id * 5 + 2), boot: pick(LEATHER, id * 7) };
+}
+const part = (n: number) => n - Math.floor(n);

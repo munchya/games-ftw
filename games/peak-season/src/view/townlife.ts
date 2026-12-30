@@ -4,7 +4,7 @@ import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { carAt, roomOf, Townlife } from '../sim/townlife';
 import type { Hovered } from '../ui/peek';
-import { gather, isClose, REAL, type Spot, spotsOf } from './closeup';
+import { CALM, gather, isClose, REAL, type Spot, spotsOf } from './closeup';
 import { car, lamp, MEETING, PROPS } from './houses';
 import { flicker, glowing, ICE_LOW, iceHeight, type NightlifeView, pool, stallsOf, tilt } from './nightlife';
 import { People } from './people';
@@ -105,7 +105,7 @@ export class TownlifeView {
       this.things.add(bank);
     }
     many(MEETING.table(), [...tables, ...markets].flatMap(m => m.tables.map(at => ({ at: gather(at, this.gathered) }))));
-    many(MEETING.stool(), tables.flatMap(m => m.seats.map(at => ({ at: gather(at, this.gathered) }))));
+    many(MEETING.stool(), tables.flatMap(m => m.seats.map(at => ({ at: gather(at, this.gathered) }))), 1, toy, close ? REAL.stool : 1);
     many(PROPS.snowman(), all('snowman'), 1.2);
     many(lamp(), lamps.map(at => ({ at })), 1.1);
 
@@ -144,7 +144,8 @@ export class TownlifeView {
     const { life, people, cars } = this;
     if (!life) return;
     const { terrain } = this.resort;
-    life.step(Math.min(1, Math.max(0, time - (this.time ?? time))), square);
+    // Next to someone on skis everything has its real size, so nobody may be as fast as on the map.
+    life.step(Math.min(1, Math.max(0, time - (this.time ?? time))) * (isClose(size) ? CALM : 1), square);
     this.time = time;
     this.out = [];
     people.begin();

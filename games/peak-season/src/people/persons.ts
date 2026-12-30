@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { SCALE } from '../view/world';
 import { type Bodies, type BodyName, type Detail, type Garment, SKI_WEAR, WINTER_WEAR } from './bodies';
 import { ALL_BONES, writeBones } from './bones';
 import { clothes, LOOK_AT, onBodies, STUFF, type Stuff, TEXELS } from './cloth';
@@ -84,14 +83,19 @@ function shapeOf(bodies: Bodies, body: BodyName, kit: Kit, detail: Detail): THRE
 
 /** Meters from which people have less detail, and how much closer they have to come to get it back. */
 const NEAR = { until: 50, again: 40, first: 45 };
+const MIDDLE = { until: 180, again: 150, first: 170 };
 /** What somebody that far away looks like, who looked like `before` a moment ago. */
-export const detailAt = (meters: number, before?: Detail): Detail => (meters < (before === 'near' ? NEAR.until : before === 'middle' ? NEAR.again : NEAR.first) ? 'near' : 'middle');
+export function detailAt(meters: number, before?: Detail): Detail {
+  if (meters < (before === 'near' ? NEAR.until : before ? NEAR.again : NEAR.first)) return 'near';
+  return meters < (before === 'map' ? MIDDLE.again : before ? MIDDLE.until : MIDDLE.first) ? 'middle' : 'map';
+}
 
 interface Entry {
   root: THREE.Matrix4;
   /** Null for a ski that lies around by itself. */
   joints: Joints | null;
   look: Look;
+  /** In meters of their own size, because people on the map are drawn larger. */
   away: number;
 }
 interface Part {
@@ -151,7 +155,7 @@ export class Persons {
   /** `root` puts them into the world; it also turns meters into units. */
   add(root: THREE.Matrix4, joints: Joints | null, look: Look): void {
     const { elements: e } = root;
-    this.entries.push({ root: root.clone(), joints, look, away: look.you ? 0 : Math.hypot(e[12] - this.eye.x, e[13] - this.eye.y, e[14] - this.eye.z) / SCALE });
+    this.entries.push({ root: root.clone(), joints, look, away: look.you ? 0 : Math.hypot(e[12] - this.eye.x, e[13] - this.eye.y, e[14] - this.eye.z) / Math.hypot(e[0], e[1], e[2]) });
   }
 
   private part(body: BodyName, kit: Kit, detail: Detail): Part {

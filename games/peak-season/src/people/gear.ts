@@ -164,6 +164,27 @@ export function boardBoot(detail: Detail): THREE.BufferGeometry {
   );
 }
 
+const WARM: readonly Ring[] = [
+  [0.05, 0.172, 0.022, 0.172, 0.004], [0.072, 0.163, 0.012, 0.17, 0.032], [0.088, 0.135, 0.01, 0.145, 0.044], [0.102, 0.095, 0.01, 0.095, 0.048], [0.13, 0.062, 0.01, 0.03, 0.044], [0.16, 0.05, 0.01, -0.045, 0.041],
+  [0.185, 0.05, 0.016, -0.092, 0.04], [0.2, 0.052, 0.06, -0.098, 0.041], [0.215, 0.056, 0.14, -0.086, 0.045], [0.228, 0.06, 0.215, -0.074, 0.05], [0.236, 0.056, 0.226, -0.068, 0.047], [0.225, 0.046, 0.215, -0.056, 0.036],
+];
+/** A warm boot for walking, with laces, a fur edge and a sole with a heel. */
+export function winterBoot(detail: Detail): THREE.BufferGeometry {
+  const body = hull(WARM, 0.88);
+  const around = by(detail, 28, 12, 6, 4);
+  const coarse = detail === 'map';
+  return build(
+    all(body, around, by(detail, 30, 12, 5, 3), WHITE, 'boot', 0, coarse ? 0.86 : 1),
+    !coarse && sheet(by(detail, 28, 12, 6, 4), 2, (u, v) => {
+      const [x, z] = [Math.sin(u * Math.PI * 2), Math.cos(u * Math.PI * 2)];
+      const out = [1, 1.04, 1][Math.round(v * 2)];
+      return [x * (0.043 + 0.005 * z) * out, [0.03, 0.012, 0][Math.round(v * 2)], 0.036 + z * 0.138 * out];
+    }, DARK, 'plain', true),
+    (detail === 'you' || detail === 'near') && sheet(2, 4, (u, v) => body(mix(0.3, 0.76, v), (u * 2 - 1) * 0.36, 0.003), GRAY),
+    (detail === 'you' || detail === 'near') && band(body, 0.8, 0.09, Math.PI * 0.99, 0.006, 0xcdbfa6, 12),
+  );
+}
+
 type Section = readonly [z: number, half: number, up: number, thick: number];
 /** Meters that the model of a ski is long. */
 export const SKI = 1.75;
@@ -287,7 +308,7 @@ const both = (make: () => THREE.BufferGeometry, bone: string): Gear[] => ['R', '
 });
 /** What people have on their feet and in their hands. */
 export function gearFor(kit: Kit, detail: Detail): Gear[] {
-  if (kit === 'winter') return [];
+  if (kit === 'winter') return both(() => winterBoot(detail), 'boot');
   if (kit === 'board') return [...both(() => boardBoot(detail), 'boot'), ...both(() => boardBinding(detail), 'boot'), { shape: board(detail), bone: 'board' }];
   return [...both(() => boot(detail), 'boot'), ...both(() => ski(detail), 'ski'), ...both(() => binding(detail), 'ski'), ...both(() => pole(detail), 'pole')];
 }

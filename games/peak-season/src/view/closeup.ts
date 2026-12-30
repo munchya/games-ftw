@@ -5,7 +5,9 @@ import { distance, type Point } from '../sim/terrain';
  * On the map everything in the village is drawn large, so that it can be seen from far away. Next to someone on skis
  * it has the size of real life: houses, small things like tables and lamps, and everything with wheels.
  */
-export const REAL = { house: 0.5, thing: 0.3, car: 0.6 };
+export const REAL = { house: 0.5, thing: 0.3, car: 0.6, stool: 0.2 };
+/** How much slower the village is there, because nobody walks as fast as on the map. */
+export const CALM = 0.2;
 /** Whether things are drawn for someone on skis, by the size of people. */
 export const isClose = (size: number): boolean => size < 0.5;
 

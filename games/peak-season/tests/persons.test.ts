@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { STUFF } from '../src/people/cloth';
 import { lookFor } from '../src/people/looks';
 import { solve } from '../src/people/pose';
-import { detailAt, Persons } from '../src/people/persons';
+import { detailAt, dress, Persons } from '../src/people/persons';
 import { everyone } from './people';
 
 const joints = solve({ gear: 'skis', low: 0.2, lean: 0 });
@@ -25,6 +26,32 @@ describe('Persons', () => {
     expect(detailAt(51, 'near')).toBe('middle');
     expect(detailAt(43, 'middle')).toBe('middle');
     expect(detailAt(39, 'middle')).toBe('near');
+    // Everything is smaller than a pixel anyway.
+    expect(detailAt(175, undefined)).toBe('map');
+    expect(detailAt(165, 'map')).toBe('map');
+    expect(detailAt(175, 'middle')).toBe('middle');
+    expect(detailAt(145, 'map')).toBe('middle');
+  });
+
+  it('wear boots, a coat and a hat in winter, but no skis', () => {
+    for (const detail of ['near', 'middle', 'map'] as const) {
+      const { paint, index, position } = dress(everyone, 'woman', 'winter', detail);
+      const stuffs = new Set(Array.from({ length: paint.length / 4 }, (_, i) => paint[i * 4 + 3]));
+      for (const stuff of ['coat', 'hat', 'boot', 'scarf'] as const) expect(stuffs.has(STUFF[stuff])).toBe(true);
+      expect(stuffs.has(STUFF.ski)).toBe(false);
+      expect(index.length / 3).toBeLessThan({ near: 7000, middle: 2500, map: 900 }[detail]);
+      expect(position.every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it('are as detailed as they look large', () => {
+    // On the map people are drawn much larger, so they look as if they were closer.
+    const persons = new Persons(everyone, 4, { outfit: 'winter' });
+    persons.begin(new THREE.Vector3());
+    persons.add(new THREE.Matrix4().makeTranslation(1, 0, 0).scale(new THREE.Vector3(0.06, 0.06, 0.06)), joints, lookFor(1));
+    persons.end();
+    const triangles = persons.meshes.filter(m => m.visible)[0].geometry.index!.count / 3;
+    expect(triangles).toBeGreaterThan(2500);
   });
 
   it('keep the closest when there are too many', () => {

@@ -166,7 +166,7 @@ export class EventView {
       const luck = (i * 0.6180339) % 1;
       // Everyone jumps to the music, but nobody quite together.
       const jump = Math.abs(Math.sin(time * 5 + luck * 2)) * 1.2;
-      this.people.add(terrain, { ...fan, x: fan.x + Math.sin(time * 1.3 + i) * 0.3, z: fan.z + jump * 0.15, doing: 'standing', meeting: null, inside: false }, { luck, child: i % 9 === 8 }, time * 1.8, size);
+      this.people.add(terrain, { ...fan, x: fan.x + Math.sin(time * 1.3 + i) * 0.3, z: fan.z + jump * 0.15, doing: 'standing', meeting: null, inside: false }, { luck, child: i % 9 === 8, cheer: luck < 0.55 ? 1 : 0 }, time * 1.8, size);
     });
     this.people.end();
     if (this.light.intensity > 0 || (this.spots.length > 1 && events.now !== 'tv')) {

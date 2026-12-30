@@ -200,9 +200,17 @@ const PAINT = `
     float patch_ = smoothstep(.0, .05, n.z) * step(abs(bend), .115);
     float seams = max(line(abs(bend) - .115, .0014) * front, line(n.z, .012) * step(abs(bend), .115));
     float guard = 1. - smoothstep(-.80, -.799, p.y);
+    #ifdef WALKING
+      // Whatever a coat covers can't stick out through it. Ordinary trousers have none of what skiing needs.
+      if (p.y > -.37) discard;
+      patch_ = guard = 0.; seams = line(abs(n.z) - .02, .01);
+    #endif
     diffuseColor.rgb = mix(main_, second, max(guard, patch_ * .55));
     diffuseColor.rgb *= 1. - .4 * seams;
     float zip = line(n.z - .1, .035) * step(.5, n.x * sign(p.x)) * step(-.42, p.y) * step(p.y, -.1);
+    #ifdef WALKING
+      zip = 0.;
+    #endif
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.01), zip);
     h -= seams * .0012 + zip * .0012;
     diffuseColor.rgb *= .92 + .14 * worn;

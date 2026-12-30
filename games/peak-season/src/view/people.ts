@@ -1,29 +1,24 @@
 import * as THREE from 'three';
 import type { Pose } from '../sim/nightlife';
 import type { Terrain } from '../sim/terrain';
-import { grained } from './grain';
+import { bodies } from '../people/bodies';
+import { type Look, wrapped } from '../people/looks';
+import { Persons } from '../people/persons';
+import { STRIDE, walk } from '../people/walking';
+import { grained, near } from './grain';
 import { isClose } from './closeup';
 import { ICE_LOW, iceHeight } from './nightlife';
 import { box, merged, nightGlow, painted, SCALE } from './world';
 
-const COATS = [0x5b7f95, 0x9a5a48, 0x4f7a5b, 0x8a4f7d, 0xc9a86a, 0x3f5a8a, 0xb8434a, 0x6d7480];
 const DOGS = [0x8a5a34, 0x3a3230, 0xd9c3a0, 0xe9e4dc];
-const HIP = 0.034;
-
-// A person in a winter coat, without skis.
-const coat = merged(
-  painted(new THREE.CylinderGeometry(0.0125, 0.0185, 0.038, 10).translate(0, 0.05, 0), 0xffffff),
-  ...[-1, 1].map(side => painted(new THREE.BoxGeometry(0.0085, 0.026, 0.009).rotateX(-0.55).translate(side * 0.019, 0.054, 0.007), 0xffffff)),
-  painted(new THREE.SphereGeometry(0.0145, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5).translate(0, 0.0835, -0.001), 0xffffff),
-);
-coat.deleteAttribute('color');
-const head = merged(
-  painted(new THREE.SphereGeometry(0.0135, 10, 8).translate(0, 0.08, 0), 0xeab98f),
-  painted(new THREE.SphereGeometry(0.0048, 6, 5).translate(0, 0.1, -0.001), 0xf4f6fa),
-  painted(new THREE.TorusGeometry(0.0115, 0.0038, 6, 12).rotateX(Math.PI / 2).translate(0, 0.0695, 0), 0xf4f6fa),
-  ...[-1, 1].map(side => box(0.007, 0.007, 0.007, side * 0.019, 0.043, 0.015, 0x2b3247)),
-);
-const leg = merged(box(0.011, 0.03, 0.012, 0, -0.015, 0, 0x2b3247), box(0.012, 0.008, 0.019, 0, -0.03, 0.003, 0x1a1f2e));
+/** Units to a meter of someone at size 1. With the size for skiers it is the same as theirs. */
+const METER = 0.059;
+/** How many times a second a foot can go forward. */
+const FASTEST = { walking: 1.75, running: 1.9, skating: 0.7 };
+/** Meters a second from which people run instead, and from which they walk again. */
+const RUNS = { from: 2.7, until: 2.2 };
+/** How much larger the head of a child is for its size. */
+const CHILD = 1.24;
 
 /** People stay readable in the dark: lamps and fires light them a little. */
 const lit = (material: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial => {
@@ -46,104 +41,124 @@ const dog = merged(
 dog.deleteAttribute('color');
 
 export interface Looks {
-  /** 0 to 1, so not everyone looks and moves the same. */
+  /** 0 to 1, so not everyone looks and moves the same. It also tells them apart. */
   luck: number;
   child: boolean;
   dog?: boolean;
   /** Of the coat, for guests. */
   color?: number | null;
+  /** 0 to 1: arms up in the air. */
+  cheer?: number;
+}
+
+/** What is remembered of someone from the last picture. */
+interface Way {
+  x: number;
+  z: number;
+  time: number;
+  /** How far they have gone, and how fast they go, in meters of their own size. */
+  meters: number;
+  speed: number;
+  runs: boolean;
+  seen: number;
+}
+const looks = new Map<string, Look>();
+function lookOf(luck: number, child: boolean, color?: number | null): Look {
+  const name = `${luck} ${child} ${color}`;
+  let look = looks.get(name);
+  if (!look) {
+    if (looks.size > 3000) looks.clear();
+    looks.set(name, (look = wrapped(luck, child, color)));
+  }
+  return look;
 }
 
 /** People in winter coats, without skis. Every frame: `begin`, `add` for each, `end`. */
 export class People {
   readonly group = new THREE.Group();
-  private readonly coats: THREE.InstancedMesh;
-  private readonly heads: THREE.InstancedMesh;
-  private readonly legs: THREE.InstancedMesh;
+  private readonly persons: Persons;
   private readonly dogs: THREE.InstancedMesh;
+  private readonly ways = new Map<number, Way>();
+  private readonly eye = new THREE.Vector3();
   private readonly person = new THREE.Matrix4();
-  private readonly part = new THREE.Matrix4();
   private readonly position = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly scale = new THREE.Vector3();
   private readonly color = new THREE.Color();
+  private count = 0;
+  private picture = 0;
 
   constructor(private readonly most: number) {
-    const plain = grained(lit(new THREE.MeshStandardMaterial({ roughness: 0.8 })), { name: 'coat', look: 'thing', amount: 0.8 });
-    const colored = grained(lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })), { name: 'body', look: 'thing', amount: 0.6 });
-    this.coats = new THREE.InstancedMesh(coat, plain, most);
-    this.heads = new THREE.InstancedMesh(head, colored, most);
-    this.legs = new THREE.InstancedMesh(leg, colored, most * 2);
-    this.dogs = new THREE.InstancedMesh(dog, plain, most);
-    for (const mesh of this.meshes) {
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      this.group.add(mesh);
-    }
-    for (const mesh of [this.coats, this.dogs]) mesh.setColorAt(0, new THREE.Color());
-  }
-
-  private get meshes(): THREE.InstancedMesh[] {
-    return [this.coats, this.heads, this.legs, this.dogs];
+    this.persons = new Persons(bodies(), most, { outfit: 'winter' });
+    this.dogs = new THREE.InstancedMesh(dog, grained(lit(new THREE.MeshStandardMaterial({ roughness: 0.8 })), { name: 'coat', look: 'thing', amount: 0.8 }), most);
+    this.dogs.frustumCulled = false;
+    this.dogs.count = 0;
+    this.dogs.setColorAt(0, new THREE.Color());
+    this.group.add(this.persons.group, this.dogs);
   }
 
   begin(): void {
-    for (const mesh of this.meshes) mesh.count = 0;
+    this.count = this.dogs.count = 0;
+    this.picture++;
+    // Where the camera was in the last picture.
+    this.persons.begin(this.eye.set(near.value.x, near.value.y, near.value.z));
   }
 
-  add(terrain: Terrain, pose: Pose, { luck, child, dog: withDog, color }: Looks, time: number, size: number): void {
-    const n = this.coats.count;
-    if (n >= this.most) return;
-    const { person, part, position, turn, euler, scale } = this;
-    const { meeting, doing } = pose;
+  add(terrain: Terrain, pose: Pose, { luck, child, dog: withDog, color, cheer }: Looks, time: number, size: number): void {
+    if (this.count++ >= this.most) return;
+    const { person, position, turn, euler, scale } = this;
+    const { meeting } = pose;
     const beat = time * (1 + luck * 0.5) + luck * 40;
-    let [bob, lean, swing, look] = [0, 0, 0, 0];
-    if (doing === 'walking' || doing === 'running') {
-      const pace = doing === 'running' ? 15 : 11;
-      swing = Math.sin(beat * pace) * (doing === 'running' ? 0.9 : 0.65);
-      bob = Math.abs(Math.cos(beat * pace)) * (doing === 'running' ? 0.006 : 0.0025);
-    } else if (doing === 'skating') {
-      swing = Math.sin(beat * 4) * 0.5;
-      lean = Math.sin(beat * 4) * 0.12;
-    } else {
-      // They talk: one nods and turns to a neighbor, then another.
-      const talks = Math.max(0, Math.sin(beat * 0.9));
-      look = Math.sin(beat * 0.6) * 0.45;
-      bob = talks * Math.abs(Math.sin(beat * 7)) * (doing === 'sitting' ? 0.0015 : 0.004);
-    }
-    const ground = doing === 'skating' && meeting ? iceHeight(terrain, meeting) + 0.6 * (isClose(size) ? ICE_LOW : 1) : terrain.height(pose.x, pose.z) + (isClose(size) ? 0.2 : 0.4);
+    const ground = pose.doing === 'skating' && meeting ? iceHeight(terrain, meeting) + 0.6 * (isClose(size) ? ICE_LOW : 1) : terrain.height(pose.x, pose.z) + (isClose(size) ? 0.2 : 0.4);
     const s = Math.min(1.45, size);
-    const big = s * (child ? 0.68 : 0.95 + luck * 0.12);
-    // Sitting, the hips are on the stool.
-    position.set(pose.x * SCALE, ground * SCALE + (bob + (doing === 'sitting' ? 0.026 - HIP : 0)) * big, pose.z * SCALE);
-    person.compose(position, turn.setFromEuler(euler.set(doing === 'skating' ? 0.16 : 0, pose.face + look, lean)), scale.setScalar(big));
-    this.coats.setMatrixAt(n, person);
-    this.heads.setMatrixAt(n, person);
-    this.coats.setColorAt(n, this.color.set(color ?? COATS[Math.floor(luck * 997) % COATS.length]).offsetHSL((luck - 0.5) * 0.05, 0, (luck - 0.5) * 0.12));
-    for (const side of [-1, 1]) {
-      part.makeRotationX(doing === 'sitting' ? -1.35 : swing * side).setPosition(side * 0.0085, HIP, 0);
-      this.legs.setMatrixAt(n * 2 + (side + 1) / 2, part.premultiply(person));
-    }
-    this.coats.count = this.heads.count = n + 1;
-    this.legs.count = (n + 1) * 2;
+    const look = lookOf(luck, child, color);
+    const way = this.follow(pose, luck, time, (METER * s * look.size) / SCALE);
+    const doing = pose.doing === 'walking' && way.runs && isClose(size) ? 'running' : pose.doing;
+    const joints = walk(doing, beat, way.meters, luck, cheer);
+    if (child) joints.skull = CHILD;
+    position.set(pose.x * SCALE, ground * SCALE, pose.z * SCALE);
+    this.persons.add(person.compose(position, turn.setFromEuler(euler.set(0, pose.face, 0)), scale.setScalar(METER * s)), joints, look);
     if (!withDog) return;
     // On their left, a step ahead.
+    const trots = pose.doing === 'walking' || pose.doing === 'running' ? Math.abs(Math.cos(beat * 11)) * 0.0025 : 0;
     const [x, z] = [pose.x + (Math.cos(pose.face) * 4 + Math.sin(pose.face) * 2) * s, pose.z + (-Math.sin(pose.face) * 4 + Math.cos(pose.face) * 2) * s];
-    position.set(x * SCALE, (terrain.height(x, z) + 0.4) * SCALE + bob * 1.5 * s, z * SCALE);
+    position.set(x * SCALE, (terrain.height(x, z) + 0.4) * SCALE + trots * 1.5 * s, z * SCALE);
     person.compose(position, turn.setFromEuler(euler.set(0, pose.face + Math.sin(beat * 2) * 0.12, 0)), scale.setScalar(s));
     this.dogs.setMatrixAt(this.dogs.count, person);
     this.dogs.setColorAt(this.dogs.count++, this.color.set(DOGS[Math.floor(luck * 613) % DOGS.length]));
   }
 
+  /** How far someone has gone since the last picture. `meter` is how many meters of the world one of theirs is. */
+  private follow({ x, z, doing }: Pose, luck: number, time: number, meter: number): Way {
+    let way = this.ways.get(luck);
+    if (!way) this.ways.set(luck, (way = { x, z, time, meters: luck * 7, speed: 0, runs: false, seen: 0 }));
+    const passed = time - way.time;
+    if (passed > 0) {
+      const speed = Math.hypot(x - way.x, z - way.z) / meter / passed;
+      // Whoever appears somewhere else didn't walk there.
+      if (passed < 1 && speed < 40) {
+        way.speed += (speed - way.speed) * Math.min(1, passed * 6);
+        way.runs = way.speed > (way.runs ? RUNS.until : RUNS.from);
+        const gait = doing === 'skating' ? 'skating' : doing === 'running' || way.runs ? 'running' : 'walking';
+        way.meters += Math.min(speed, STRIDE[gait] * FASTEST[gait]) * passed;
+      }
+      [way.x, way.z, way.time] = [x, z, time];
+    } else if (passed < 0) way.time = time;
+    way.seen = this.picture;
+    return way;
+  }
+
   end(): void {
-    for (const mesh of this.meshes) {
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
+    this.persons.end();
+    if (this.ways.size > this.count + 50) for (const [who, { seen }] of this.ways) if (seen < this.picture) this.ways.delete(who);
+    this.dogs.visible = this.dogs.count > 0;
+    this.dogs.instanceMatrix.needsUpdate = true;
+    if (this.dogs.instanceColor) this.dogs.instanceColor.needsUpdate = true;
   }
 
   dispose(): void {
-    for (const mesh of this.meshes) mesh.dispose();
+    this.persons.dispose();
+    this.dogs.dispose();
   }
 }
