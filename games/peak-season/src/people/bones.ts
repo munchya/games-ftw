@@ -90,7 +90,7 @@ export function writeBones(j: Joints, rest: Readonly<Record<string, Vec>>, into:
 
     const foot = new THREE.Matrix4().compose(j.feet[i].at, j.feet[i].turn, ONE);
     put(`boot${s}`, foot);
-    put(`ski${s}`, j.skis[i] ? foot.clone().multiply(new THREE.Matrix4().makeScale(1, 1, long)) : NOWHERE);
+    put(`ski${s}`, j.skis[i] ? (j.planks ? new THREE.Matrix4().compose(j.planks[i].at, j.planks[i].turn, ONE) : foot.clone()).multiply(new THREE.Matrix4().makeScale(1, 1, long)) : NOWHERE);
     const pole = j.grips[i];
     put(`pole${s}`, pole ? new THREE.Matrix4().compose(hand, new THREE.Quaternion().setFromUnitVectors(UP, pole), ONE) : NOWHERE);
   });

@@ -281,8 +281,59 @@ export function pole(detail: Detail): THREE.BufferGeometry {
   );
 }
 
-/** How people get down the mountain, or that they walk. */
-export type Kit = 'skis' | 'board' | 'winter';
+/** Meters that a cross-country ski is long. */
+export const NORDIC = 1.95;
+/** Hardly wider than a hand, arched high under the boot, with a tip that only just lifts. */
+const NORDIC_SECTIONS: readonly Section[] = [
+  [-0.86, 0.008, 0.012, 0.005], [-0.85, 0.016, 0.008, 0.006], [-0.82, 0.0205, 0.003, 0.008], [-0.6, 0.0215, 0.0005, 0.013], [-0.3, 0.022, 0.003, 0.022], [0, 0.022, 0.005, 0.027], [0.15, 0.022, 0.005, 0.027], [0.4, 0.022, 0.003, 0.02],
+  [0.7, 0.0215, 0.0005, 0.013], [0.9, 0.021, 0.002, 0.009], [0.98, 0.0205, 0.014, 0.007], [1.04, 0.018, 0.034, 0.006], [1.075, 0.012, 0.05, 0.005], [1.09, 0.004, 0.056, 0.004],
+];
+export const nordicSki = (detail: Detail) => plank(NORDIC_SECTIONS, detail, 'nordicSki');
+
+/** Raised onto the ski, and slimmer than a boot for walking. */
+const LIGHT: readonly Ring[] = WARM.map(([a, b, c, d, half]) => [0.03 + a * 0.85, b, 0.03 + c * 0.85, d, half * 0.93]);
+/** A low, light boot for cross-country skiing: a cover over the laces, a cuff around the ankle and a thin sole. */
+export function nordicBoot(detail: Detail): THREE.BufferGeometry {
+  const body = hull(LIGHT, 0.88);
+  const around = by(detail, 32, 12, 6, 4);
+  const fine = detail === 'you' || detail === 'near';
+  return build(
+    all(body, around, by(detail, 32, 12, 5, 3), WHITE, 'boot', 0, detail === 'map' ? 0.86 : 1),
+    detail !== 'map' && sheet(by(detail, 28, 12, 6, 4), 2, (u, v) => {
+      const [x, z] = [Math.sin(u * Math.PI * 2), Math.cos(u * Math.PI * 2)];
+      const out = [1, 1.03, 1][Math.round(v * 2)];
+      return [x * (0.04 + 0.005 * z) * out, [0.052, 0.038, 0.03][Math.round(v * 2)], 0.036 + z * 0.138 * out];
+    }, DARK, 'plain', true),
+    fine && sheet(by(detail, 8, 2, 1, 1), by(detail, 14, 4, 1, 1), (u, v) => body(mix(0.28, 0.8, v), (u * 2 - 1) * 0.42, 0.003), GRAY),
+    fine && band(body, 0.79, 0.12, by(detail, 2.7, 2.7, 2, 2), 0.004, DARK, by(detail, 22, 6, 2, 2)),
+    detail === 'you' && band(body, 0.62, 0.05, 1.7, 0.004, DARK, 16),
+  );
+}
+/** It only holds the toe, so the heel can lift. Behind that is a flat rail to stand on. */
+export function nordicBinding(detail: Detail): THREE.BufferGeometry {
+  const rail = bar(closed([[0.032, -0.15, 0.016, 0.004], [0.032, 0.1, 0.018, 0.005], [0.032, 0.2, 0.016, 0.004]]), by(detail, 12, 4, 4, 4), DARK, 'plain', 0.4);
+  if (detail === 'map') return build(rail);
+  const clip = [[0.042, 0.13, 0.021, 0.008], [0.046, 0.16, 0.021, 0.012], [0.044, 0.19, 0.018, 0.01], [0.038, 0.215, 0.01, 0.005]] as const;
+  return build(rail, bar(closed(detail === 'middle' ? [clip[0], clip[2]] : clip), by(detail, 14, 5, 4, 4), detail === 'you' ? RED : DARK, 'plain', 0.6));
+}
+/** A tall, very light pole from the fist (0) down to -1.42, with a basket that is hardly there. */
+export function nordicPole(detail: Detail): THREE.BufferGeometry {
+  const around = by(detail, 16, 5, 4, 3);
+  const fine = detail === 'you';
+  const grip = [[0.07, 0], [0.067, 0.011], [0.055, 0.0165], [0.02, 0.0145], [-0.03, 0.013], [-0.08, 0.0145], [-0.1, 0.009]] as const;
+  if (detail === 'map' || detail === 'middle') return build(turned([[0.065, 0.013], [-0.1, 0.012]], around, DARK), turned([[-0.1, 0.0085], [-1.38, 0.0045]], around, WHITE, 'pole'), detail === 'middle' && turned([[-1.36, 0.006], [-1.385, 0.02], [-1.42, 0.002]], 5, DARK));
+  return build(
+    turned(fine ? grip : grip.filter((_, i) => i % 2 === 0), around, DARK),
+    turned([[-0.1, 0.0088], [-0.55, 0.0082]], around, WHITE, 'pole'), turned([[-0.55, 0.0082], [-0.8, 0.0072]], around, DARK), turned([[-0.8, 0.0072], [-1.36, 0.0045]], around, WHITE, 'pole'),
+    // The strap around the hand.
+    fine && bar(closed([[0.052, -0.01, 0.017, 0.003], [0.035, 0.03, 0.026, 0.003], [-0.01, 0.045, 0.026, 0.003], [-0.045, 0.02, 0.016, 0.003]]), 8, DARK),
+    turned([[-1.345, 0.0055], [-1.372, 0.021], [-1.38, 0.019], [-1.384, 0.0055]], by(detail, 20, 6, 4, 4), GRAY),
+    turned([[-1.38, 0.0046], [-1.405, 0.004], [-1.42, 0.001]], by(detail, 10, 4, 4, 3), STEEL, 'metal'),
+  );
+}
+
+/** How people get down the mountain or along a trail, or that they walk. */
+export type Kit = 'skis' | 'board' | 'nordic' | 'winter';
 /** Something hard that moves with one bone. */
 export interface Gear {
   shape: THREE.BufferGeometry;
@@ -309,6 +360,7 @@ const both = (make: () => THREE.BufferGeometry, bone: string): Gear[] => ['R', '
 /** What people have on their feet and in their hands. */
 export function gearFor(kit: Kit, detail: Detail): Gear[] {
   if (kit === 'winter') return both(() => winterBoot(detail), 'boot');
+  if (kit === 'nordic') return [...both(() => nordicBoot(detail), 'boot'), ...both(() => nordicSki(detail), 'ski'), ...both(() => nordicBinding(detail), 'ski'), ...both(() => nordicPole(detail), 'pole')];
   if (kit === 'board') return [...both(() => boardBoot(detail), 'boot'), ...both(() => boardBinding(detail), 'boot'), { shape: board(detail), bone: 'board' }];
   return [...both(() => boot(detail), 'boot'), ...both(() => ski(detail), 'ski'), ...both(() => binding(detail), 'ski'), ...both(() => pole(detail), 'pole')];
 }

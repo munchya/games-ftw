@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOARDS, type Design, GOGGLES, HELMETS, JACKETS, SKIS } from '../data/brands';
+import { BOARDS, type Design, GOGGLES, HELMETS, JACKETS, NORDIC_SKIS, SKIS } from '../data/brands';
 
 const FONT = '"Arial Narrow", "Helvetica Neue", Arial, sans-serif';
 
@@ -118,7 +118,7 @@ export function chooses(map: THREE.Texture, count: number, along: 'x' | 'y', opt
 
 let made: Record<'skis' | 'boards' | 'labels' | 'bibs', THREE.Texture> | null = null;
 /** Drawn once, when somebody is first seen from close by. */
-export const prints = () => (made ??= { skis: tops(SKIS, 96, 1024), boards: tops(BOARDS, 256, 1024), labels: labels(), bibs: bibs() });
+export const prints = () => (made ??= { skis: tops([...SKIS, ...NORDIC_SKIS], 96, 1024), boards: tops(BOARDS, 256, 1024), labels: labels(), bibs: bibs() });
 
 /** A wide board with one word on it. */
 export const banner = (text: string, ground: string, letters: string): THREE.Texture =>

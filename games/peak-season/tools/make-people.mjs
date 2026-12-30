@@ -293,6 +293,41 @@ function dress(sex) {
   // Nothing sticks out through the coat.
   push(winterTrousers, p => -0.018 * smooth(HEM - 0.33, HEM - 0.27, p[1]));
 
+  /** Stretched cloth spans what lies between the legs instead of following it, and is smooth over the chest. */
+  const span = m => {
+    const { around, rim } = net(m);
+    for (let t = 0; t < 60; t++) m.p = m.p.map((p, i) => {
+      if (rim[i].length || onArm(p, m.w[i]) > 0.3) return p;
+      const much = Math.max(smooth(0.1, 0.05, Math.abs(p[0])) * smooth(0.12, 0.04, p[1]), 0.8 * smooth(0.13, 0.2, p[1]) * smooth(0.42, 0.36, p[1]) * (p[2] > 0 ? 1 : 0), 0.25);
+      return add(p, sub(mean(around[i].map(j => m.p[j])), p), 0.5 * much);
+    });
+    // And it never goes in between: behind and in front it is as far out as a little to the side.
+    m.p = m.p.map((p, i) => {
+      const near = smooth(0.075, 0.03, Math.abs(p[0])) * smooth(0.1, 0.04, p[1]);
+      if (near <= 0 || rim[i].length) return p;
+      const back = p[2] < 0 ? -1 : 1;
+      const out = Math.max(...m.p.filter(q => Math.abs(q[1] - p[1]) < 0.018 && Math.abs(q[0]) < 0.1 && q[2] * back > 0).map(q => q[2] * back));
+      return [p[0], p[1], mix(p[2], back * Math.max(p[2] * back, out - 0.004), near)];
+    });
+    relax(m, 2, 0.3);
+  };
+  // A racing suit, 4 mm off the skin. The legs go under the top.
+  const suitTop = piece((p, w) => (sum(w, 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR') > 0.5 ? lower(p) < 0.93 : p[1] > HEM - 0.01 && p[1] < J.neck[1] + 0.085 && sum(w, 'head') < 0.35));
+  give(suitTop, 'hand', 'fore');
+  relax(suitTop, 3);
+  trim(suitTop, (p, w) => { const s = sideOf(p); return onArm(p, w) > 0.5 ? slide(p, J[`elbow${s}`], J[`wrist${s}`], 0.99) : p[1] < 0.1 ? [p[0], HEM, p[2]] : p; });
+  span(suitTop);
+  push(suitTop, p => 0.006 + 0.0035 * smooth(0.02, -0.06, p[1]));
+  finer(suitTop);
+  const suitLegs = piece((p, w) => sum(w, 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR') < 0.1 && p[1] < -0.02 && p[1] > J.ankleL[1] + 0.035);
+  relax(suitLegs, 3);
+  trim(suitLegs, p => [p[0], p[1] < -0.5 ? J.ankleL[1] + 0.03 : -0.03, p[2]]);
+  span(suitLegs);
+  push(suitLegs, p => 0.004 - 0.002 * smooth(HEM - 0.02, HEM + 0.04, p[1]));
+  finer(suitLegs);
+  // Nothing sticks out through the top.
+  suitLegs.p = suitLegs.p.map(([x, y, z]) => { const k = 1 - 0.13 * smooth(HEM - 0.02, HEM + 0.035, y); return [x * k, y, 0.005 + (z - 0.005) * k]; });
+
   const gloves = piece((p, w) => sum(w, 'handL', 'handR', 'foreL', 'foreR') > 0.6 && lower(p) > 0.8);
   give(gloves, 'fore', 'hand');
   relax(gloves, 1, 0.4);
@@ -343,14 +378,15 @@ function dress(sex) {
   }, true, () => only(bone), tag);
   const collar = join(ring(f => 0.585 - f * 0.012, 0.455, 0.083, 0.088, 0.38, 0.038, 'neck', 0), ring(f => 0.628 - f * 0.02, 0.5, 0.068, 0.076, 0.12, 0.05, 'head', 1));
 
-  for (const m of [jacket, coat, trousers, winterTrousers, gloves, face]) m.tag ??= m.p.map(() => 0);
-  return { rest: J, garments: { jacket, trousers, gloves, face, helmet, goggles, collar, coat, winterTrousers, hat } };
+  for (const m of [jacket, coat, trousers, winterTrousers, gloves, face, suitTop, suitLegs]) m.tag ??= m.p.map(() => 0);
+  return { rest: J, garments: { jacket, trousers, gloves, face, helmet, goggles, collar, coat, winterTrousers, hat, suitTop, suitLegs } };
 }
 
 /** The most triangles of each garment, from close by to on the map. */
 const MOST = {
   jacket: [17000, 1700, 640, 230], trousers: [9500, 1000, 380, 150], gloves: [6000, 760, 200, 70], face: [5500, 680, 210, 60], helmet: [4000, 520, 200, 80], goggles: [2200, 350, 130, 40], collar: [800, 240, 90, 36],
   coat: [9000, 1900, 760, 270], winterTrousers: [5000, 1000, 380, 150], hat: [3500, 520, 200, 80],
+  suitTop: [4800, 1450, 540, 200], suitLegs: [3400, 850, 330, 130],
 };
 const DETAILS = ['you', 'near', 'middle', 'map'];
 const chunks = [];

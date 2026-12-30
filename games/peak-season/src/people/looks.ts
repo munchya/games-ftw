@@ -35,6 +35,8 @@ export interface Look extends Clothes {
   size: number;
   /** Clothes of real gold, for celebrities. */
   gold?: boolean;
+  /** In a suit for cross-country trails, with the skis for it. The jacket and the trousers are the two halves of the suit. */
+  nordic?: boolean;
   /** The player, who has the most detail. */
   you?: boolean;
 }
@@ -71,6 +73,10 @@ export function lookFor(id: number): Look {
     maker: (id * 5 + 3) % MAKERS.length,
   };
 }
+const SUITS = colors(0xc8202c, 0x1b4fa8, 0x12806a, 0xe0a010, 0x7a2a86, 0x1f9ac0, 0xd8572a, 0xe8e9ec, 0xb52f6b, 0x4e8f2a);
+const TIGHTS = colors(0x14161c, 0x1a2338, 0x14161c, 0x23262e, 0x2b1a2e);
+/** The same person, dressed for a cross-country trail. */
+export const nordic = (look: Look): Look => ({ ...look, nordic: true, bib: undefined, long: undefined, jacket: pick(SUITS, look.id * 7 + 3), trousers: pick(TIGHTS, look.id * 3), second: pick(TIGHTS, look.id * 3), helmet: pick(SUITS, look.id * 3 + 5) });
 /** What the player wears, with the equipment they chose. */
 export const player = (more: Pick<Clothes, 'ski' | 'board' | 'bib' | 'long'>): Look => ({
   id: -1, body: 'man', skin: 1, hair: 1, size: 1, you: true, style: 0,

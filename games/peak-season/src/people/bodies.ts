@@ -4,9 +4,11 @@ import info from './people.json';
 export type BodyName = 'woman' | 'man';
 /** The player, others next to them, others farther away, and everyone on the map. */
 export type Detail = 'you' | 'near' | 'middle' | 'map';
-export type Garment = 'jacket' | 'trousers' | 'gloves' | 'coat' | 'winterTrousers' | 'hat' | 'face' | 'helmet' | 'goggles' | 'collar';
+export type Garment = 'jacket' | 'trousers' | 'gloves' | 'coat' | 'winterTrousers' | 'hat' | 'face' | 'helmet' | 'goggles' | 'collar' | 'suitTop' | 'suitLegs';
 export const SKI_WEAR: readonly Garment[] = ['jacket', 'trousers', 'gloves', 'face', 'helmet', 'goggles', 'collar'];
 export const WINTER_WEAR: readonly Garment[] = ['coat', 'winterTrousers', 'gloves', 'face', 'hat', 'collar'];
+/** For cross-country skiing: a thin suit, and a hat instead of a helmet. */
+export const NORDIC_WEAR: readonly Garment[] = ['suitTop', 'suitLegs', 'gloves', 'face', 'hat'];
 /** What every corner of a body hangs on. */
 export const BONES: readonly string[] = info.bones;
 

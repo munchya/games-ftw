@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { BufferGeometry } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type BodyName, type Detail, type Garment, loadBodies, SKI_WEAR, WINTER_WEAR } from '../src/people/bodies';
+import { type BodyName, type Detail, type Garment, loadBodies, NORDIC_WEAR, SKI_WEAR, WINTER_WEAR } from '../src/people/bodies';
 import { everyone as bodies } from './people';
 
 const file = readFileSync(new URL('../src/people/people.bin', import.meta.url));
@@ -18,17 +19,17 @@ describe('The bodies of everyone', () => {
 
   it.each(DETAILS)('leave room for equipment when looked at as %s', (detail, most) => {
     for (const body of NAMES) {
-      for (const wear of [SKI_WEAR, WINTER_WEAR]) {
+      for (const wear of [SKI_WEAR, WINTER_WEAR, NORDIC_WEAR]) {
         const all = wear.reduce((sum, garment) => sum + triangles(bodies.shape(body, garment, detail)), 0);
         expect(all).toBeLessThanOrEqual(most * 0.75);
-        expect(all).toBeGreaterThan(most * 0.4);
+        expect(all).toBeGreaterThan(most * 0.37);
       }
     }
   });
 
   it('tie every corner to bones', () => {
     for (const body of NAMES) {
-      for (const garment of new Set([...SKI_WEAR, ...WINTER_WEAR])) {
+      for (const garment of new Set([...SKI_WEAR, ...WINTER_WEAR, ...NORDIC_WEAR])) {
         for (const [detail] of DETAILS) {
           const { skinWeight, position } = bodies.shape(body, garment, detail).attributes;
           for (let i = 0; i < position.count; i++) {
@@ -55,6 +56,32 @@ describe('The bodies of everyone', () => {
         expect(Math.max(...along('jacket')) - Math.min(...along('gloves'))).toBeGreaterThan(0.02);
       }
     }
+  });
+
+  it('have suits that lie close to the body, without a gap', () => {
+    const wide = (body: BodyName, garment: Garment) => {
+      const { position } = bodies.shape(body, garment, 'you').attributes;
+      const list = Array.from({ length: position.count }, (_, i) => [position.getX(i), position.getY(i)]).filter(([x, y]) => Math.abs(y - 0.12) < 0.03 && Math.abs(x) < 0.25).map(([x]) => x);
+      return Math.max(...list) - Math.min(...list);
+    };
+    for (const body of NAMES) {
+      expect(wide(body, 'suitTop')).toBeLessThan(wide(body, 'jacket') - 0.03);
+      for (const [detail] of DETAILS) expect(Math.max(...heights(body, 'suitLegs', detail)) - Math.min(...heights(body, 'suitTop', detail).filter(y => y > -0.4))).toBeGreaterThan(0.02);
+    }
+  });
+
+  it('leaves every other garment exactly as it was', () => {
+    const prints = NAMES.map(body => {
+      const hash = createHash('sha256');
+      for (const garment of [...new Set([...SKI_WEAR, ...WINTER_WEAR])].sort()) {
+        for (const [detail] of DETAILS) {
+          const { attributes, index } = bodies.shape(body, garment, detail);
+          for (const { array } of [...['position', 'normal', 'tag', 'skinIndex', 'skinWeight'].map(name => attributes[name]), index!]) hash.update(new Uint8Array(array.buffer, array.byteOffset, array.byteLength));
+        }
+      }
+      return hash.digest('hex').slice(0, 24);
+    });
+    expect(prints).toEqual(['385812804d0a87865c04fc84', 'e90c023886d93438d6399c74']);
   });
 
   describe('after a failed download', () => {

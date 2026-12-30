@@ -1,14 +1,14 @@
 import type * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Detail } from '../src/people/bodies';
-import { binding, board, boardBinding, boardBoot, boot, gearFor, pole, ski } from '../src/people/gear';
+import { binding, board, boardBinding, boardBoot, boot, gearFor, nordicBinding, nordicBoot, nordicPole, nordicSki, pole, ski } from '../src/people/gear';
 
 type P = [x: number, y: number, z: number];
 const corners = (g: THREE.BufferGeometry): P[] => Array.from({ length: g.attributes.position.count }, (_, i) => [g.attributes.position.getX(i), g.attributes.position.getY(i), g.attributes.position.getZ(i)]);
 const wide = (list: P[]) => Math.max(...list.map(p => p[0])) - Math.min(...list.map(p => p[0]));
 const highest = (list: P[]) => Math.max(...list.map(p => p[1]));
 const triangles = (g: THREE.BufferGeometry) => (g.index?.count ?? g.attributes.position.count) / 3;
-const kit = (name: 'skis' | 'board', detail: Detail) => gearFor(name, detail).reduce((sum, { shape }) => sum + triangles(shape), 0);
+const kit = (name: 'skis' | 'board' | 'nordic', detail: Detail) => gearFor(name, detail).reduce((sum, { shape }) => sum + triangles(shape), 0);
 
 describe('Gear', () => {
   it('has skis with a waist, camber and raised tips', () => {
@@ -40,8 +40,20 @@ describe('Gear', () => {
     expect(at(-0.98)).toBeCloseTo(0.01, 3);
   });
 
+  it('has narrower, longer skis than for slopes', () => {
+    const [long, usual] = [corners(nordicSki('you')), corners(ski('you'))];
+    const length = (list: P[]) => Math.max(...list.map(p => p[2])) - Math.min(...list.map(p => p[2]));
+    expect(length(long)).toBeCloseTo(1.95, 2);
+    expect(length(long)).toBeGreaterThan(length(usual) + 0.15);
+    expect(wide(long)).toBeCloseTo(0.044, 3);
+    // Low boots, that the binding holds only at the toe, and tall poles.
+    expect(highest(corners(nordicBoot('you')))).toBeLessThan(0.24);
+    expect(Math.min(...corners(nordicBinding('you')).filter(p => p[1] > 0.045).map(p => p[2]))).toBeGreaterThan(0.08);
+    expect(Math.min(...corners(nordicPole('you')).map(p => p[1]))).toBeCloseTo(-1.42, 2);
+  });
+
   it('stays within what can be drawn for many people', () => {
-    for (const name of ['skis', 'board'] as const) {
+    for (const name of ['skis', 'board', 'nordic'] as const) {
       expect(kit(name, 'near')).toBeLessThanOrEqual(1750);
       expect(kit(name, 'middle')).toBeLessThanOrEqual(600);
       expect(kit(name, 'map')).toBeLessThanOrEqual(200);
@@ -49,7 +61,7 @@ describe('Gear', () => {
   });
 
   it('has a smooth surface everywhere', () => {
-    for (const make of [boot, boardBoot, ski, binding, board, boardBinding, pole]) {
+    for (const make of [boot, boardBoot, ski, binding, board, boardBinding, pole, nordicBoot, nordicSki, nordicBinding, nordicPole]) {
       for (const detail of ['you', 'near', 'middle', 'map'] as const) {
         const { normal, position } = make(detail).attributes;
         expect([...position.array].every(Number.isFinite)).toBe(true);

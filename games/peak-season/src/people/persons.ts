@@ -1,15 +1,15 @@
 import * as THREE from 'three';
-import { type Bodies, type BodyName, type Detail, type Garment, SKI_WEAR, WINTER_WEAR } from './bodies';
+import { type Bodies, type BodyName, type Detail, type Garment, NORDIC_WEAR, SKI_WEAR, WINTER_WEAR } from './bodies';
 import { ALL_BONES, writeBones } from './bones';
 import { clothes, LOOK_AT, onBodies, STUFF, type Stuff, TEXELS } from './cloth';
-import { gearFor, type Kit, SKI } from './gear';
+import { gearFor, type Kit, NORDIC, SKI } from './gear';
 import { HAIR, type Look, SKINS } from './looks';
 import type { Joints } from './pose';
 
 /** Which stuff each tag of a garment is. */
 const MADE_OF: Record<Garment, Stuff[]> = {
   jacket: ['jacket'], trousers: ['trousers'], gloves: ['gloves'], face: ['skin', 'hair'], helmet: ['helmet'], goggles: ['frame', 'lens', 'strap'], collar: ['collar', 'tube'],
-  coat: ['coat'], winterTrousers: ['trousers'], hat: ['hat', 'hat'],
+  coat: ['coat'], winterTrousers: ['trousers'], hat: ['hat', 'hat'], suitTop: ['suit'], suitLegs: ['suitLegs'],
 };
 /** A mesh of a whole person: garments and gear in one piece. */
 export interface Dressed {
@@ -23,21 +23,26 @@ export interface Dressed {
 }
 export function dress(bodies: Bodies, body: BodyName, kit: Kit, detail: Detail): Dressed {
   const winter = kit === 'winter';
-  const wear = (winter ? WINTER_WEAR : SKI_WEAR).map(garment => ({ garment, shape: bodies.shape(body, garment, detail) }));
+  const fast = kit === 'nordic';
+  const wear = (winter ? WINTER_WEAR : fast ? NORDIC_WEAR : SKI_WEAR).map(garment => ({ garment, shape: bodies.shape(body, garment, detail) }));
   const gear = gearFor(kit, detail);
   const corners = [...wear, ...gear].reduce((sum, { shape }) => sum + shape.attributes.position.count, 0);
   const all: Dressed = { position: new Float32Array(corners * 3), normal: new Float32Array(corners * 3), skinIndex: new Uint8Array(corners * 4), skinWeight: new Uint8Array(corners * 4), paint: new Uint8Array(corners * 4), index: new Uint16Array() };
   const index: number[] = [];
   let at = 0;
-  const put = (shape: THREE.BufferGeometry) => {
+  const put = (shape: THREE.BufferGeometry, without = -1) => {
     const { count } = shape.attributes.position;
     all.position.set(shape.attributes.position.array, at * 3);
     all.normal.set(shape.attributes.normal.array, at * 3);
-    for (let i = 0; i < (shape.index?.count ?? count); i++) index.push(at + (shape.index ? shape.index.getX(i) : i));
+    for (let i = 0; i < (shape.index?.count ?? count); i++) {
+      const corner = shape.index ? shape.index.getX(i) : i;
+      if (without < 0 || shape.attributes.tag.getX(corner) !== without) index.push(at + corner);
+    }
     return count;
   };
   for (const { garment, shape } of wear) {
-    const count = put(shape);
+    // A racer's hat has no pompom.
+    const count = put(shape, fast && garment === 'hat' ? 1 : -1);
     all.skinIndex.set(shape.attributes.skinIndex.array, at * 4);
     all.skinWeight.set(shape.attributes.skinWeight.array, at * 4);
     for (let i = 0; i < count; i++) {
@@ -203,7 +208,7 @@ export class Persons {
       if (joints) this.drawn.push(look.id);
       if (!look.you) this.known.set(look.id, detail);
       this.write(row, root, joints, look);
-      const part = this.part(look.body, this.winter ? 'winter' : joints?.board ? 'board' : 'skis', detail);
+      const part = this.part(look.body, this.winter ? 'winter' : look.nordic ? 'nordic' : joints?.board ? 'board' : 'skis', detail);
       part.person.setX(part.count++, row);
     });
     for (const { mesh, under, person, count } of this.parts.values()) {
@@ -222,7 +227,7 @@ export class Persons {
   private write(row: number, root: THREE.Matrix4, joints: Joints | null, look: Look): void {
     const { numbers } = this;
     const start = row * TEXELS * 4;
-    const long = (look.long ?? 1.72) / SKI;
+    const long = look.nordic ? (look.long ?? NORDIC) / NORDIC : (look.long ?? 1.72) / SKI;
     const { elements: r } = root;
     if (joints) writeBones(joints, this.bodies.rest(look.body), numbers, start, long);
     else {

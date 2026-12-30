@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { BOARDS, SKIS } from '../data/brands';
+import { BOARDS, NORDIC_SKIS, SKIS } from '../data/brands';
 import { BIBS, LABELS, prints } from '../view/prints';
 import { nightGlow } from '../view/world';
 import { ALL_BONES } from './bones';
 
 /** What a part of a person is made of. Everybody is drawn with one material that paints each of these. */
-export const STUFF = { plain: 0, jacket: 1, trousers: 2, gloves: 3, skin: 4, hair: 5, helmet: 6, frame: 7, lens: 8, strap: 9, collar: 10, tube: 11, boot: 12, pole: 13, ski: 14, board: 15, coat: 16, hat: 17, scarf: 18, metal: 19 } as const;
+export const STUFF = { plain: 0, jacket: 1, trousers: 2, gloves: 3, skin: 4, hair: 5, helmet: 6, frame: 7, lens: 8, strap: 9, collar: 10, tube: 11, boot: 12, pole: 13, ski: 14, board: 15, coat: 16, hat: 17, scarf: 18, metal: 19, suit: 20, suitLegs: 21, nordicSki: 22 } as const;
 export type Stuff = keyof typeof STUFF;
 
 /** Numbers of a person in the texture: rows of their bones, then colors, each with one more number. */
@@ -51,6 +51,8 @@ const CHOOSE = `
   vec3 tone = vec3(1.);
   vOther = vec4(b.rgb, 0.);
   if (stuff == ${STUFF.jacket} || stuff == ${STUFF.coat}) { tone = a.rgb; vOther.w = a.w; }
+  else if (stuff == ${STUFF.suit}) tone = a.rgb;
+  else if (stuff == ${STUFF.suitLegs}) { tone = c.rgb; vOther.rgb = a.rgb; }
   else if (stuff == ${STUFF.trousers}) { tone = c.rgb; vOther.rgb = c.rgb * .35; }
   else if (stuff == ${STUFF.gloves}) { tone = vec3(.012, .013, .018); vOther.rgb = a.rgb * .7; }
   else if (stuff == ${STUFF.skin}) tone = g.rgb;
@@ -63,6 +65,7 @@ const CHOOSE = `
   else if (stuff == ${STUFF.boot}) tone = e.rgb;
   else if (stuff == ${STUFF.pole}) tone = f.rgb;
   else if (stuff == ${STUFF.ski}) vOther.w = e.w;
+  else if (stuff == ${STUFF.nordicSki}) vOther.w = ${SKIS.length.toFixed(1)} + mod(e.w, ${NORDIC_SKIS.length.toFixed(1)});
   else if (stuff == ${STUFF.board}) vOther.w = f.w;
   vMain = paint.rgb * paint.rgb / 65025. * tone;
   vWho = vec4(paint.w, b.w, g.w, k.w);
@@ -119,11 +122,13 @@ const PAINT = `
   float lift = p.y - shoulder.y;
   diffuseColor.rgb = main_;
   float up = along(q, shoulder, elbow), low = along(q, elbow, wrist);
+  /** Creases below a race number, or -1 where nobody wears one. */
+  float bibbed = -1.;
+  // On the sleeve, and not on the side of the body below it.
+  float sleeve = step(length(q - mix(shoulder, elbow, clamp(up, 0., 1.))), .115) * step(0., up) + step(.8, up) * step(.27, q.x);
+  float arm = min(1., smoothstep(.0, .03, up) * sleeve);
   if (stuff == ${STUFF.jacket} || stuff == ${STUFF.coat}) {
     bool coat = stuff == ${STUFF.coat};
-    // On the sleeve, and not on the side of the body below it.
-    float sleeve = step(length(q - mix(shoulder, elbow, clamp(up, 0., 1.))), .115) * step(0., up) + step(.8, up) * step(.27, q.x);
-    float arm = min(1., smoothstep(.0, .03, up) * sleeve);
     float cuff = smoothstep(.915, .918, low) * step(.4, q.x);
     float hem = 1. - smoothstep(-.118, -.116, p.y);
     float zip = line(p.x, .006) * front, teeth = line(p.x, .0016) * front;
@@ -182,19 +187,34 @@ const PAINT = `
     // Cloth of gold, for those who want to be seen.
     if (vWho.w < -.5) { metal = LENS * (1. - deep); rough = mix(.3, rough, deep); }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .9, .96), dust * .45); rough = mix(rough, .9, dust);
-    if (vWho.z > -.5 && !coat) {
-      // A race number over it, tight around the chest.
-      float high = (p.y - .03) / (shoulder.y + .005);
-      float edge = step(0., high) * step(high, 1.) * (1. - arm);
-      vec2 at = vec2(atan(p.x, p.z - .01) / 6.28318, high);
-      vec2 gx = dFdx(at), gy = dFdy(at);
-      // Behind them the angle jumps from one end to the other.
-      gx.x -= floor(gx.x + .5); gy.x -= floor(gy.x + .5);
-      vec2 one = vec2(1., 1. / ${BIBS.toFixed(1)});
-      vec3 cloth = textureGrad(numbers, vec2(fract(at.x), (at.y + ${(BIBS - 1).toFixed(1)} - vWho.z) / ${BIBS.toFixed(1)}), gx * one, gy * one).rgb;
-      diffuseColor.rgb = mix(diffuseColor.rgb, cloth * (.94 + .08 * worn), edge);
-      rough = mix(rough, .75, edge); h = mix(h, folds * .6, edge);
-    }
+    if (!coat) bibbed = folds;
+  } else if (stuff == ${STUFF.suit}) {
+    // Thin and tight, with darker sides and a name across the back.
+    float sides = smoothstep(.62, .66, abs(n.x)) * (1. - arm) * step(q.y, shoulder.y - .1);
+    float outer = vWho.y < .5 ? smoothstep(.55, .553, up) * arm : vWho.y < 1.5 ? line(up - .62, .09) * arm : 0.;
+    float band = vWho.y < .5 ? 0. : (line(p.y - .2 - q.x * .35, .018) + line(p.y - .15 - q.x * .35, .006)) * (1. - arm);
+    // From the hips down it looks like the legs, without a border between the two.
+    float hips = 1. - smoothstep(-.031, -.029, p.y - q.x * .25);
+    float deep = min(1., max(max(sides, outer), max(band, hips)));
+    float zip = line(p.x, .0035) * front * step(.16, p.y);
+    diffuseColor.rgb = mix(main_, second, deep);
+    vec2 at = vec2(.5 - p.x / .17, .5 + (lift + .007) / .0266);
+    vec3 letters = dot(diffuseColor.rgb, vec3(.33)) > .45 ? vec3(.02) : vec3(.92);
+    if (vWho.z < -.5) diffuseColor.rgb = mix(diffuseColor.rgb, letters, ${label(`(${LABELS.jackets.toFixed(1)} + mod(vWho.y, 4.))`)}.a * step(n.z, 0.));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012), zip);
+    h -= (line(up - .551, .004) * arm + line(abs(n.x) - .64, .01) * (1. - arm)) * .0006;
+    float folds = close_ * ridge(p * 34. + noise3(p * 14.) * 2.) * .0007;
+    h += folds;
+    bibbed = folds;
+    diffuseColor.rgb *= .95 + .08 * worn;
+    rough = .66;
+  } else if (stuff == ${STUFF.suitLegs}) {
+    float outer = smoothstep(.78, .8, n.x * sign(p.x)) * step(knee.y - .3, p.y);
+    float cut = line(p.y - knee.y - .1 - n.z * .03, .012);
+    diffuseColor.rgb = mix(main_, second, min(1., outer + cut * step(.5, vWho.y)));
+    h += close_ * (ridge(p * 34. + noise3(p * 14.) * 2.) * .0007 * (1. + 2. * exp(-pow((p.y - knee.y) / .06, 2.)))) - line(abs(n.x) - .79, .01) * .0005;
+    diffuseColor.rgb *= .95 + .08 * worn;
+    rough = .68;
   } else if (stuff == ${STUFF.trousers}) {
     float bend = p.y - knee.y;
     float patch_ = smoothstep(.0, .05, n.z) * step(abs(bend), .115);
@@ -239,6 +259,10 @@ const PAINT = `
     diffuseColor.rgb = mix(main_, main_ * vec3(1.25, .62, .55), cheek * .4 + lips * .25);
     // Hair wherever a hat leaves room for it.
     float hair = smoothstep(-.012, .004, s.y - .035 + s.z * .55) * step(s.z, .075);
+    #ifndef WALKING
+      // Below a hat there is some at the back of the head, down to the neck.
+      hair = max(hair, smoothstep(-.062, -.05, s.y + s.z * .25) * smoothstep(-.005, -.02, s.z));
+    #endif
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03, .02, .014), hair * .9);
     if (close_ > 0.) h += close_ * noise3(p * 900.) * .00012;
     rough = .52;
@@ -293,15 +317,28 @@ const PAINT = `
   } else if (stuff == ${STUFF.boot}) rough = .3;
   else if (stuff == ${STUFF.pole}) rough = .25;
   else if (stuff == ${STUFF.metal}) { rough = .3; metal = LENS; }
-  else if (stuff == ${STUFF.ski} || stuff == ${STUFF.board}) {
-    bool ski = stuff == ${STUFF.ski};
+  else if (stuff == ${STUFF.ski} || stuff == ${STUFF.nordicSki} || stuff == ${STUFF.board}) {
+    bool ski = stuff != ${STUFF.board};
     // Seen from behind, the left side is +x.
-    vec2 at = ski ? vec2(.5 - p.x / .061 * .48, (p.z + .81) / 1.748) : vec2(.5 - p.x / .149 * .48, (p.z + .79) / 1.58);
-    float count = ski ? ${SKIS.length.toFixed(1)} : ${BOARDS.length.toFixed(1)};
+    vec2 at = stuff == ${STUFF.nordicSki} ? vec2(.5 - p.x / .022 * .48, (p.z + .86) / 1.95) : ski ? vec2(.5 - p.x / .061 * .48, (p.z + .81) / 1.748) : vec2(.5 - p.x / .149 * .48, (p.z + .79) / 1.58);
+    float count = ski ? ${(SKIS.length + NORDIC_SKIS.length).toFixed(1)} : ${BOARDS.length.toFixed(1)};
     vec2 one = vec2(1. / count, 1.), to = vec2((at.x + row) / count, at.y);
     vec3 print_ = ski ? textureGrad(skiTops, to, dFdx(at) * one, dFdy(at) * one).rgb : textureGrad(boardTops, to, dFdx(at) * one, dFdy(at) * one).rgb;
     diffuseColor.rgb = main_ * print_;
     rough = .2;
+  }
+  if (vWho.z > -.5 && bibbed >= 0.) {
+    // A race number over it, tight around the chest.
+    float high = (p.y - .03) / (shoulder.y + .005);
+    float edge = step(0., high) * step(high, 1.) * (1. - arm);
+    vec2 at = vec2(atan(p.x, p.z - .01) / 6.28318, high);
+    vec2 gx = dFdx(at), gy = dFdy(at);
+    // Behind them the angle jumps from one end to the other.
+    gx.x -= floor(gx.x + .5); gy.x -= floor(gy.x + .5);
+    vec2 one = vec2(1., 1. / ${BIBS.toFixed(1)});
+    vec3 cloth = textureGrad(numbers, vec2(fract(at.x), (at.y + ${(BIBS - 1).toFixed(1)} - vWho.z) / ${BIBS.toFixed(1)}), gx * one, gy * one).rgb;
+    diffuseColor.rgb = mix(diffuseColor.rgb, cloth * (.94 + .08 * worn), edge);
+    rough = mix(rough, .75, edge); h = mix(h, bibbed * .6, edge);
   }
   // Lamps and fires light people a little in the dark.
   totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .86, .66) * nightGlow * GLOW;

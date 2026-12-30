@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { type Carve, MOST } from './carving';
+import { nordicPose } from './nordic';
 
 type Vec = THREE.Vector3;
 const vec = (x = 0, y = 0, z = 0): Vec => new THREE.Vector3(x, y, z);
 
 /** How someone holds themselves. Everything is measured in meters and radians; they face +z and stand on 0. */
 export interface Stance {
-  gear: 'skis' | 'board';
+  gear: 'skis' | 'board' | 'nordic';
+  /** On a cross-country trail: from 0 to 1 a leg pushes, and up to 2 they glide. Which leg that is, 1 for the right one, and how much of this pose they are in, 0 to 1. */
+  stride?: { phase: number; side: -1 | 1; much: number };
   /** 0 is upright, 1 is a racing tuck. */
   low: number;
   /** How far they lean into the turn, as an angle. Positive is to the right. */
@@ -53,6 +56,8 @@ export interface Joints extends Back {
   grips: (Vec | null)[];
   /** Where the soles are. */
   feet: Place[];
+  /** Where the skis are, if not flat under the boots. */
+  planks?: Place[];
   /** Which skis they have on. */
   skis: boolean[];
   board: Place | null;
@@ -107,7 +112,9 @@ export function within(p: Vec, from: Vec, far: number): Vec {
 }
 
 /** Where all joints are for a stance. They face +z and stand on 0. */
-export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost, grab = 0, sit = 0, cheer = 0, carve, bank = 0 }: Stance): Joints {
+export const solve = (stance: Stance): Joints => (stance.gear === 'nordic' ? nordicPose(stance) : slopePose(stance));
+
+function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost, grab = 0, sit = 0, cheer = 0, carve, bank = 0 }: Stance): Joints {
   const { phase, count, wind, tips } = push ?? { phase: 2, count: 0, wind: 0, tips: 0 };
   // Up on the toes with the arms in front, then folded over the poles.
   low += (0.12 + stroke * 0.5 + wind * 0.45 - low) * poling;

@@ -47,11 +47,11 @@ export const RACES: Record<RaceKind, RaceSpec> = {
   },
   sprint: {
     name: 'Sprint', hint: 'One fast lap, all out', least: TRAIL.least, most: 1200, gap: [250, 250], width: TRAIL.width, aside: [0, 0],
-    skis: { ...STRIDE.skis, length: 2 },
+    skis: { ...STRIDE.skis, length: 1.95 },
   },
   distance: {
     name: 'Distance', hint: 'Several laps. Save some energy for the last climb', least: TRAIL.least, most: Infinity, gap: [250, 250], width: TRAIL.width, aside: [0, 0],
-    skis: { ...STRIDE.skis, length: 2 },
+    skis: { ...STRIDE.skis, length: 1.95 },
   },
 };
 export const RACE_KINDS: readonly SlopeRace[] = ['slalom', 'downhill'];
