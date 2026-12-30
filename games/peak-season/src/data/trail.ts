@@ -55,3 +55,35 @@ export const NORDIC = {
     expert: { blue: 0.45, red: 0.9, black: 1 },
   } satisfies Record<GuestKind, Partial<Record<SlopeColor, number>>>,
 };
+
+/** Skiing a trail yourself: one leg after the other, or both poles at once. */
+export const STRIDE = {
+  /** Seconds from one stroke to the next, and how much earlier or later still is in rhythm. */
+  beat: 0.55,
+  window: 0.14,
+  /** Seconds between two pushes with both poles. */
+  poling: 0.8,
+  /** Seconds in which a stroke gives its speed. */
+  drive: 0.26,
+  /** Meters per second that a stroke gives, times the speed it is made at: legs work as hard uphill as on the flat. Slower than `least` it gives no more. */
+  power: { stride: 2.75, pole: 2.8 },
+  least: 1.1,
+  /** Which part of that is left when it comes too early, and with no energy. Below `tired` it gets less and less. */
+  early: 1 / 3,
+  empty: 0.62,
+  tired: 0.25,
+  /** Energy for one stroke on the flat, how much more it takes for each meter that a meter of trail climbs, and for one that comes too early. */
+  cost: { stride: 0.0032, pole: 0.0075, climb: 10, early: 2 },
+  /** Energy that comes back each second: always, and on top of that when nobody pushes, or in a tuck. */
+  rest: { always: 0.0045, glide: 0.012, tuck: 0.019 },
+  /** Meters per second from which pushing makes no sense downhill, so the skier tucks, and below which they get up again. */
+  tuck: { from: 9, until: 7.5 },
+  /** Looks this many meters ahead, and this many more for each meter per second. */
+  ahead: { near: 3, more: 0.35 },
+  /** Bends sharper than `from` radians within `look` meters are taken at `speed` divided by how sharp they are, and it takes `slowing` meters per second squared to get there. */
+  bend: { look: 12, from: 0.9, speed: 9, slowing: 5 },
+  /** Meters around where they were in which they look for where they are on the trail. */
+  near: 40,
+  /** Long, light and narrow skis without edges, which hold when pushed down. */
+  skis: { turn: 1.5, drag: 1.3, edging: 0.7, carves: false, own: true, gravity: 9.81 },
+};

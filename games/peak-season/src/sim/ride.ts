@@ -86,7 +86,7 @@ export function rideWorld(resort: Resort, solid: RideWorld['obstacle'], kickers:
     terrain,
     surface(p) {
       let [onSlope, wear] = [0, 0];
-      for (const slope of resort.slopes) {
+      for (const slope of resort.groomed) {
         // Slopes are long, so most of them are ruled out by their closest point only; there are few of them.
         const { at, away } = closest(slope.path, p);
         const on = clamp((slope.width / 2 + RIDE.edge - away) / RIDE.edge, 0, 1);
@@ -123,6 +123,10 @@ export interface Tune {
   edging: number;
   /** Sledges have no edges to carve with. */
   carves?: boolean;
+  /** Cross-country skis: nothing pushes but the skier, and they hold instead of sliding backwards. */
+  own?: boolean;
+  /** Meters per second squared, if it is not the one that makes slopes exciting. */
+  gravity?: number;
 }
 
 /** Pushing off at the start of a race. */
@@ -217,7 +221,7 @@ export class Ride {
     this.y = world.terrain.height(start.x, start.z) + this.ramp;
     this.heading = Math.atan2(toward.x - start.x, toward.z - start.z);
     this.ground = world.surface(start);
-    this.push();
+    if (!tune.own) this.push();
   }
 
   /** Off they go. */
@@ -249,8 +253,15 @@ export class Ride {
     ];
   }
 
+  /** How many meters it goes up for each meter ahead, below 0 downhill. */
+  get climb(): number {
+    const [gx, gz] = this.slant();
+    return gx * Math.sin(this.heading) + gz * Math.cos(this.heading);
+  }
+
   step(input: Input, seconds: number): void {
     const { world } = this;
+    const { own = false, gravity = RIDE.gravity } = this.tune;
     this.safe = Math.max(0, this.safe - seconds);
     this.time += seconds;
     const [gx, gz] = this.slant();
@@ -278,7 +289,7 @@ export class Ride {
     }
     const speed = this.speed;
     this.edge += (clamp(input.steer, -1, 1) - this.edge) * (1 - Math.exp(-seconds / (RIDE.edging * this.tune.edging)));
-    this.tucked = input.tuck && !input.brake && speed > RIDE.push.until;
+    this.tucked = input.tuck && !input.brake && (own || speed > RIDE.push.until);
     this.braking = input.brake && !this.air && speed > 0.5;
     this.bite(input, speed, seconds);
     if (this.strain >= 1) {
@@ -293,8 +304,8 @@ export class Ride {
       const surface = (this.ground = world.surface(this));
       // Gravity pulls down the fall line.
       const steep = 1 + gx * gx + gz * gz;
-      this.vx -= (RIDE.gravity * gx * seconds) / steep;
-      this.vz -= (RIDE.gravity * gz * seconds) / steep;
+      this.vx -= (gravity * gx * seconds) / steep;
+      this.vz -= (gravity * gz * seconds) / steep;
       // Skis run along their length; the edges hold against everything sideways.
       const [fx, fz] = [Math.sin(this.heading), Math.cos(this.heading)];
       let ahead = this.vx * fx + this.vz * fz;
@@ -304,10 +315,11 @@ export class Ride {
       aside = held;
       this.skid = Math.abs(aside);
       if (ahead > 0) ahead += this.drive;
-      const against = surface.friction * RIDE.gravity + (this.tucked ? RIDE.drag.tuck : RIDE.drag.up) * this.tune.drag * ahead * ahead + (input.brake ? RIDE.brake : 0);
+      const against = surface.friction * gravity + (this.tucked ? RIDE.drag.tuck : RIDE.drag.up) * this.tune.drag * ahead * ahead + (input.brake ? (RIDE.brake * gravity) / RIDE.gravity : 0);
       ahead = Math.sign(ahead) * Math.max(0, Math.abs(ahead) - against * seconds);
       // Pushing gets everyone over flat parts.
-      if (!input.brake && ahead < (input.tuck ? RIDE.push.faster : RIDE.push.until)) ahead += (this.gentle ? RIDE.push.gentle : RIDE.push.force) * seconds;
+      if (own) ahead = Math.max(0, ahead);
+      else if (!input.brake && ahead < (input.tuck ? RIDE.push.faster : RIDE.push.until)) ahead += (this.gentle ? RIDE.push.gentle : RIDE.push.force) * seconds;
       this.vx = fx * ahead + fz * aside;
       this.vz = fz * ahead - fx * aside;
     } else this.skid = 0;
@@ -315,7 +327,7 @@ export class Ride {
     const [x, z] = [this.x, this.z];
     this.move(seconds, input.jump);
     // Between walls the skis turn to where there is a way out.
-    this.stood = input.brake || Math.hypot(this.x - x, this.z - z) > seconds * 0.7 ? 0 : this.stood + seconds;
+    this.stood = input.brake || (own && !this.lost.touched) || Math.hypot(this.x - x, this.z - z) > seconds * 0.7 ? 0 : this.stood + seconds;
     if (this.stood > 1.2) {
       this.heading = this.wayOut(gx, gz);
       this.vx = this.vz = this.stood = 0;

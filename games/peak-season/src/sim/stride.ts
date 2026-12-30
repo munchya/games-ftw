@@ -1,0 +1,146 @@
+import { STRIDE, TRAIL } from '../data/trail';
+import type { Ride } from './ride';
+import { along, type PathPoint } from './slope';
+import { distance, type Point } from './terrain';
+
+/** `left` and `right` were pressed just now, `pole` and `brake` are held. */
+export interface StrideInput {
+  left: boolean;
+  right: boolean;
+  pole: boolean;
+  brake: boolean;
+}
+/** How a stroke was: in rhythm, too early, after a break, with the leg that pushed last, or with both poles. */
+export type Stroke = 'good' | 'early' | 'late' | 'same' | 'pole';
+
+const clamp = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));
+
+/** Someone on cross-country skis. The keys are their legs, so they follow the trail by themselves. */
+export class Strider {
+  /** 1 when rested, 0 when there is nothing left. */
+  energy = 1;
+  style: 'stride' | 'pole' | 'tuck' | 'glide' = 'glide';
+  /** From 0 to 1 the leg or the arms push, and up to 2 the skier glides on. */
+  phase = 2;
+  /** The leg that pushed last: -1 is the left one. */
+  side: -1 | 1 = 1;
+  /** Seconds since the last stroke. */
+  private since = Infinity;
+  /** What it still has to give, in meters per second. */
+  private rest = 0;
+  private readonly length: number;
+  private readonly loop: boolean;
+
+  /** `at` is how many meters along the trail they are. It keeps growing over laps. */
+  constructor(
+    readonly ride: Ride,
+    private readonly path: PathPoint[],
+    public at = 0,
+  ) {
+    const end = path[path.length - 1];
+    this.length = end.at;
+    this.loop = distance(path[0], end) < 1;
+  }
+
+  /** Whether now is the right moment for the other leg. */
+  get ready(): boolean {
+    return this.since >= STRIDE.beat - STRIDE.window && this.ride.fallen <= 0;
+  }
+
+  private point(at: number): Point {
+    return along(this.path, this.loop ? ((at % this.length) + this.length) % this.length : at);
+  }
+
+  step({ left, right, pole, brake }: StrideInput, seconds: number): Stroke | null {
+    const { ride } = this;
+    this.since += seconds;
+    const down = ride.climb < -0.015;
+    const tuck: boolean = pole && !brake && down && ride.speed > (this.style === 'tuck' ? STRIDE.tuck.until : STRIDE.tuck.from);
+    let stroke: Stroke | null = null;
+    if (ride.fallen > 0 || brake || tuck) this.rest = 0;
+    else if (pole) stroke = this.since >= STRIDE.poling ? this.push('pole') : null;
+    else if (left || right) stroke = this.push(left && right ? (-this.side as -1 | 1) : left ? -1 : 1);
+
+    // The speed comes while they push.
+    if (this.rest > 0) {
+      const part = Math.min(1, seconds / Math.max(seconds, STRIDE.drive - this.since));
+      ride.shove(this.rest * part);
+      this.rest *= 1 - part;
+    }
+    const beat = this.style === 'pole' ? STRIDE.poling : STRIDE.beat;
+    this.phase = this.since < STRIDE.drive ? this.since / STRIDE.drive : Math.min(2, 1 + (this.since - STRIDE.drive) / (beat - STRIDE.drive));
+    if (tuck) this.style = 'tuck';
+    else if (this.style === 'tuck' || this.since > beat * 2) this.style = 'glide';
+    const { always, glide, tuck: tucked } = STRIDE.rest;
+    this.energy = clamp(this.energy + seconds * (always + (this.style === 'tuck' ? tucked : this.style === 'glide' ? glide : 0)), 0, 1);
+
+    const goal = this.point(this.at + STRIDE.ahead.near + ride.speed * STRIDE.ahead.more);
+    const off = Math.atan2(goal.x - ride.x, goal.z - ride.z) - ride.heading;
+    const steer = clamp(-Math.atan2(Math.sin(off), Math.cos(off)) * 4, -1, 1);
+    ride.step({ steer, tuck, brake: brake || this.fast(), jump: false }, seconds);
+    this.find();
+    return stroke;
+  }
+
+  /** Whether they have to slow down now for a bend ahead: a plow before a hairpin, like anyone would. */
+  private fast(): boolean {
+    const { look, from, speed, slowing } = STRIDE.bend;
+    const { ride, at } = this;
+    if (ride.speed < speed / Math.PI) return false;
+    for (let d = 0; d <= look; d += 2) {
+      const [a, b] = [this.point(at + d), this.point(at + d + 2)];
+      const off = Math.atan2(b.x - a.x, b.z - a.z) - ride.heading;
+      const turn = Math.abs(Math.atan2(Math.sin(off), Math.cos(off)));
+      if (turn > from && ride.speed ** 2 > (speed / turn) ** 2 + 2 * slowing * d) return true;
+    }
+    return false;
+  }
+
+  /** One stroke with a leg, or with both poles. */
+  private push(what: -1 | 1 | 'pole'): Stroke {
+    const { since, ride } = this;
+    if (what === this.side) return 'same';
+    const { beat, window, power, cost, least, empty, tired } = STRIDE;
+    const how: Stroke = what === 'pole' ? 'pole' : since < beat - window ? 'early' : since <= beat + window || since > beat * 3 ? 'good' : 'late';
+    const kind = what === 'pole' ? 'pole' : 'stride';
+    const fresh = empty + (1 - empty) * Math.min(1, this.energy / tired);
+    // A shorter glide leaves less time for the next push, so in rhythm quicker is not faster.
+    const long = how === 'good' && kind === 'stride' ? Math.min(1, since / beat) : 1;
+    this.rest = (power[kind] * fresh * long * (how === 'early' ? STRIDE.early : 1)) / Math.max(least, ride.speed);
+    this.energy = Math.max(0, this.energy - cost[kind] * long * (1 + cost.climb * Math.max(0, ride.climb)) * (how === 'early' ? cost.early : 1));
+    if (what !== 'pole') this.side = what;
+    this.style = kind;
+    this.since = 0;
+    return how;
+  }
+
+  /** Where they are on the trail now. Only close to where they were, because it may cross itself, and its start is its end. */
+  private find(): void {
+    const { ride, at } = this;
+    let best = { at, away: Infinity };
+    const step = 1;
+    const look = (around: number) => {
+      for (let d = at - around; d <= at + around; d += step) {
+        const p = this.point(d);
+        const away = Math.hypot(p.x - ride.x, p.z - ride.z);
+        if (away < best.away) best = { at: d, away };
+      }
+    };
+    // The other side of a hairpin may be just as close, so farther along is only for someone who left the trail.
+    look(3);
+    if (best.away > TRAIL.width) look(STRIDE.near);
+    // Then exactly, between the two next to it.
+    const [a, b] = [this.point(best.at - step), this.point(best.at + step)];
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const f = clamp(((ride.x - a.x) * dx + (ride.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    const found = best.at + (f * 2 - 1) * step;
+    this.at = clamp(at + clamp(found - at, -0.5, 0.5), 0, this.loop ? Infinity : this.length);
+  }
+}
+
+/** How a good racer would move. */
+export function pace(strider: Strider): StrideInput {
+  const { ride, ready, side } = strider;
+  const pole = ride.climb < -0.015 && ride.speed > STRIDE.tuck.until;
+  return { left: !pole && ready && side > 0, right: !pole && ready && side < 0, pole, brake: false };
+}

@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest';
+import type { MountainId } from '../src/data/mountains';
+import { SURFACES } from '../src/data/ride';
+import { STRIDE, TRAIL } from '../src/data/trail';
+import { closest } from '../src/sim/network';
+import { Resort } from '../src/sim/resort';
+import { Ride, type RideWorld, rideWorld } from '../src/sim/ride';
+import { along, type PathPoint, smoothPath } from '../src/sim/slope';
+import { pace, type StrideInput, Strider, type Stroke } from '../src/sim/stride';
+import { ramp, real } from './helpers';
+import { LOOPS } from './trails';
+
+const DT = 1 / 60;
+const REST: StrideInput = { left: false, right: false, pole: false, brake: false };
+const mountains = Object.keys(LOOPS) as MountainId[];
+
+/** On a straight trail that goes up this steeply, or down if it is below 0. */
+function on(grade: number): Strider {
+  const world: RideWorld = { terrain: ramp(Math.abs(grade)), surface: () => ({ ...SURFACES.groomed, bumps: 0, soft: 0, onSlope: 1 }), obstacle: () => null, ramp: () => 0 };
+  const [from, to] = grade < 0 ? [300, 4700] : [4700, 300];
+  const path = smoothPath([{ x: 2500, z: from }, { x: 2500, z: to }]);
+  return new Strider(new Ride(world, path[0], path[1], STRIDE.skis), path);
+}
+type Way = (strider: Strider, time: number) => Partial<StrideInput>;
+const rhythm: Way = s => (s.ready ? { [s.side < 0 ? 'right' : 'left']: true } : {});
+const every = (seconds: number): Way => {
+  let next = 0;
+  return (s, time) => {
+    if (time < next) return {};
+    next += seconds;
+    return { [s.side < 0 ? 'right' : 'left']: true };
+  };
+};
+const poling: Way = () => ({ pole: true });
+const still: Way = () => ({});
+function go(strider: Strider, seconds: number, way: Way): { speed: number; strokes: Stroke[] } {
+  const strokes: Stroke[] = [];
+  const steps = Math.round(seconds / DT);
+  let half = strider.at;
+  for (let i = 0; i < steps; i++) {
+    if (i === Math.floor(steps / 2)) half = strider.at;
+    const stroke = strider.step({ ...REST, ...way(strider, i * DT) }, DT);
+    if (stroke) strokes.push(stroke);
+  }
+  return { speed: (strider.at - half) / ((steps - Math.floor(steps / 2)) * DT), strokes };
+}
+
+describe('striding', () => {
+  it('flat, in rhythm: 7.5 to 9.5 m/s', () => {
+    const strider = on(0);
+    const { speed, strokes } = go(strider, 40, rhythm);
+    expect(speed).toBeGreaterThan(7.5);
+    expect(speed).toBeLessThan(9.5);
+    expect(new Set(strokes)).toEqual(new Set(['good']));
+    expect(strider.style).toBe('stride');
+  });
+
+  it('flat, double poling: 6 to 8 m/s, and more tiring than striding', () => {
+    const [stride, pole] = [on(0), on(0)];
+    const { speed: fast } = go(stride, 40, rhythm);
+    const { speed } = go(pole, 40, poling);
+    expect(speed).toBeGreaterThan(6);
+    expect(speed).toBeLessThan(Math.min(8, fast));
+    expect(pole.energy).toBeLessThan(stride.energy);
+    expect(pole.style).toBe('pole');
+  });
+
+  it('hammering every 0.15 s is slower than rhythm after 20 s, and empty before 45 s', () => {
+    const [steady, wild] = [on(0), on(0)];
+    const hammer = every(0.15);
+    go(steady, 20, rhythm);
+    go(wild, 20, hammer);
+    expect(wild.at).toBeLessThan(steady.at);
+    let time = 20;
+    for (; wild.energy > 0.01 && time < 60; time += DT) wild.step({ ...REST, ...hammer(wild, time) }, DT);
+    expect(time).toBeLessThan(45);
+  });
+
+  it('an 8% climb in rhythm: 3.5 to 5.5 m/s, and faster than double poling', () => {
+    const { speed } = go(on(0.08), 30, rhythm);
+    expect(speed).toBeGreaterThan(3.5);
+    expect(speed).toBeLessThan(5.5);
+    expect(go(on(0.08), 30, poling).speed).toBeLessThan(speed);
+  });
+
+  it('climbs 18% with no energy left, at 1.2 m/s or more', () => {
+    for (const [way, least] of [[rhythm, 1.2], [poling, 0.5]] as const) {
+      const strider = on(TRAIL.steepest);
+      strider.energy = 0;
+      expect(go(strider, 40, way).speed).toBeGreaterThan(least);
+      expect(strider.energy).toBeLessThan(0.05);
+    }
+  });
+
+  it('tucks down 8% at 12 to 17 m/s, and is rested after 40 s', () => {
+    const strider = on(-0.08);
+    strider.energy = 0.2;
+    const { speed } = go(strider, 40, poling);
+    expect(speed).toBeGreaterThan(12);
+    expect(speed).toBeLessThan(17);
+    expect(strider.style).toBe('tuck');
+    expect(strider.energy).toBeGreaterThan(0.9);
+  });
+
+  it('stops when nobody does anything, and never slides backwards', () => {
+    for (const grade of [0, 0.08, 0.18]) {
+      const strider = on(grade);
+      go(strider, 10, rhythm);
+      let last = strider.at;
+      for (let i = 0; i < 90 * 60; i++) {
+        strider.step(REST, DT);
+        expect(strider.at).toBeGreaterThanOrEqual(last - 1e-6);
+        last = strider.at;
+      }
+      expect(strider.ride.speed).toBeLessThan(0.05);
+      expect(strider.style).toBe('glide');
+      // And from standing it goes on at once.
+      go(strider, 5, rhythm);
+      expect(strider.at).toBeGreaterThan(last + 5);
+    }
+  });
+
+  it('gives nothing for the same side twice, and little for an early stroke', () => {
+    const strider = on(0);
+    go(strider, 10, rhythm);
+    const { side } = strider;
+    const again = { ...REST, [side < 0 ? 'left' : 'right']: true };
+    expect(strider.step(again, DT)).toBe('same');
+    expect(strider.side).toBe(side);
+    expect(go(strider, STRIDE.beat + 0.3, still).strokes).toEqual([]);
+    expect(strider.step({ ...REST, [side < 0 ? 'right' : 'left']: true }, DT)).toBe('late');
+    expect(strider.step({ ...REST, [side < 0 ? 'left' : 'right']: true }, DT)).toBe('early');
+    expect(strider.side).toBe(side);
+  });
+
+  it('takes both sides at once as one stroke', () => {
+    const strider = on(0);
+    const { strokes, speed } = go(strider, 40, s => (s.ready ? { left: true, right: true } : {}));
+    expect(new Set(strokes)).toEqual(new Set(['good']));
+    expect(speed).toBeGreaterThan(7.5);
+  });
+
+  it('stops soon when braking', () => {
+    const strider = on(-0.08);
+    go(strider, 20, poling);
+    go(strider, 5, () => ({ brake: true }));
+    expect(strider.ride.speed).toBeLessThan(0.05);
+  });
+
+  describe.each(mountains)('on %s', id => {
+    const { mountain, terrain, land } = real(id);
+    const resort = new Resort(terrain, mountain.village, 1, 'bluebird', { mountain, land });
+    resort.addTrail(LOOPS[id].map(([x, z]) => ({ x, z })));
+    const [trail] = resort.trails;
+    const start = (at = 0) => new Strider(new Ride(rideWorld(resort, () => null), along(trail.path, at), along(trail.path, at + 5), STRIDE.skis), trail.path, at);
+
+    it('stays within 4 m of the middle, and counts laps', () => {
+      const strider = start();
+      let [last, far, time] = [0, 0, 0];
+      for (; strider.at < trail.length * 2 && time < 1500; time += DT) {
+        strider.step(pace(strider), DT);
+        expect(Math.abs(strider.at - last)).toBeLessThan(1);
+        last = strider.at;
+        far = Math.max(far, closest(trail.path, strider.ride).away);
+      }
+      expect(far).toBeLessThan(4);
+      expect(strider.at).toBeGreaterThanOrEqual(trail.length * 2);
+      expect(strider.ride.falls).toBe(0);
+      // A lap takes a few minutes.
+      expect(time / 2).toBeGreaterThan(150);
+      expect(time / 2).toBeLessThan(420);
+    });
+  });
+
+  it('knows its way where a trail crosses itself', () => {
+    const world: RideWorld = { terrain: ramp(0), surface: () => ({ ...SURFACES.groomed, bumps: 0, soft: 0, onSlope: 1 }), obstacle: () => null, ramp: () => 0 };
+    const eight: PathPoint[] = smoothPath([[2000, 2000], [2500, 2500], [2700, 2250], [2500, 2000], [2000, 2500], [1800, 2250], [2000, 2000]].map(([x, z]) => ({ x, z })));
+    const strider = new Strider(new Ride(world, eight[0], eight[1], STRIDE.skis), eight);
+    let last = 0;
+    const length = eight[eight.length - 1].at;
+    for (let time = 0; strider.at < length * 2 && time < 1500; time += DT) {
+      strider.step(pace(strider), DT);
+      expect(Math.abs(strider.at - last)).toBeLessThan(1);
+      last = strider.at;
+    }
+    expect(strider.at).toBeGreaterThanOrEqual(length * 2);
+  });
+});
