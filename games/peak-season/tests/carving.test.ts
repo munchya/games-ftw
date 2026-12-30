@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Carve, Carver } from '../src/people/carving';
+import { type Carve, carveAt, Carver } from '../src/people/carving';
 import { solve } from '../src/people/pose';
 
 const at = { edge: 0, speed: 30, drift: 0, air: false, tucked: false, gate: Infinity };
@@ -94,6 +94,34 @@ describe('Carving', () => {
     const lean = (more: Partial<Now>) => Math.abs(run(new Carver(), 1.5, () => ({ edge: 1, ...more })).at(-1)!.lean);
     expect(lean({ speed: 3 })).toBeLessThan(0.12);
     expect(lean({ air: true })).toBeLessThan(0.01);
+  });
+});
+
+describe('Turns of others', () => {
+  const most = (skill: 'beginner' | 'regular' | 'expert', part: 'lean' | 'feet') => Math.max(...Array.from({ length: 60 }, (_, i) => Math.abs(carveAt((i / 60) * Math.PI * 2, 1, skill)[part])));
+
+  it('repeat after one left and one right turn', () => {
+    const [a, b] = [carveAt(0.3 + Math.PI * 2, 0.5, 'expert'), carveAt(0.3, 0.5, 'expert')];
+    for (const k of ['lean', 'hips', 'feet', 'upright', 'counter', 'flex'] as const) expect(a[k]).toBeCloseTo(b[k], 9);
+  });
+
+  it('show how well someone skis', () => {
+    expect(most('expert', 'lean')).toBeGreaterThan(most('regular', 'lean'));
+    expect(most('beginner', 'lean')).toBeLessThan(0.15);
+    for (let i = 0; i < 60; i++) expect(carveAt((i / 60) * Math.PI * 2, 1, 'beginner').plant).toBeNull();
+    expect(most('expert', 'feet')).toBeLessThanOrEqual(0.35);
+  });
+
+  it('touch the snow with the inside pole as a turn begins', () => {
+    const plants = Array.from({ length: 120 }, (_, i) => carveAt((i / 120) * Math.PI * 2, 1, 'expert')).filter(c => c.plant && c.plant.part > 0.6);
+    expect(new Set(plants.map(c => c.plant!.side)).size).toBe(2);
+    for (const c of plants) expect(Math.sign(c.lean)).toBe(c.plant!.side);
+  });
+
+  it('are gone when someone goes straight', () => {
+    const c = carveAt(1.2, 0, 'expert');
+    expect([c.lean, c.hips, c.feet, c.counter].every(v => Math.abs(v) < 1e-9)).toBe(true);
+    expect(c.plant).toBeNull();
   });
 });
 

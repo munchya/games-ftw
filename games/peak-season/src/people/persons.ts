@@ -231,7 +231,7 @@ export class Persons {
       }
     }
     const { jacket, second, trousers, helmet, boot, pole, style, maker, goggles, shell, ski, board, bib = -1 } = look;
-    [[jacket, maker], [second, style], [trousers, goggles], [helmet, shell], [boot, ski], [pole, board], [SKINS[look.skin], bib], [HAIR[look.hair], Math.abs(look.id * 0.37) % 7]].forEach(([color, more], i) => {
+    [[jacket, maker], [second, style], [trousers, goggles], [helmet, shell], [boot, ski], [pole, board], [SKINS[look.skin], bib], [HAIR[look.hair], look.gold ? -1 : Math.abs(look.id * 0.37) % 7]].forEach(([color, more], i) => {
       const { r: red, g, b } = color as THREE.Color;
       numbers.set([red, g, b, more as number], start + (LOOK_AT + i) * 4);
     });

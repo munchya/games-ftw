@@ -179,6 +179,8 @@ const PAINT = `
     diffuseColor.rgb *= .93 + .1 * worn;
     rough = mix(.62, .5, worn) - zip * .25;
     if (coat) rough += .2;
+    // Cloth of gold, for those who want to be seen.
+    if (vWho.w < -.5) { metal = LENS * (1. - deep); rough = mix(.3, rough, deep); }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .9, .96), dust * .45); rough = mix(rough, .9, dust);
     if (vWho.z > -.5 && !coat) {
       // A race number over it, tight around the chest.
@@ -247,7 +249,7 @@ const PAINT = `
     diffuseColor.rgb = mix(main_, second, lower);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.008), max(hole, groove));
     h -= hole * .004 + groove * .001;
-    rough = mix(.2, .55, max(hole, lower));
+    rough = mix(.2, .55, max(hole, lower)); if (vWho.w < -.5) metal = LENS * (1. - max(hole, lower));
     vec2 at = vec2(.5 - c.x / .1, .5 + (high - .004) / .0157);
     vec3 letters = dot(diffuseColor.rgb, vec3(.33)) > .4 ? vec3(.02) : vec3(.9);
     diffuseColor.rgb = mix(diffuseColor.rgb, letters, ${label(`(${LABELS.helmets.toFixed(1)} + row)`)}.a * step(c.z, 0.));

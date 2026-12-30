@@ -8,7 +8,8 @@ import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
 import type { Company } from '../sim/company';
 import type { LiftViews } from './lifts';
 import { dress, Fame, famous, outfit } from './fame';
-import type { Riders, Stance } from './riders';
+import { chestOf, type Riders, type Stance } from './riders';
+import { carveAt } from '../people/carving';
 import { ABOVE } from './slopes';
 import { parkSpots, parkThings } from '../sim/park';
 import { SCALE } from './world';
@@ -316,6 +317,7 @@ export class SkierViews {
       const across = Math.cos(phase) * ((wide * Math.PI * 2) / long) * fade;
       let angle = Math.atan2(fx - fz * across, fz + fx * across);
       let lean = -Math.sin(phase) * turns.lean * (board ? 1.1 : 1) * fade;
+      let carve = carveAt(phase, fade * (board ? 0.9 : 1), guest.kind);
       let air = 0;
       if (k >= 0 && !rail && guest.kind !== 'beginner') {
         const past = at - spots[k] - 7;
@@ -323,6 +325,7 @@ export class SkierViews {
         up = past < 0 ? rampAt(jump, { x: -side, z: past + 7 - 0.3 }) : rampAt(jump, { x: -side, z: 6.7 }) * (1 - past / JUMP.long) + Math.sin((past / JUMP.long) * Math.PI) * 4;
         if (past > 0) {
           [air, lean] = [Math.sin((past / JUMP.long) * Math.PI), 0];
+          carve = carveAt(0, 0, guest.kind);
           if (guest.kind === 'expert') angle += (past / JUMP.long) * Math.PI * 2 * Math.sign(guest.lane || 1);
         }
       }
@@ -351,9 +354,10 @@ export class SkierViews {
         continue;
       }
       matrix.compose(position, turn, new THREE.Vector3(LIFE, LIFE, LIFE));
-      close.riders.add(matrix, { gear: board ? 'board' : 'skis', low: guest.kind === 'expert' ? 0.35 : guest.kind === 'regular' ? 0.18 : 0.06, lean, wedge: guest.kind === 'beginner' && !board ? 0.8 : 0, air, time: close.clock + own * 9, ...lying }, dress(guest, i));
+      const look = dress(guest, i);
+      const joints = close.riders.add(matrix, { gear: board ? 'board' : 'skis', low: guest.kind === 'expert' ? 0.35 : guest.kind === 'regular' ? 0.18 : 0.06, lean: carve.lean, carve, wedge: guest.kind === 'beginner' && !board ? 0.8 : 0, air, time: close.clock + own * 9, ...lying, ...(guest.fallen ? { carve: undefined, lean: 0 } : {}) }, look);
       if (i === 0 && famous(guest)) this.fame.star(position, guest.id, 2.5 * LIFE, 0.25 * LIFE);
-      else if (famous(guest)) this.fame.shoot(new THREE.Vector3(position.x + Math.sin(angle) * 0.4 * LIFE, position.y + 1.5 * LIFE, position.z + Math.cos(angle) * 0.4 * LIFE), id, 0.8 * LIFE);
+      else if (famous(guest)) this.fame.photographer(chestOf(matrix, joints, look.size), id, 0.8 * LIFE);
       const hard = Math.abs(Math.sin(phase)) * turns.lean;
       if (hard > 0.12 && guest.speed > 4 && !air && !guest.fallen) close.spray(x, z, -Math.sign(lean) * fz, Math.sign(lean) * fx, guest.speed * hard * 2);
     }

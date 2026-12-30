@@ -1,3 +1,5 @@
+import type { GuestKind } from '../data/guests';
+
 /** How someone holds themselves in a turn. Everything is in meters and radians, and positive in a turn to the right. */
 export interface Carve {
   /** Of the legs, at most 0.66. */
@@ -104,4 +106,29 @@ export class Carver {
       plant: this.since < PLANT.long ? { side: this.turning as -1 | 1, part: this.since / PLANT.long } : null,
     };
   }
+}
+
+/** How far the legs of others tip, and how much they use their poles. */
+const SKILL: Record<GuestKind, { lean: number; poles: boolean; quiet: number }> = {
+  beginner: { lean: 0.13, poles: false, quiet: 0.2 },
+  regular: { lean: 0.42, poles: true, quiet: 0.55 },
+  expert: { lean: 0.62, poles: true, quiet: 0.7 },
+};
+const ROUND = Math.PI * 2;
+/** For people on a fixed path, who swing from side to side with the sine of `phase`; to the right is positive. `much` is how much of a turn it is, 0 to 1. */
+export function carveAt(phase: number, much: number, skill: GuestKind): Carve {
+  const { lean: most, poles, quiet } = SKILL[skill];
+  const p = ((phase % ROUND) + ROUND) % ROUND;
+  // Farthest to the right they lean to the left. The hips follow a little later than the feet.
+  const apart = Math.sin(most) * LEGS * much;
+  const hips = -Math.sin(p - 0.5) * apart * (1 - FEET);
+  const feet = Math.max(-0.35, Math.min(0.35, -Math.sin(p + 0.12) * apart * FEET));
+  const lean = Math.asin((hips + feet) / LEGS);
+  // A turn to the right begins in the middle of the way from right to left, and one to the left half a round later.
+  const [right, left] = [p - Math.PI + 0.1, (p + 0.1) % ROUND];
+  const begun = right >= 0 && right < 0.75 ? { side: 1 as const, part: right / 0.75 } : left < 0.75 ? { side: -1 as const, part: left / 0.75 } : null;
+  return {
+    lean, hips, feet, upright: lean * quiet, counter: (Math.cos(p) * 0.3 * quiet + lean * 0.15) * much,
+    flex: (Math.abs(Math.sin(p)) * 2 - 1) * much * (most / MOST), plant: poles && much > 0.3 ? begun : null,
+  };
 }

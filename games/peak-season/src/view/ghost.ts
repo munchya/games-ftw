@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { type Track, trackAt } from '../sim/track';
+import { Carver } from '../people/carving';
 import { player, Riders } from './riders';
 import { LIFE } from './skiers';
 import { ABOVE } from './slopes';
@@ -14,7 +15,7 @@ const STAY = 1.5;
 export class Ghost {
   readonly group = new THREE.Group();
   private readonly riders: Riders;
-  private lean = 0;
+  private readonly carver = new Carver();
   private low = 0.25;
 
   constructor(
@@ -41,7 +42,9 @@ export class Ghost {
     const before = trackAt(this.track, Math.max(0, time - 0.1), this.total);
     const speed = Math.hypot(now.x - before.x, now.z - before.z) / 0.1;
     const near = 1 - Math.exp(-seconds * 12);
-    this.lean += (now.edge * Math.min(1, speed / 15) * 0.8 - this.lean) * near;
+    const way = Math.atan2(now.x - before.x, now.z - before.z);
+    const drift = speed > 1 ? Math.atan2(Math.sin(way - now.heading), Math.cos(way - now.heading)) : 0;
+    const carve = this.carver.step({ edge: now.edge, speed, drift, air: !!now.air, tucked: now.low > 0.8, gate: Infinity }, seconds);
     this.low += (now.low - this.low) * near;
     const away = Math.hypot(now.x - me.x, now.z - me.z);
     // Never in the way of the player's own view.
@@ -57,7 +60,7 @@ export class Ghost {
         new THREE.Vector3().setScalar(LIFE),
       );
       const white = new THREE.Color(0xffffff);
-      this.riders.add(matrix, { gear: 'skis', low: this.low, lean: this.lean, air: now.air ? 1 : 0, time }, { ...player({ ski: 0, board: 0 }), jacket: white, trousers: white, helmet: white, boot: white, pole: white });
+      this.riders.add(matrix, { gear: 'skis', low: this.low, lean: carve.lean, carve, air: now.air ? 1 : 0, time }, { ...player({ ski: 0, board: 0 }), jacket: white, trousers: white, helmet: white, boot: white, pole: white });
     }
     this.riders.end();
     return shown > 0.3 ? new THREE.Vector3(now.x, now.y + 2.7, now.z).multiplyScalar(SCALE) : null;

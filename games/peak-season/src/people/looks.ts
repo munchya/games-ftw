@@ -33,6 +33,8 @@ export interface Look extends Clothes {
   hair: number;
   /** How large they are next to the player; children are much smaller. */
   size: number;
+  /** Clothes of real gold, for celebrities. */
+  gold?: boolean;
   /** The player, who has the most detail. */
   you?: boolean;
 }

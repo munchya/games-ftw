@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { bodies } from '../people/bodies';
 import type { Look } from '../people/looks';
 import { Persons } from '../people/persons';
-import { solve, type Stance } from '../people/pose';
+import { type Joints, onBack, solve, type Stance } from '../people/pose';
 import { near } from './grain';
 
 export type { Stance };
 export { type Clothes, type Look, lookFor as clothesFor, player } from '../people/looks';
+
+/** What hangs in front of someone's chest: where it is, and which way it is turned. */
+export const chestOf = (root: THREE.Matrix4, joints: Joints, size: number): THREE.Matrix4 =>
+  root.clone().scale(new THREE.Vector3(size, size, size)).multiply(new THREE.Matrix4().compose(onBack(joints, 0, 0.2, 0.19), joints.body, new THREE.Vector3(1, 1, 1)));
 
 /** Skiers and snowboarders, for looking at them from close by. Every frame: `begin`, `add` for each, `end`. */
 export class Riders {
@@ -32,8 +36,10 @@ export class Riders {
     this.persons.begin(this.eye.set(near.value.x, near.value.y, near.value.z));
   }
   /** `root` puts them into the world; it also turns meters into units. */
-  add(root: THREE.Matrix4, stance: Stance, look: Look): void {
-    this.persons.add(root, solve(stance), look);
+  add(root: THREE.Matrix4, stance: Stance, look: Look): Joints {
+    const joints = solve(stance);
+    this.persons.add(root, joints, look);
+    return joints;
   }
   /** A ski that came off, with its binding. */
   ski(root: THREE.Matrix4, look: Look): void {
