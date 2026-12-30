@@ -96,6 +96,36 @@ describe('skiing yourself', () => {
       expect(braking.cut).toBeLessThan(0.1);
     });
 
+    /** The usual speed of someone who does the same thing over and over. */
+    const pace = (grade: number, seconds: number, input: Partial<Input> = {}) => {
+      const ride = go(top(world(ramp(grade))), 8);
+      let sum = 0;
+      for (let i = 0; i < 20; i++) {
+        go(ride, seconds, { steer: i % 2 ? 1 : -1, ...input });
+        if (i >= 8) sum += ride.speed / 12;
+      }
+      expect(ride.falls).toBe(0);
+      return sum;
+    };
+    it('gives speed to whoever links deep turns, but less than a tuck', () => {
+      for (const grade of [0.15, 0.3]) {
+        const carved = pace(grade, 0.8);
+        expect(carved, `${grade}`).toBeGreaterThan(pace(grade, 0.8, { steer: 0 }) * 1.02);
+        expect(carved).toBeLessThan(pace(grade, 0.8, { steer: 0, tuck: true }) * 0.95);
+      }
+    });
+    it('throws the skier out of a deep turn, but not out of one that slipped', () => {
+      const out = (until: number) => {
+        const ride = fast();
+        while (ride.strain < until) ride.step({ ...STILL, steer: 1 }, 1 / 120);
+        const before = ride.speed;
+        go(ride, 0.3);
+        return ride.speed - before;
+      };
+      expect(out(0.5)).toBeGreaterThan(out(0.1) + 0.35);
+      expect(out(0.9)).toBeLessThan(out(0.5));
+    });
+
     /** Holds a turn at a steady speed, and says after how many seconds the edges warn and let go. */
     const hold = (speed: number, most = 6) => {
       const ride = fast();

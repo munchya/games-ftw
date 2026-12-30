@@ -147,6 +147,10 @@ export class RideView {
   private readonly steady = new Steady();
   /** How far the skis point down. */
   private pitch = 0;
+  /** How much the snow rises toward their left. */
+  private bank = 0;
+  /** How hard a carved turn presses, 0 to 1. */
+  private press = 0;
   /** The fall that is going on, and how many there have been. */
   private fall: { kind: FallKind; side: number; count: number; loose: Loose[] } | null = null;
   private lastFall: FallKind | null = null;
@@ -206,7 +210,7 @@ export class RideView {
     const way = speed > 1 ? Math.atan2(ride.vx, ride.vz) : heading;
     const drift = Math.atan2(Math.sin(way - heading - this.yaw), Math.cos(way - heading - this.yaw));
     // Skis that brake stand on their upper edges, so the body leans away from where it is going.
-    const carve = (this.carve = this.carver.step({ edge: ride.braking ? -this.side * 0.7 : ride.edge, speed, drift: speed > 1 ? drift : 0, air: ride.air || ride.fallen > 0 || ride.onRail, tucked: ride.tucked, gate: this.gate, cut: ride.cut }, seconds));
+    const carve = (this.carve = this.carver.step({ edge: ride.braking ? -this.side * 0.7 : ride.edge, speed, drift: speed > 1 ? drift : 0, air: ride.air || ride.fallen > 0 || ride.onRail, tucked: ride.tucked, gate: this.gate, cut: ride.cut * Math.min(1, 0.5 + ride.strain) }, seconds));
     // Edges about to let go: the upper body struggles for balance.
     if (ride.slip > 0) carve.upright += (Math.sin(ride.time * 17) * 0.09 + Math.sin(ride.time * 29) * 0.05) * ride.slip;
     const angle = heading + this.yaw;
@@ -216,10 +220,12 @@ export class RideView {
     // The skis tip over an edge, they don't snap to another angle.
     this.pitch = this.started ? this.pitch + (slope - this.pitch) * near(12) : slope;
     const { pitch } = this;
+    const aside = ride.air || ride.ramp > 0.2 || ride.onRail ? 0 : (terrain.height(x + Math.cos(angle), z - Math.sin(angle)) - terrain.height(x - Math.cos(angle), z + Math.sin(angle))) / 2;
+    this.bank = this.started ? this.bank + (aside - this.bank) * near(14) : aside;
     const sledge = this.gear === 'sledge';
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, sledge ? carve.lean * 0.4 : 0, 'YXZ'));
     const spot = new THREE.Vector3(x, y, z);
-    let stance: Stance = { gear: this.gear === 'board' ? 'board' : 'skis', low: this.low, lean: carve.lean, carve, air: this.air, time: ride.time, stroke: this.stroke, poling: this.poling < 0.02 ? 0 : this.poling, push: { phase, count: poles?.count ?? 0, wind: poles?.wind ?? 0, tips: this.tips } };
+    let stance: Stance = { gear: this.gear === 'board' ? 'board' : 'skis', low: this.low, lean: carve.lean, carve, bank: this.bank, air: this.air, time: ride.time, stroke: this.stroke, poling: this.poling < 0.02 ? 0 : this.poling, push: { phase, count: poles?.count ?? 0, wind: poles?.wind ?? 0, tips: this.tips } };
     if (ride.fallen > 0) {
       const { crash } = ride;
       if (this.fall?.count !== ride.falls) {
@@ -238,7 +244,7 @@ export class RideView {
       const lying = Math.min(1, at / 0.06, (1 - at) / 0.08);
       turn.slerp(pose.turn, lying);
       spot.addScaledVector(pose.offset, lying);
-      stance = { ...stance, ...pose.stance, carve: undefined, air: 0, poling: 0, lost: [-1, 1].map(s => loose.some(l => l.side === s)) };
+      stance = { ...stance, ...pose.stance, carve: undefined, bank: 0, air: 0, poling: 0, lost: [-1, 1].map(s => loose.some(l => l.side === s)) };
     } else this.fall = null;
     const { stunt, twist } = ride;
     this.grab += ((stunt?.grabbing ? 1 : 0) - this.grab) * near(16);
@@ -383,24 +389,27 @@ export class RideView {
     const [fx, fz] = [Math.sin(this.way), Math.cos(this.way)];
     const fast = Math.min(1, speed / 38);
     this.wideShot += ((ride.stunt && ride.air ? 1 : 0) - this.wideShot) * (1 - Math.exp(-seconds * 4));
-    const back = 5.6 - fast * 0.7 + this.wideShot * 1.6;
+    // A deep turn presses them down and pushes them on: the eye comes closer and lower, and the picture gets wider and tips.
+    this.press += (ride.cut * Math.min(1, 0.35 + ride.strain * 1.1) - this.press) * (1 - Math.exp(-seconds * 5));
+    const { press } = this;
+    const back = 5.6 - fast * 0.7 + this.wideShot * 1.6 - press * 0.9;
     const from = { x: ride.x - fx * back, z: ride.z - fz * back };
     const lift = this.lift(ride);
     // Never inside the hill, not even with a ridge between the camera and the skier.
     const over = Math.max(...[0, 0.35, 0.7].map(f => terrain.height(from.x + fx * back * f, from.z + fz * back * f) + lift + 1.25 - f));
     const feet = ride.y + lift;
-    const view = this.steady.step({ y: feet, vy: ride.vy, above: Math.max(2.45 - fast * 0.4, over - feet) }, seconds);
+    const view = this.steady.step({ y: feet, vy: ride.vy, above: Math.max(2.45 - fast * 0.4 - press * 0.5, over - feet) }, seconds);
     this.eye.set(from.x, view.eye, from.z).multiplyScalar(SCALE);
     // It looks a little into the turn, so the skier moves across the picture instead of the world around them.
     const into = ((this.carve?.lean ?? 0) / 0.8) * 1.2;
     this.aim.set(ride.x + fx * 7 - fz * into, feet + 1.15 - view.down, ride.z + fz * 7 + fx * into).multiplyScalar(SCALE);
     // The faster, the wider the view, and the more the wind shakes it.
-    this.wide += (60 + fast ** 1.15 * 36 - this.wide) * (this.started ? 1 - Math.exp(-seconds * 3) : 1);
+    this.wide += (60 + fast ** 1.15 * 36 + press * 11 - this.wide) * (this.started ? 1 - Math.exp(-seconds * 3) : 1);
     this.started = true;
     const tremble = fast * fast * (ride.air ? 0.2 : 1) * 0.0003 * (1 + ride.ground.bumps);
     const shaken = this.aim.clone().add(new THREE.Vector3(Math.sin(ride.time * 41), Math.sin(ride.time * 53 + 1), Math.sin(ride.time * 47 + 2)).multiplyScalar(tremble));
     this.rush(ride, fast);
-    return { eye: this.eye, aim: shaken, roll: ride.edge * Math.min(1, speed / 22) * (0.08 + ride.cut * 0.05), wide: this.wide };
+    return { eye: this.eye, aim: shaken, roll: ride.edge * Math.min(1, speed / 22) * (0.08 + press * 0.16), wide: this.wide };
   }
 
   private rush(ride: Ride, fast: number): void {

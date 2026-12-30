@@ -31,6 +31,8 @@ export interface Stance {
   grab?: number;
   sit?: number;
   cheer?: number;
+  /** How much the snow rises toward their left, in meters for each meter: across a hill one side is higher. */
+  bank?: number;
   /** The movement of a turn. `lean` is that of its legs. */
   carve?: Carve;
   /** Skis that came off, by foot: left, right. */
@@ -78,6 +80,8 @@ const THIGH = 0.45;
 const SHIN = 0.32;
 const ARM = 0.3;
 const FOREARM = 0.29;
+/** From the fist to the tip. */
+const POLE = 1.13;
 
 /** How far a completely rounded back turns the shoulders forward, and the part of the back that bends. */
 export const CURL = 1.05;
@@ -103,7 +107,7 @@ export function within(p: Vec, from: Vec, far: number): Vec {
 }
 
 /** Where all joints are for a stance. They face +z and stand on 0. */
-export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost, grab = 0, sit = 0, cheer = 0, carve }: Stance): Joints {
+export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost, grab = 0, sit = 0, cheer = 0, carve, bank = 0 }: Stance): Joints {
   const { phase, count, wind, tips } = push ?? { phase: 2, count: 0, wind: 0, tips: 0 };
   // Up on the toes with the arms in front, then folded over the poles.
   low += (0.12 + stroke * 0.5 + wind * 0.45 - low) * poling;
@@ -128,7 +132,7 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
   const tilt = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean);
 
   const feet = [-1, 1].map(s => {
-    if (onBoard) return vec(0, 0.02, s * 0.26 + sit * 0.36).applyQuaternion(tilt).add(swung);
+    if (onBoard) return vec(0, 0.02, s * 0.26 + sit * 0.36).applyQuaternion(tilt).add(swung).add(vec(0, bank * swung.x, 0));
     // The inner ski is a bit ahead, and the inner leg is bent more.
     const apart = 0.13 + low * 0.03 + Math.abs(lean) * 0.07 + wedge * 0.17;
     const foot = vec(s * apart, 0, -s * lean * 0.14);
@@ -136,7 +140,9 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
     foot.z -= hop * 0.24;
     if (sit) foot.lerp(vec(s * 0.13, 0.05 + Math.sin(time * 1.3 + s) * 0.015, 0.36), sit);
     if (s === kicker) foot.add(vec(s * 0.24 * skate, 0.09 * skate * Math.min(1, phase), -0.26 * skate));
-    return foot.add(swung);
+    foot.add(swung);
+    foot.y += bank * foot.x;
+    return foot;
   });
   const hip = vec(carve ? -carve.hips : -sin * high * 0.86, 0.1 + (carve ? Math.cos(carve.flex * MOST) : cos) * high, 0).addScaledVector(front, (onBoard ? -0.09 - low * 0.15 : -0.12 - low * 0.18) + hop * 0.12);
   hip.x -= kicker * skate * 0.07;
@@ -193,7 +199,7 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
       : reach(s * (0.42 - low * 0.32 + air * 0.2), 0.2 + low * 0.4 + wave + air * 0.12 - s * lean * (carve ? 0 : 0.06), 0.4 + low * 0.03 - air * 0.12);
     // On edges that bite, the inside hand nearly touches the snow.
     const drag = !onBoard && carve?.cut && Math.sign(lean) === -s ? carve.cut * Math.min(1, Math.abs(lean) / 0.7) : 0;
-    if (drag > 0) hand.lerp(vec(shoulder.x + s * 0.2, 0.1, shoulder.z + 0.2), drag);
+    if (drag > 0) hand.lerp(vec(shoulder.x + s * 0.2, 0.12 + bank * (shoulder.x + s * 0.2), shoulder.z + 0.2), drag);
     // The hand on the inside goes forward to set the pole.
     const plant = carve?.plant && !onBoard && carve.plant.side === -s ? Math.sin(carve.plant.part * Math.PI) ** 2 * carve.plant.much : 0;
     if (plant > 0) hand.lerp(vec(shoulder.x + s * 0.16, shoulder.y - 0.27, shoulder.z + 0.4), plant);
@@ -209,6 +215,9 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
       if (arm.length() > ARM + FOREARM - 0.01) hand.copy(shoulder).addScaledVector(arm.normalize(), ARM + FOREARM - 0.01);
     }
     hand.add(within(hand, shoulder, ARM + FOREARM));
+    // Nothing reaches into the snow.
+    const above = !flail && !sit && !poling;
+    if (above) hand.y = Math.max(hand.y, bank * hand.x + 0.08);
     const elbow = between(shoulder, hand, ARM, FOREARM, vec(s * 0.7, -0.8, -0.35).applyQuaternion(held));
     j.shoulders.push(shoulder);
     j.elbows.push(elbow);
@@ -232,6 +241,14 @@ export function solve({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 
       const back = Math.min(1, Math.max(0, phase - 1) * 1.15);
       if (count > 0 && back > 0) planted.lerp(vec(s * 0.12, -1, -0.5 + back * 0.68).normalize(), back).normalize();
       down.lerp(planted, poling).normalize();
+    }
+    // A tip that would be in the snow slides over it instead.
+    for (let k = 0; above && k < 6; k++) {
+      const least = Math.min(0.9, (bank * (hand.x + down.x * POLE) + 0.01 - hand.y) / POLE);
+      if (down.y >= least) break;
+      const flat = Math.hypot(down.x, down.z) || 1;
+      const wide = Math.sqrt(1 - least * least) / flat;
+      down.set(down.x * wide, least, down.z * wide);
     }
     j.grips[i] = down.negate();
   });

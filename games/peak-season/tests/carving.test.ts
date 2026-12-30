@@ -195,6 +195,22 @@ describe('Poses in a turn', () => {
     expect((j.feet[0].at.x + j.feet[1].at.x) / 2).toBeGreaterThan(0.1);
   });
 
+  it('keeps hands, poles and skis above the snow, also across a steep hill', () => {
+    for (const bank of [-0.6, -0.3, 0, 0.3, 0.6]) for (const edge of [-1, -0.5, 0, 0.5, 1]) for (const cut of [0, 1]) {
+      const carver = new Carver();
+      for (const [i, carve] of run(carver, 1.2, () => ({ edge, cut })).entries()) {
+        const p = solve({ gear: 'skis', low: 0.3, lean: carve.lean, carve, bank });
+        const says = `bank ${bank}, edge ${edge}, cut ${cut}, picture ${i}`;
+        p.hands.forEach((hand, k) => {
+          const tip = hand.clone().addScaledVector(p.grips[k]!, -1.13);
+          expect(tip.y - bank * tip.x, `pole, ${says}`).toBeGreaterThan(-0.02);
+          expect(hand.y - bank * hand.x, `hand, ${says}`).toBeGreaterThan(0.04);
+        });
+        for (const foot of p.feet) expect(foot.at.y - bank * foot.at.x, `ski, ${says}`).toBeGreaterThan(-0.01);
+      }
+    }
+  });
+
   it('keeps the shoulders more level than the legs', () => {
     const across = j.shoulders[1].clone().sub(j.shoulders[0]);
     expect(Math.abs(Math.atan2(across.y, Math.hypot(across.x, across.z)))).toBeLessThan(right.lean * 0.7);

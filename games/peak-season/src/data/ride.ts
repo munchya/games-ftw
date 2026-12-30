@@ -17,6 +17,8 @@ export const RIDE = {
   carve: 0.62,
   /** Holding a turn for `after` seconds sets the skis on their edges, which then bite within about `bite` seconds and let go within `loose`. They need at least `speed`, and snow that grips more than `firm.from`; from `firm.to` on they hold completely. */
   cut: { after: 0.22, bite: 0.13, loose: 0.1, speed: 8, firm: { from: 4.6, to: 6.2 }, grip: 34 },
+  /** Meters per second that a carved turn adds each second, `flat` at first and `deep` more under full strain, and how many the strain gives back when they come out of it. Edges that slip give nothing. */
+  drive: { flat: 1.5, deep: 6, out: 2.5 },
   /** What a carved turn does to the edges: they hold a push of `free` (speed times radians per second) forever, and every `more` above it fills the strain by 1 each second. It is gone `rest` seconds after letting go. From `warn` on they slip, and at 1 the skier falls. */
   strain: { free: 18, more: 24, rest: 0.4, warn: 0.6 },
   jump: 6.6,

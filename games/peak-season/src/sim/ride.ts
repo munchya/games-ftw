@@ -156,6 +156,10 @@ export class Ride {
   cut = 0;
   /** How close edges that bite are to letting go, 0 to 1. At 1 they do. */
   strain = 0;
+  /** Meters per second that this step of a carved turn adds. */
+  private drive = 0;
+  /** Whether these edges slipped, so nothing comes back from them. */
+  private spoiled = false;
   /** Seconds they have been held on the same edge, and which one. */
   private readonly edging = { side: 0, seconds: 0 };
   air = false;
@@ -299,6 +303,7 @@ export class Ride {
       ahead += (Math.hypot(ahead, aside - held) - Math.abs(ahead)) * RIDE.carve * (ahead < 0 ? -1 : 1);
       aside = held;
       this.skid = Math.abs(aside);
+      if (ahead > 0) ahead += this.drive;
       const against = surface.friction * RIDE.gravity + (this.tucked ? RIDE.drag.tuck : RIDE.drag.up) * this.tune.drag * ahead * ahead + (input.brake ? RIDE.brake : 0);
       ahead = Math.sign(ahead) * Math.max(0, Math.abs(ahead) - against * seconds);
       // Pushing gets everyone over flat parts.
@@ -380,7 +385,12 @@ export class Ride {
     const { free, more, rest } = RIDE.strain;
     const push = speed * turning(speed) * Math.abs(this.edge) * (this.tucked ? 0.7 : 1);
     // Firmly on one edge it adds up; between two turns the legs recover.
+    const before = this.strain;
     this.strain = clamp(this.strain + seconds * (goal > 0 ? (Math.max(0, push - free) / more) * this.cut : -1 / rest), 0, 1);
+    this.spoiled = this.slip > 0 || (this.spoiled && this.strain > 0);
+    // The bent skis push forward, the more the deeper they are, and spring back at the end.
+    const { flat, deep, out } = RIDE.drive;
+    this.drive = this.spoiled || this.air || input.brake ? 0 : this.cut * (flat + deep * this.strain) * seconds + Math.max(0, before - this.strain) * out;
   }
   /** How much the edges slip under too much strain, 0 to 1: the last warning before a fall. */
   get slip(): number {
