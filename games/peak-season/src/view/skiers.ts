@@ -5,8 +5,8 @@ import { along } from '../sim/slope';
 import { closest, type Slope } from '../sim/network';
 import type { Terrain } from '../sim/terrain';
 import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
-import { type Company, laneOf, type OnTrail } from '../sim/company';
-import { tight } from '../sim/stride';
+import { type Company, type OnTrail, TrailLanes } from '../sim/company';
+import { beside, tight } from '../sim/stride';
 import { STRIDE, TRAIL } from '../data/trail';
 import { strideAt } from '../people/legs';
 import type { LiftViews } from './lifts';
@@ -48,7 +48,7 @@ export interface CloseUp {
   /** Whether the slope is closed for everyone else, for a race. */
   alone: boolean;
   /** The player, if they are on the trail. */
-  me?: OnTrail | null;
+  me?: Pick<OnTrail, 'at' | 'speed' | 'aside'> | null;
   /** Fills up with everyone close by. */
   people: { id: number; x: number; z: number }[];
   spray(x: number, z: number, outX: number, outZ: number, speed: number): void;
@@ -114,9 +114,8 @@ export class SkierViews {
   /** How those in the snow close by fell, and everyone's last fall. */
   private readonly falls = new Map<number, { kind: FallKind; side: number }>();
   private readonly fell = new Map<number, FallKind>();
-  /** Everyone on the trail the player is on, as they were in the last picture, and how far to the right each of them skis. */
-  private track: OnTrail[] = [];
-  private readonly lanes = new Map<number, number>();
+  /** Who skis where on the trail the player is on. */
+  private readonly lanes = new TrailLanes();
   /** Where each guest was drawn, for clicking on them. */
   readonly drawn = new Map<number, THREE.Vector3>();
 
@@ -152,10 +151,9 @@ export class SkierViews {
     // Whoever is close enough for details has joints.
     for (const crowd of this.crowds) crowd.begin(size, close !== null);
     this.fame.begin(performance.now() / 1000);
-    const track = this.track;
-    this.track = [];
-    if (!close) this.lanes.clear();
-    if (close?.slope?.use === 'trail') for (const one of close.company.people) this.onTrail(one, close.slope, one.done, close, size, color, matrix, FRIENDS.slice(0, 1), track, elapsed);
+    if (close) this.lanes.begin(close.me ?? null, elapsed);
+    else this.lanes.clear();
+    if (close?.slope?.use === 'trail') for (const one of close.company.people) this.onTrail(one, close.slope, one.done, close, size, color, matrix, FRIENDS.slice(0, 1), elapsed);
     else if (close?.slope) for (const one of close.company.people) this.together(one, close.slope, one.done, close, size, color, matrix, FRIENDS.slice(0, 1));
 
     for (const guest of guests) {
@@ -169,7 +167,7 @@ export class SkierViews {
       if (close && guest.doing === 'skiing' && edgeOf(guest) && !guest.bus) {
         const { slope, start } = edgeOf(guest)!;
         if (close.alone && slope.id === close.slope?.id) continue;
-        if (slope.use === 'trail') this.onTrail(guest, slope, start + done, close, size, color, matrix, FRIENDS, track, elapsed);
+        if (slope.use === 'trail') this.onTrail(guest, slope, start + done, close, size, color, matrix, FRIENDS, elapsed);
         else this.together(guest, slope, start + done, close, size, color, matrix, FRIENDS);
         continue;
       }
@@ -381,8 +379,8 @@ export class SkierViews {
     return pose.stance;
   }
 
-  /** The same on a cross-country trail: one behind the other in the tracks, and around someone slower. `track` is who was where a moment ago. */
-  private onTrail(guest: Someone, slope: Slope, start: number, close: CloseUp, size: number, color: THREE.Color, matrix: THREE.Matrix4, friends: number[][], track: readonly OnTrail[], elapsed: number): void {
+  /** The same on a cross-country trail: one behind the other in the tracks, and around someone slower. */
+  private onTrail(guest: Someone, slope: Slope, start: number, close: CloseUp, size: number, color: THREE.Color, matrix: THREE.Matrix4, friends: number[][], elapsed: number): void {
     const { terrain, lanes } = this;
     const { path, length } = slope;
     const here = slope.id === close.slope?.id;
@@ -394,20 +392,14 @@ export class SkierViews {
       const ahead = (meters: number) => along(path, (at + meters + length) % length);
       const [a, b, middle] = [ahead(-6), ahead(6), ahead(0)];
       const away = Math.hypot(middle.x - close.at.x, middle.z - close.at.z);
-      const before = lanes.get(id) ?? TRAIL.tracks;
-      const goal = !here ? TRAIL.tracks : tight(ahead) ? 0 : laneOf({ at, speed }, close.me ? [...track, close.me] : track, length);
-      const step = STRIDE.pass.speed * elapsed;
-      const aside = before + Math.min(step, Math.max(-step, goal - before));
-      lanes.set(id, aside);
-      if (here) this.track.push({ at, speed, aside });
+      const { aside, drift } = here ? lanes.step(id, at, speed, tight(ahead), length, elapsed) : { aside: TRAIL.tracks, drift: 0 };
       const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
       const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
-      const [x, z] = [middle.x - fz * aside, middle.z + fx * aside];
+      const { x, z } = beside(ahead, aside);
       // Nobody crosses a slope while there is a race on it.
       if (close.alone && close.slope && closest(close.slope.path, { x, z }).away < close.slope.width / 2 + 5) continue;
       // The skis point where they go, also from one lane to the other.
-      const drift = elapsed > 0 ? Math.atan2((aside - before) / elapsed, Math.max(1.5, speed)) : 0;
-      const angle = Math.atan2(fx, fz) - drift;
+      const angle = Math.atan2(fx, fz) - Math.atan2(drift, Math.max(1.5, speed));
       const position = new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close + 0.04, z);
       const pitch = this.pitch(x, z, angle);
       const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, 0, 'YXZ'));

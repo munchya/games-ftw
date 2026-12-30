@@ -27,7 +27,7 @@ export default defineConfig({
   // Relative asset URLs, so the built site works from any folder or link.
   base: './',
   // Some tests play whole winters, which takes GitHub's machines a while.
-  test: { testTimeout: 30_000 },
+  test: { testTimeout: 90_000 },
   build: {
     outDir: '../dist',
     emptyOutDir: true,

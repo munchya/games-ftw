@@ -620,7 +620,7 @@ class Session {
     }
     riding.close.company.step(seconds, !this.night.active && !this.night.closing);
     ride.met = null;
-    this.trail.draw(ride, view.aside);
+    this.trail.draw(ride, view.aside, strider?.held ? 0.12 : 1);
     this.mountain.surround(ride);
     const { close } = riding;
     close.at = { x: ride.x, z: ride.z };

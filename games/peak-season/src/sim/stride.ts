@@ -45,6 +45,10 @@ export class Strider {
   others: readonly Point[] = [];
   /** Meters to the right of the middle: in the tracks, or beside them. */
   aside: number = TRAIL.tracks;
+  /** The lane they are in or on their way to. */
+  private goal: number = TRAIL.tracks;
+  /** Whether the skis run in the tracks now. */
+  held = false;
   /** Seconds since the last stroke. */
   private since = Infinity;
   /** What it still has to give, in meters per second. */
@@ -74,9 +78,7 @@ export class Strider {
 
   /** The same, so many meters to the right of the middle. */
   private spot(at: number, aside: number): Point {
-    const [a, b] = [this.point(at - 1), this.point(at + 1)];
-    const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-    return { x: (a.x + b.x) / 2 - ((b.z - a.z) / run) * aside, z: (a.z + b.z) / 2 + ((b.x - a.x) / run) * aside };
+    return beside(d => this.point(at + d), aside);
   }
 
   /** Where there is room: in the tracks on the right, in the middle, or else in the tracks on the left. */
@@ -125,13 +127,41 @@ export class Strider {
     this.energy = clamp(this.energy + seconds * (always + (this.style === 'tuck' ? tucked : this.style === 'glide' ? glide : 0)), 0, 1);
 
     const step = STRIDE.pass.speed * seconds;
-    this.aside += clamp(this.lane() - this.aside, -step, step);
+    this.goal = this.lane();
+    this.aside += clamp(this.goal - this.aside, -step, step);
+    this.hold(seconds);
     const goal = this.spot(this.at + STRIDE.ahead.near + ride.speed * STRIDE.ahead.more, this.aside);
     const off = Math.atan2(goal.x - ride.x, goal.z - ride.z) - ride.heading;
     const steer = clamp(-Math.atan2(Math.sin(off), Math.cos(off)) * 4, -1, 1);
     ride.step({ steer, tuck, brake: brake || this.fast(), jump: false }, seconds);
     this.find();
     return stroke;
+  }
+
+  /** Tracks guide the skis: whoever stands in them stays there, also in bends, and points along them. */
+  private hold(seconds: number): void {
+    const { ride, at, aside } = this;
+    this.held = false;
+    if (ride.fallen > 0 || ride.air || ride.speed < 0.3) return;
+    const { reach, pull, most, turn } = STRIDE.hold;
+    const [a, p, b] = [this.spot(at - 1, aside), this.spot(at, aside), this.spot(at + 1, aside)];
+    const run = Math.hypot(b.x - a.x, b.z - a.z);
+    // On the inside of a hairpin tracks have no length to follow.
+    if (run < 0.5) return;
+    const [fx, fz] = [(b.x - a.x) / run, (b.z - a.z) / run];
+    const off = (ride.x - p.x) * -fz + (ride.z - p.z) * fx;
+    if (Math.abs(off) > reach) return;
+    const back = clamp(-off * (1 - Math.exp(-seconds * pull)), -most * seconds, most * seconds);
+    ride.x -= fz * back;
+    ride.z += fx * back;
+    // From one pair of tracks to another they point where they go.
+    if (Math.abs(aside - this.goal) > 0.05) return;
+    this.held = Math.abs(off) < 0.05;
+    const around = Math.atan2(fx, fz) - ride.heading;
+    const by = Math.atan2(Math.sin(around), Math.cos(around)) * (1 - Math.exp(-seconds * turn));
+    const [sin, cos] = [Math.sin(by), Math.cos(by)];
+    ride.heading += by;
+    [ride.vx, ride.vz] = [ride.vx * cos + ride.vz * sin, ride.vz * cos - ride.vx * sin];
   }
 
   /** Whether they have to slow down now for a bend ahead: a plow before a hairpin, like anyone would. */
@@ -195,13 +225,20 @@ export class Strider {
   }
 }
 
+/** Meters ahead and behind that say which way a trail runs, as its snow is drawn. */
+export const ALONG = 3;
+/** So many meters to the right of the middle of a trail, right where its tracks are drawn. `ahead` gives the middle some meters further on. */
+export function beside(ahead: (meters: number) => Point, aside: number): Point {
+  const [a, p, b] = [ahead(-ALONG), ahead(0), ahead(ALONG)];
+  const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  return { x: p.x - ((b.z - a.z) / run) * aside, z: p.z + ((b.x - a.x) / run) * aside };
+}
+
 /** Where someone sets off on a trail: in the tracks, as near to its start as there is room. Returns that spot, one ahead, and the meters along the trail. */
 export function setOff(path: PathPoint[], blocked: (p: Point) => boolean = () => false): [Point, Point, number] {
-  const spot = (at: number): Point => {
-    const [a, b] = [along(path, at), along(path, at + 2)];
-    const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-    return { x: a.x - ((b.z - a.z) / run) * TRAIL.tracks, z: a.z + ((b.x - a.x) / run) * TRAIL.tracks };
-  };
+  const { at: length } = path[path.length - 1];
+  const loop = distance(path[0], path[path.length - 1]) < 1;
+  const spot = (at: number): Point => beside(d => along(path, loop ? (at + d + length) % length : Math.min(length, Math.max(0, at + d))), TRAIL.tracks);
   let at = 0;
   while (blocked(spot(at)) && at < path[path.length - 1].at / 2) at += 2;
   return [spot(at), spot(at + 9), at];

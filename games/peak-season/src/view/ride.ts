@@ -525,8 +525,8 @@ export class TrailView {
     this.last = null;
   }
 
-  /** `aside` is how far the skis are from the line of travel, in meters to the left. */
-  draw(ride: Ride, aside = 0): void {
+  /** `aside` is how far the skis are from the line of travel, in meters to the left. Where tracks are already, they leave less: `depth` is 0 to 1. */
+  draw(ride: Ride, aside = 0, depth = 1): void {
     if (ride.air || ride.fallen > 0) return this.pause();
     if (this.last && Math.hypot(ride.x - this.last.x, ride.z - this.last.z) < STEP) return;
     // Along the way they went, not where the skis point.
@@ -541,7 +541,7 @@ export class TrailView {
     this.edge = edge;
     if (!this.last) this.point(at, fx, fz, 0, onSlope);
     this.last = { x: ride.x, z: ride.z, at };
-    this.point(at, fx, fz, 0.75 + soft * 0.2, onSlope, 1 + soft * 0.35 + Math.min(0.8, ride.skid * 0.12));
+    this.point(at, fx, fz, (0.75 + soft * 0.2) * depth, onSlope, 1 + soft * 0.35 + Math.min(0.8, ride.skid * 0.12));
   }
 
   private point({ x, z }: { x: number; z: number }, fx: number, fz: number, alpha: number, onSlope: number, half = 1): void {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { seeded } from '../../shared/random';
 import { NORDIC, TRAIL } from '../src/data/trail';
-import { Company, laneOf } from '../src/sim/company';
+import { Company, laneOf, type OnTrail, TrailLanes } from '../src/sim/company';
 
 describe('others on the slope while the player skis', () => {
   it('spreads people over the whole slope, more of them on a busy one', () => {
@@ -63,23 +63,82 @@ describe('others on the slope while the player skis', () => {
 });
 
 describe('lanes of a trail', () => {
-  const me = { at: 500, speed: 5 };
-  const slow = (at: number, more = {}) => ({ at, speed: 3, aside: TRAIL.tracks, ...more });
+  const RIGHT = TRAIL.tracks;
+  const me: OnTrail = { id: 1, at: 500, speed: 5, aside: RIGHT, lane: RIGHT };
+  const slow = (at: number, more: Partial<OnTrail> = {}): OnTrail => ({ id: at, at, speed: 3, aside: RIGHT, lane: RIGHT, ...more });
+  const middle = { aside: 0, lane: 0 };
 
   it('are the tracks on the right, and the middle to pass someone slower', () => {
-    expect(laneOf(me, [], 1500)).toBe(TRAIL.tracks);
-    expect(laneOf(me, [slow(530)], 1500)).toBe(TRAIL.tracks);
-    expect(laneOf(me, [slow(503)], 1500)).toBe(0);
-    expect(laneOf(me, [slow(498)], 1500)).toBe(0);
-    expect(laneOf(me, [slow(480)], 1500)).toBe(TRAIL.tracks);
+    expect(laneOf(me, [me], 1500)).toBe(RIGHT);
+    expect(laneOf(me, [slow(530)], 1500)).toBe(RIGHT);
+    expect(laneOf(me, [slow(508)], 1500)).toBe(0);
+    expect(laneOf({ ...me, ...middle }, [slow(498)], 1500)).toBe(0);
+    expect(laneOf({ ...me, ...middle }, [slow(480)], 1500)).toBe(RIGHT);
   });
 
   it('do not change for someone faster, or in the middle already', () => {
-    expect(laneOf(me, [slow(503, { speed: 6 })], 1500)).toBe(TRAIL.tracks);
-    expect(laneOf(me, [slow(503, { aside: 0 })], 1500)).toBe(TRAIL.tracks);
+    expect(laneOf(me, [slow(508, { speed: 6 })], 1500)).toBe(RIGHT);
+    expect(laneOf(me, [slow(508, middle)], 1500)).toBe(RIGHT);
+  });
+
+  it('are the tracks on the left when someone slower is passing in the middle', () => {
+    expect(laneOf(me, [slow(508), slow(507, middle)], 1500)).toBe(-RIGHT);
+  });
+
+  it('stay the same until a change is over', () => {
+    expect(laneOf({ ...me, aside: 1.5, lane: 0 }, [], 1500)).toBe(0);
   });
 
   it('also work where laps end', () => {
-    expect(laneOf({ at: 1498, speed: 5 }, [slow(1)], 1500)).toBe(0);
+    expect(laneOf({ ...me, at: 1495 }, [slow(3)], 1500)).toBe(0);
+  });
+
+  /** Skis for some minutes in a line, the last one first in `speeds`. Counts who turned around between two lanes, and all changes of direction. */
+  const line = (speeds: number[], uneven: number, minutes: number) => {
+    const [length, seconds] = [6000, 1 / 60];
+    const lanes = new TrailLanes();
+    const people = speeds.map((speed, i) => ({ speed, at: 100 + i * 9, aside: RIGHT, way: 0, halfway: 0, changes: 0 }));
+    for (let t = 0; t < minutes * 60; t += seconds) {
+      lanes.begin(null, seconds);
+      people.forEach((p, i) => {
+        const speed = p.speed * (1 + uneven * Math.sin(t * 2 + i));
+        p.at += speed * seconds;
+        const { aside } = lanes.step(i, p.at % length, speed, false, length, seconds);
+        const way = Math.abs(aside - p.aside) < 0.0005 ? 0 : Math.sign(aside - p.aside);
+        if (way && way !== p.way) {
+          p.changes++;
+          if (Math.min(...[RIGHT, 0, -RIGHT].map(l => Math.abs(l - aside))) > 0.3) p.halfway++;
+        }
+        [p.aside, p.way] = [aside, way];
+      });
+    }
+    return people;
+  };
+
+  it('let a whole line pass each other, and nobody turns around halfway', () => {
+    const people = line([5.8, 5.2, 4.7, 4.3, 3.8, 3.2], 0, 4);
+    for (const p of people) {
+      expect(p.halfway).toBe(0);
+      expect(p.aside).toBeCloseTo(RIGHT, 1);
+    }
+    expect(people.map(p => p.at)).toEqual(people.map(p => p.at).sort((a, b) => b - a));
+  });
+
+  it('keep people calm who are almost equally fast, up and down the hills', () => {
+    for (const p of line([4.5, 4.45, 4.4, 4.4, 4.35, 4.3], 0.08, 4)) {
+      expect(p.halfway).toBe(0);
+      expect(p.changes).toBeLessThan(5);
+    }
+  });
+
+  it('leave someone who fell where they are', () => {
+    const lanes = new TrailLanes();
+    for (let i = 0; i < 60; i++) {
+      lanes.begin(null, 1 / 60);
+      lanes.step(1, 100, 4, true, 1500, 1 / 60);
+    }
+    const { aside } = lanes.step(1, 100, 4, true, 1500, 0);
+    expect(aside).toBeLessThan(RIGHT);
+    expect(lanes.step(1, 100, 0, false, 1500, 1 / 60).aside).toBe(aside);
   });
 });

@@ -5,6 +5,7 @@ import { TRAIL } from '../data/trail';
 import { closest } from '../sim/network';
 import type { Resort, SlopeState, TrailState } from '../sim/resort';
 import { along, type PathPoint } from '../sim/slope';
+import { ALONG } from '../sim/stride';
 import type { Point, Terrain } from '../sim/terrain';
 import { grained } from './grain';
 import { ABOVE, tile } from './slopes';
@@ -14,9 +15,15 @@ import { box, dispose, FORBIDDEN, merged, painted, SCALE, SLOPE_COLORS, toy } fr
 const HALF = TRAIL.width / 2;
 /** Meters over which the snow beside a trail runs out. */
 const SOFT = 0.9;
-/** Meters from the middle to each pair of tracks, and from there to each ski. */
-export const TRACKS = { away: TRAIL.tracks, ski: 0.13 };
-/** About how many meters of trail one picture of its snow covers. A whole number of them fits. */
+/** Pairs of tracks from the middle to each side. */
+const PAIRS = 2;
+/** Meters of trail that one picture of its snow covers, across and about along: a whole number of them fits. It goes from between two pairs over one to between the next. */
+const TILE = { wide: TRAIL.pairs * 2, long: 6 };
+/** Points of that picture. */
+const POINTS = { wide: 1024, long: 1024 };
+/** Meters from the middle to where the last pair of tracks ends, and the plain edge begins. */
+const PLAIN = TRAIL.pairs * (PAIRS + 0.5);
+/** About how many meters one picture of worn snow covers. */
 const LONG = 16;
 /** Meters between two posts. */
 const POSTS = 60;
@@ -24,65 +31,85 @@ const POSTS = 60;
 const DASH = { long: 46, part: 0.6, wide: 9 };
 const LOOK_EVERY = 0.2;
 
-/** Snow for a trail, from side to side: ribs to skate on in the middle, and a pair of tracks next to each edge. */
-function pressed(): { color: THREE.CanvasTexture; high: THREE.CanvasTexture } {
+const smooth = (from: number, to: number, v: number): number => {
+  const f = Math.min(1, Math.max(0, (v - from) / (to - from)));
+  return f * f * (3 - 2 * f);
+};
+/** Meters: how deep a groove is, half its floor, and where its walls end; half the plate that presses a pair, and from one rib to the next. */
+const GROOVE = { deep: 0.045, floor: 0.026, wall: 0.045, plate: 0.33, rib: 0.048 };
+/** The snow of a trail in meters above or below its surface, so far to the side of a pair of tracks. */
+export function pressedAt(across: number): number {
+  const away = Math.abs(across);
+  const ski = Math.abs(away - TRAIL.ski);
+  const { deep, floor, wall, plate, rib } = GROOVE;
+  const cut = -deep * (1 - smooth(floor, wall, ski));
+  // The snow pushed out of a groove stands a little higher beside it.
+  const rim = ski > wall && ski < wall + 0.03 ? Math.sin(((ski - wall) / 0.03) * Math.PI) * 0.005 : 0;
+  const ribs = (Math.cos((across / rib) * Math.PI * 2) * 0.5 - 0.5) * 0.012 * smooth(plate - 0.02, plate + 0.03, away);
+  return cut + rim + ribs;
+}
+/** Meters between black and white in the picture of heights, and the height of its lightest gray. */
+const RELIEF = { range: 0.07, top: 0.012 };
+
+/** Snow for a trail: pairs of tracks cut by a machine, fine ribs between them, and holes where poles went in. */
+function pressed(): { color: THREE.DataTexture; high: THREE.DataTexture } {
+  const { wide, long } = POINTS;
   const random = seeded(17);
-  // A tile is 512 wide and 1024 long before it is made sharper.
-  const px = 512 / (TRAIL.width + SOFT * 2);
-  const crumbs = Array.from({ length: 260 }, () => ({ x: random() * 512, y: random() * 1024, r: 0.4 + random() ** 3 * 1.3 }));
-  const skating = Array.from({ length: 26 }, (_, i) => ({ y: (i / 26) * 1024, side: i % 2 ? 1 : -1, x: 256 + (random() - 0.5) * 40 }));
-  const tracks = [-1, 1].flatMap(side => [-1, 1].map(ski => 256 + (side * TRACKS.away + ski * TRACKS.ski) * px));
-  const color = tile('#f6faff', c => {
-    for (let x = 0; x < 512; x += 5) {
-      c.fillStyle = '#c9d9f0';
-      c.fillRect(x, 0, 1.8, 1024);
+  const [color, high] = [new Uint8Array(wide * long * 4), new Uint8Array(wide * long * 4)];
+  const [mx, my] = [TILE.wide / wide, TILE.long / long];
+  // Loose snow, and poles beside the tracks: a hole, and the scratch where it came out.
+  const loose = new Float32Array(wide * long);
+  const dab = (x: number, y: number, rx: number, ry: number, height: number) => {
+    const [w, h] = [Math.ceil(rx / mx), Math.ceil(ry / my)];
+    const [cx, cy] = [Math.round(x / mx), Math.round(y / my)];
+    for (let j = -h; j <= h; j++) for (let i = -w; i <= w; i++) {
+      if (cx + i < 0 || cx + i >= wide) continue;
+      const far = Math.hypot((i * mx) / rx, (j * my) / ry);
+      if (far < 1) loose[(((cy + j) % long) + long) % long * wide + cx + i] += height * (1 - far * far);
     }
-    // Where the machine pressed the tracks, there are no ribs.
-    for (const side of [-1, 1]) {
-      c.fillStyle = '#eef4fd';
-      c.fillRect(256 + side * TRACKS.away * px - 0.34 * px, 0, 0.68 * px, 1024);
+  };
+  for (let i = 0; i < 1100; i++) {
+    const r = 0.006 + random() ** 4 * 0.014;
+    dab(random() * TILE.wide, random() * TILE.long, r, r, r * 0.45);
+  }
+  for (const pair of [0, 1, 2]) for (const side of [-1, 1]) for (let k = 0; k < 5; k++) {
+    const x = pair * TRAIL.pairs + side * (0.43 + random() * 0.09);
+    const y = ((k + random() * 0.8) / 5) * TILE.long;
+    dab(x, y, 0.018, 0.026, -0.03);
+    for (let s = 1; s < 5; s++) dab(x + side * s * 0.003, y - s * 0.03, 0.009, 0.03, -0.006);
+    dab(x + side * 0.03, y + 0.03, 0.026, 0.03, 0.006);
+  }
+  const profile = (x: number) => pressedAt(((((x / TRAIL.pairs) % 1) + 1.5) % 1 - 0.5) * TRAIL.pairs);
+  for (let i = 0; i < wide; i++) {
+    const x = (i + 0.5) * mx;
+    const h = profile(x);
+    const wall = Math.min(1, Math.abs(profile(x + 0.004) - profile(x - 0.004)) / 0.008);
+    // Less of the sky reaches the bottom.
+    const deep = Math.min(1, Math.max(0, -h / GROOVE.deep));
+    for (let j = 0; j < long; j++) {
+      const o = j * wide + i;
+      const more = loose[o];
+      const shade = deep * 0.75 + wall * 0.22 + Math.max(0, -more) * 14;
+      const light = Math.min(1, Math.max(0, more) * 90) * 9 + (random() - 0.5) * 5;
+      color.set([240 - shade * 104 + light, 246 - shade * 76 + light, Math.min(255, 253 - shade * 34 + light)].map(v => Math.min(255, Math.max(0, v))), o * 4);
+      color[o * 4 + 3] = 255;
+      const gray = Math.min(255, Math.max(0, Math.round((1 + (h + more - RELIEF.top) / RELIEF.range) * 255)));
+      high.fill(gray, o * 4, o * 4 + 4);
     }
-    c.lineWidth = 1.4;
-    for (const { x, y, side } of skating) {
-      c.strokeStyle = '#a9bfe1aa';
-      c.beginPath();
-      c.moveTo(x, y);
-      c.lineTo(x + side * 1.1 * px, y - 2.4 * (1024 / LONG));
-      c.stroke();
-    }
-    for (const x of tracks) {
-      c.fillStyle = '#7f9bcb';
-      c.fillRect(x - 0.035 * px, 0, 0.07 * px, 1024);
-      c.fillStyle = '#5f7db4';
-      c.fillRect(x - 0.035 * px, 0, 0.022 * px, 1024);
-      c.fillStyle = '#ffffff';
-      c.fillRect(x + 0.035 * px, 0, 0.025 * px, 1024);
-    }
-    for (const { x, y, r } of crumbs) {
-      c.fillStyle = '#a9bde0';
-      c.beginPath();
-      c.arc(x + r * 0.5, y + r * 0.7, r, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = '#ffffff';
-      c.beginPath();
-      c.arc(x, y, r, 0, Math.PI * 2);
-      c.fill();
-    }
-  }, 2);
-  const high = tile('#a0a0a0', c => {
-    for (let x = 0; x < 512; x += 5) {
-      c.fillStyle = '#8c8c8c';
-      c.fillRect(x, 0, 1.8, 1024);
-    }
-    for (const side of [-1, 1]) {
-      c.fillStyle = '#a0a0a0';
-      c.fillRect(256 + side * TRACKS.away * px - 0.34 * px, 0, 0.68 * px, 1024);
-    }
-    c.fillStyle = '#202020';
-    for (const x of tracks) c.fillRect(x - 0.035 * px, 0, 0.07 * px, 1024);
-  }, 2);
-  high.colorSpace = THREE.NoColorSpace;
-  return { color, high };
+  }
+  const make = (data: Uint8Array, space: THREE.ColorSpace) => {
+    const texture = new THREE.DataTexture(data, wide, long);
+    texture.colorSpace = space;
+    texture.wrapS = THREE.MirroredRepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = 16;
+    texture.needsUpdate = true;
+    return texture;
+  };
+  return { color: make(color, THREE.SRGBColorSpace), high: make(high, THREE.NoColorSpace) };
 }
 
 /** What is left of it after many skiers: soft snow that has fallen into the tracks. */
@@ -116,6 +143,11 @@ function dashes(): THREE.CanvasTexture {
   return texture;
 }
 
+/** Meters from the middle to each line of points along the snow of a trail. */
+const across = (close: boolean): number[] => {
+  const right = [...(close ? [0.8, 2.2] : []), PLAIN, HALF, HALF + SOFT];
+  return [...right.map(o => -o).reverse(), ...right];
+};
 const flat = (offset: number) => () => offset;
 const rail = (offset: number, color: THREE.Color, opacity = 1) => ({ offset: flat(offset), color, opacity });
 const bold = new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -4, roughness: 0.85 });
@@ -183,7 +215,7 @@ export class TrailViews {
   readonly group = new THREE.Group();
   private readonly models = new Map<number, Model>();
   private readonly pictures = pressed();
-  private readonly snow = grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -3, map: this.pictures.color, bumpMap: this.pictures.high, bumpScale: 0.05 * SCALE, roughness: 0.7 }), { name: 'trail', look: 'snow', patch: 0.5 });
+  private readonly snow = grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -3, map: this.pictures.color, bumpMap: this.pictures.high, bumpScale: RELIEF.range * SCALE, roughness: 0.7 }), { name: 'trail', look: 'snow', patch: 0.5 });
   private readonly scuffs = grained(new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -3.4, map: scuffed(), roughness: 0.9 }), { name: 'trail', look: 'snow', patch: 0.5 });
   private readonly lines = new THREE.MeshBasicMaterial({ ...onGround, polygonOffsetFactor: -4, polygonOffsetUnits: -4, map: dashes() });
   private close = false;
@@ -211,19 +243,26 @@ export class TrailViews {
     const color = new THREE.Color(SLOPE_COLORS[trail.color]);
     const white = new THREE.Color(0xffffff);
     const group = new THREE.Group();
-    const inner = close ? [-2.4, -0.8, 0.8, 2.4] : [];
-    const rails = [rail(-HALF - SOFT, white, 0), rail(-HALF, white), ...inner.map(o => rail(o, white)), rail(HALF, white), rail(HALF + SOFT, white, 0)];
+    const offsets = across(close);
+    const rails = offsets.map(o => rail(o, white, Math.abs(o) > HALF ? 0 : 1));
     const wide = (HALF + SOFT) * 2;
-    const layer = (material: THREE.Material, above: number, order: number) => {
-      const mesh = new THREE.Mesh(strip(terrain, path, { rails, above, texture: [wide, length / Math.max(1, Math.round(length / LONG))], step: close ? 3 : 7 }), material);
+    const fits = (long: number) => length / Math.max(1, Math.round(length / long));
+    const layer = (material: THREE.Material, above: number, order: number, texture: [number, number]) => {
+      const mesh = new THREE.Mesh(strip(terrain, path, { rails, above, texture, step: close ? 1 : 7, bend: ALONG }), material);
       mesh.receiveShadow = true;
       mesh.renderOrder = order;
       group.add(mesh);
       return mesh;
     };
     // Above slopes, where they cross.
-    layer(this.snow, close ? ABOVE.close + 0.01 : 1.85, 2.2);
-    const worn = layer(this.scuffs, close ? ABOVE.close + 0.02 : 1.95, 2.4);
+    const snow = layer(this.snow, close ? ABOVE.close + 0.01 : 1.85, 2.2, [TILE.wide, fits(TILE.long)]);
+    // Beyond the last pair there are only ribs, no half of another one.
+    const { uv } = snow.geometry.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      const o = offsets[i % offsets.length];
+      if (Math.abs(o) > PLAIN) uv.setX(i, (Math.sign(o) * (PLAIN - ((Math.abs(o) - PLAIN) / (HALF + SOFT - PLAIN)) * 0.3)) / TILE.wide + 0.5);
+    }
+    const worn = layer(this.scuffs, close ? ABOVE.close + 0.02 : 1.95, 2.4, [wide, fits(LONG)]);
     const line = new THREE.Mesh(strip(terrain, path, { rails: [rail(-DASH.wide / 2, color), rail(DASH.wide / 2, color)], above: 2.4, texture: [DASH.wide, length / Math.max(1, Math.round(length / DASH.long))] }), this.lines);
     line.renderOrder = 2.6;
     group.add(line);
@@ -280,8 +319,8 @@ export class TrailViews {
       if (key === model.shown) continue;
       model.shown = key;
       const color = model.worn.geometry.attributes.color as THREE.BufferAttribute;
-      const across = closeRails(this.close);
-      const rows = color.count / across;
+      const points = across(this.close).length;
+      const rows = color.count / points;
       let any = false;
       for (let row = 0; row < rows; row++) {
         const f = (row / (rows - 1)) * wear.length - 0.5;
@@ -289,7 +328,7 @@ export class TrailViews {
         const [a, b] = [wear[Math.max(0, i)], wear[Math.min(wear.length - 1, i + 1)]];
         const shown = Math.min(1, Math.max((a + (b - a) * (f - i)) * 1.35, thin * 0.8));
         any ||= shown > 0.01;
-        for (let k = 0; k < across; k++) color.setXYZW(row * across + k, 1 - thin * 0.28, 1 - thin * 0.42, 1 - thin * 0.62, model.full[row * across + k] * shown);
+        for (let k = 0; k < points; k++) color.setXYZW(row * points + k, 1 - thin * 0.28, 1 - thin * 0.42, 1 - thin * 0.62, model.full[row * points + k] * shown);
       }
       model.worn.visible = any;
       color.needsUpdate = true;
@@ -309,6 +348,3 @@ export class TrailViews {
     }
   }
 }
-
-/** Points across the snow of a trail. */
-const closeRails = (close: boolean): number => (close ? 8 : 4);
