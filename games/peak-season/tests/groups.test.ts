@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { BUILDINGS } from '../src/data/buildings';
 import { GROUP_IDS, GROUPS } from '../src/data/groups';
 import { SPOT, SPOT_RULES } from '../src/data/spots';
+import { GOALS } from '../src/sim/goals';
 import { Resort, type Saved, STEP } from '../src/sim/resort';
 import { hasView, isRated, rateSpot } from '../src/sim/spots';
 import type { BuildingType } from '../src/data/buildings';
@@ -181,4 +182,22 @@ test.each(['boss', 'bluebird'] as const)('a busy player sees every group in %s, 
   expect(resort.groups.legend).toBe(true);
   expect(weeks.at(-1)).toBeGreaterThanOrEqual(12);
   expect(resort.business.last!.leisure).toBeGreaterThan(0);
+});
+
+test('the last goal is reached as soon as celebrities have all they need, and shows how far it is', () => {
+  const resort = open();
+  const goal = GOALS.find(g => g.id === 'legend')!;
+  build(resort, 'housing', 1750);
+  build(resort, 'housing', 1670);
+  // They have only just come.
+  resort.groups.restore({ here: [...GROUP_IDS], legend: false, since: resort.business.weeks });
+  expect(build(resort, 'chalets', 2290, 3150)).toBeNull();
+  expect(resort.setContract('plane', 1)).toBeNull();
+  resort.mood = 0.95;
+  resort.groups.look();
+  expect([goal.have(resort), goal.want]).toEqual([3, 4]);
+  expect(resort.upgradeLift(resort.lifts[0].id, 'fast')).toBeNull();
+  resort.groups.look();
+  expect(resort.groups.legend).toBe(true);
+  expect(goal.have(resort)).toBe(goal.want);
 });
