@@ -84,7 +84,7 @@ export function startScreen(
     if (own) card.append(button('Start over', () => challenges.go(id, true), 'quiet'));
     list.append(card);
   }
-  box.append(modes, el('h2', '', 'Or take on a challenge'), list, ...(saved ? [button('How to play', learn, 'quiet')] : []), button('All games', () => location.assign('../'), 'quiet'), el('small', 'credit', mountain.credit));
+  box.append(modes, el('h2', '', 'Or take on a challenge'), list, ...(saved ? [button('How to play', learn, 'quiet')] : []), button('All games', () => location.assign('../'), 'quiet'), el('small', 'credit', `${mountain.credit} People: MakeHuman, CC0.`));
   return shade;
 }
 

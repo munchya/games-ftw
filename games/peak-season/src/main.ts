@@ -3,6 +3,7 @@ import { ClickTracker } from '../../shared/clicks';
 import { Loop } from '../../shared/loop';
 import { BUILDINGS } from './data/buildings';
 import { LIFTS } from './data/lifts';
+import { loadBodies } from './people/bodies';
 import { profit } from './sim/business';
 import { along } from './sim/slope';
 import { WEEKS_IN_WINTER } from './data/money';
@@ -1322,7 +1323,7 @@ function say(text: string): void {
 }
 
 async function open(): Promise<void> {
-  const place = await fetchPlace(readMountain(storage));
+  const [place] = await Promise.all([fetchPlace(readMountain(storage)), loadBodies()]);
   let stage: Stage;
   try {
     stage = createStage(canvas, place.terrain, place.mountain.village);
@@ -1336,5 +1337,5 @@ async function open(): Promise<void> {
 
 open().catch(error => {
   console.error(error);
-  say('The mountain could not be loaded. Check your connection and reload the page.');
+  say('The game could not be loaded. Check your connection and reload the page.');
 });
