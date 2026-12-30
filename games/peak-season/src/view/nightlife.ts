@@ -4,6 +4,7 @@ import type { Night } from '../sim/night';
 import { ICE, type Meeting, meetings, type Outing, planNight, poseAt } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import type { Point, Terrain } from '../sim/terrain';
+import { gather, isClose, REAL, type Spot, spotsOf } from './closeup';
 import { MEETING } from './houses';
 import { People } from './people';
 import type { VillageView } from './village';
@@ -37,6 +38,9 @@ export function tilt(terrain: Terrain, { x, z }: Point): THREE.Quaternion {
 /** The ice is level, so it lies as high as its highest corner. */
 export const iceHeight = (terrain: Terrain, { at }: Meeting): number => Math.max(...[-1, 0, 1].flatMap(i => [-1, 0, 1].map(k => terrain.height(at.x + i * 14, at.z + k * 14)))) + 0.6;
 
+/** The fence and the lights of the ice are this much lower for someone on skis. */
+export const ICE_LOW = 0.45;
+
 /** The stalls of a market. */
 export const stallsOf = ({ at, turn }: Meeting): Point[] => [-8.5, 8.5].map(x => ({ x: at.x + Math.cos(turn) * x - Math.sin(turn) * 9, z: at.z - Math.sin(turn) * x - Math.cos(turn) * 9 }));
 
@@ -59,6 +63,9 @@ export class NightlifeView {
   private shown = '';
   private homes: Point[] = [];
   private outings: Outing[] | null = null;
+  private close = false;
+  /** Where people have to come closer, for someone on skis. */
+  gathered: Spot[] = [];
   /** How many people are out now, by day null. */
   out: { all: number; at: Map<Meeting, number> } | null = null;
 
@@ -75,6 +82,20 @@ export class NightlifeView {
     this.shown = key;
     this.places = places;
     this.outings = null;
+    this.build();
+  }
+
+  /** For someone on skis everything has its real size. */
+  closeUp(on: boolean): void {
+    if (on === this.close) return;
+    this.close = on;
+    this.build();
+  }
+
+  private build(): void {
+    const { places, close } = this;
+    const real = close ? REAL.thing : 1;
+    this.gathered = close ? places.flatMap(spotsOf) : [];
     dispose(this.things);
     this.things = new THREE.Group();
     this.group.add(this.things);
@@ -82,6 +103,7 @@ export class NightlifeView {
     const { terrain } = this.resort;
     const stand = (geometry: THREE.BufferGeometry, { x, z }: Point, turn = 0, height = terrain.height(x, z), material: THREE.Material = toy): THREE.Mesh => {
       const mesh = new THREE.Mesh(geometry, material);
+      mesh.scale.setScalar(real);
       mesh.position.set(x * SCALE, height * SCALE, z * SCALE);
       mesh.rotation.y = turn;
       mesh.castShadow = mesh.receiveShadow = material === toy;
@@ -89,7 +111,7 @@ export class NightlifeView {
       return mesh;
     };
     const light = (at: Point, radius: number) => {
-      const mesh = stand(pool(), at, 0, terrain.height(at.x, at.z) + 1.6, this.glow);
+      const mesh = stand(pool(), at, 0, terrain.height(at.x, at.z) + (close ? 0.4 : 1.6), this.glow);
       mesh.quaternion.copy(tilt(terrain, at));
       mesh.scale.setScalar(radius * SCALE);
       mesh.renderOrder = 4;
@@ -103,17 +125,17 @@ export class NightlifeView {
         if (place.building !== undefined) light(at, 24);
       }
       if (what === 'rink') {
-        stand(MEETING.rink(ICE.x * SCALE, ICE.z * SCALE), at, turn, iceHeight(terrain, place));
+        stand(MEETING.rink(ICE.x * SCALE, ICE.z * SCALE), at, turn, iceHeight(terrain, place)).scale.set(1, close ? ICE_LOW : 1, 1);
       }
       if (what === 'market') {
-        stallsOf(place).forEach((p, i) => stand(MEETING.stall(i * 2), p, turn).scale.setScalar(1.25));
+        stallsOf(place).forEach((p, i) => stand(MEETING.stall(i * 2), gather(p, this.gathered), turn).scale.setScalar(1.25 * real));
         light(at, 24);
       }
       for (const table of tables) {
-        stand(MEETING.table(), table).scale.setScalar(what === 'market' ? 1.2 : 1);
+        stand(MEETING.table(), gather(table, this.gathered)).scale.setScalar((what === 'market' ? 1.2 : 1) * real);
         if (what === 'dinner') light(table, 12);
       }
-      for (const seat of seats) if (seat.sits) stand(MEETING.stool(), seat);
+      for (const seat of seats) if (seat.sits) stand(MEETING.stool(), gather(seat, this.gathered));
     }
     const [fire] = places;
     if (fire?.what === 'fire') this.fireLight.position.set(fire.at.x * SCALE, (terrain.height(fire.at.x, fire.at.z) + 12) * SCALE, fire.at.z * SCALE);
@@ -129,7 +151,7 @@ export class NightlifeView {
     this.fireLight.intensity = this.places[0]?.what === 'fire' ? dark * (0.5 + Math.sin(time * 11) * 0.08 + Math.sin(time * 17.3) * 0.06) : 0;
     this.flames.forEach((mesh, i) => {
       const { across, tall, turn } = flicker(time, i, dark);
-      mesh.scale.set(across, tall, across);
+      mesh.scale.set(across, tall, across).multiplyScalar(isClose(size) ? REAL.thing : 1);
       mesh.rotation.y = turn;
     });
     const { hour } = night;
@@ -148,7 +170,7 @@ export class NightlifeView {
       const { meeting } = pose;
       this.out.all++;
       if (meeting) this.out.at.set(meeting, (this.out.at.get(meeting) ?? 0) + 1);
-      if (!pose.inside) this.people.add(resort.terrain, pose, { ...outing, color: outing.kind && GUESTS[outing.kind].color }, time, size);
+      if (!pose.inside) this.people.add(resort.terrain, gather(pose, this.gathered), { ...outing, color: outing.kind && GUESTS[outing.kind].color }, time, size);
     }
     this.people.end();
   }

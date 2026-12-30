@@ -4,7 +4,8 @@ import { LIFTS, type LiftType } from '../data/lifts';
 import { type CablePoint, cableTowers, type LiftPlan } from '../sim/lift';
 import type { LiftState } from '../sim/resort';
 import type { Point, Terrain } from '../sim/terrain';
-import { CARRIERS, FAR_CARRIERS, REACH, SEAT, SEATS, SHARED, STATIONS, TOW, TOWERS, WHEEL } from './liftparts';
+import { isClose, REAL } from './closeup';
+import { BESIDE, CARRIERS, FAR_CARRIERS, GATES, HUT, REACH, SEAT, SEATS, SHARED, STATIONS, TOW, TOWERS, WHEEL } from './liftparts';
 import { mark } from './solids';
 import { bone, dispose, FAR, merged, SCALE, stillToy, toy } from './world';
 
@@ -22,6 +23,8 @@ export class LiftModel {
   readonly towers: CablePoint[];
   private readonly carriers: THREE.InstancedMesh;
   private readonly wheels: THREE.Mesh[] = [];
+  /** The huts and the gates at both ends. */
+  private readonly small: { mesh: THREE.Mesh; real: number }[] = [];
   private readonly perSide: number;
   private size = 1;
   /** The cables, thick enough to be seen from above, and as thin as they are for someone below them. */
@@ -57,6 +60,16 @@ export class LiftModel {
       mesh.castShadow = mesh.receiveShadow = true;
       this.group.add(mesh);
       if (!end) return;
+      const { hut, gates } = BESIDE[type];
+      for (const [geometry, at, real] of [[HUT, hut, REAL.house], [GATES, gates, REAL.thing]] as const) {
+        if (!at) continue;
+        const thing = new THREE.Mesh(geometry, stillToy);
+        thing.position.set(...at).applyQuaternion(this.turn).add(mesh.position);
+        thing.quaternion.copy(this.turn);
+        thing.castShadow = thing.receiveShadow = true;
+        this.small.push({ mesh: thing, real });
+        this.group.add(thing);
+      }
       const wheel = new THREE.Mesh(WHEEL, toy);
       wheel.position.set(tower.x * SCALE, tower.y * SCALE, tower.z * SCALE);
       this.wheels.push(wheel);
@@ -154,6 +167,7 @@ export class LiftModel {
     this.carriers.geometry = (size > FAR ? FAR_CARRIERS : CARRIERS)[this.plan.type];
     for (const { thick, thin } of this.ropes) [thick.visible, thin.visible] = [size >= 0.5, size < 0.5];
     this.size = this.plan.type === 'button' ? 1 : Math.min(LARGEST, size);
+    for (const { mesh, real } of this.small) mesh.scale.setScalar(isClose(size) ? real : 1);
     const gap = this.plan.length / this.perSide;
     const phase = this.phase(time);
     const matrix = new THREE.Matrix4();

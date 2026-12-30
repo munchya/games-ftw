@@ -132,7 +132,7 @@ function station(type: LiftType): Geometry {
   if (type === 'button') {
     return merged(
       box(0.16, 0.02, 0.2, 0, -0.004, 0, 0xb4b3b0), bone([-0.05, 0, -0.03], [0, 0.17, 0], 0.008, 0.006, STEEL), bone([0.05, 0, -0.03], [0, 0.17, 0], 0.008, 0.006, STEEL), bone([0, 0, 0.07], [0, 0.17, 0], 0.008, 0.006, STEEL),
-      soft(0.07, 0.04, 0.09, 0, 0.18, 0, color), box(0.066, 0.008, 0.086, 0, 0.203, 0, SNOW), ...hut(0.17, -0.03),
+      soft(0.07, 0.04, 0.09, 0, 0.18, 0, color), box(0.066, 0.008, 0.086, 0, 0.203, 0, SNOW),
     );
   }
   const long = type === 'chair' ? 0.36 : 0.44;
@@ -146,18 +146,26 @@ function station(type: LiftType): Geometry {
   for (let z = -long * 0.38; z <= long * 0.39; z += 0.045) parts.push(box(0.279, 0.021, 0.004, 0, 0.18, z, color));
   for (const z of [-long * 0.3, long * 0.3]) parts.push(soft(0.034, 0.16, 0.05, 0, 0.075, z, STEEL), box(0.06, 0.01, 0.075, 0, 0.012, z, IRON));
   for (const x of [-0.1, -0.05, 0.05, 0.1]) parts.push(ball(0.006, x, 0.146, 0.05, GLASS, 6));
-  // Gates where people wait.
-  for (const x of [-0.135, -0.1, -0.065]) parts.push(box(0.004, 0.032, 0.03, x, 0.027, -long * 0.42, RUBBER), box(0.026, 0.004, 0.004, x + 0.014, 0.034, -long * 0.42, 0xe0402f));
-  return merged(...parts, ...hut(0.205, 0));
+  return merged(...parts);
 }
 
-/** The small house of the person who runs the lift. */
+/** Small things at a station and where they stand. They are separate because they are smaller for someone on skis. */
+export const BESIDE: Record<LiftType, { hut: Vec3; gates?: Vec3 }> = {
+  button: { hut: [0.17, 0.012, -0.03] }, chair: { hut: [0.205, 0.012, 0], gates: [-0.1, 0.012, -0.151] }, fast: { hut: [0.205, 0.012, 0], gates: [-0.1, 0.012, -0.185] },
+  gondola: { hut: [0.205, 0.012, 0], gates: [-0.1, 0.012, -0.185] },
+};
+type Vec3 = [number, number, number];
+/** Gates where people wait. */
+export const GATES = merged(...[-0.035, 0, 0.035].flatMap(x => [box(0.004, 0.032, 0.03, x, 0.015, 0, RUBBER), box(0.026, 0.004, 0.004, x + 0.014, 0.022, 0, 0xe0402f)]));
+/** The small house of the person who runs the lift, standing deep in the snow. */
 const hut = (x: number, z: number): Geometry[] => [
-  box(0.084, 0.16, 0.1, x, -0.05, z, 0x8f8b86), box(0.08, 0.075, 0.094, x, 0.064, z, 0xb5713f),
+  box(0.084, 0.3, 0.1, x, -0.12, z, 0x8f8b86), box(0.08, 0.075, 0.094, x, 0.064, z, 0xb5713f),
   ...[0.04, 0.055, 0.07, 0.085].map(y => box(0.082, 0.0016, 0.096, x, y, z, 0x7a4a26)),
   box(0.05, 0.03, 0.098, x, 0.074, z, GLASS), box(0.004, 0.032, 0.1, x, 0.074, z, 0xf3ead8), box(0.084, 0.03, 0.05, x, 0.074, z + 0.012, GLASS), box(0.085, 0.056, 0.026, x, 0.055, z - 0.028, 0x5c3a24),
   painted(new THREE.BoxGeometry(0.104, 0.008, 0.12).rotateZ(-0.13).translate(x, 0.11, z), 0x4b3a33), painted(new THREE.BoxGeometry(0.1, 0.011, 0.114).rotateZ(-0.13).translate(x + 0.001, 0.119, z), SNOW),
 ];
+
+export const HUT = merged(...hut(0, 0)).translate(0, -0.012, 0);
 
 /** Built once; every lift of a kind uses the same ones. */
 export const TOWERS = Object.fromEntries((Object.keys(COLORS) as LiftType[]).map(t => [t, tower(t)])) as Record<LiftType, Geometry>;
@@ -169,4 +177,4 @@ export const WHEEL: Geometry = merged(
   ...[0, 1, 2].map(i => painted(new THREE.BoxGeometry(REACH * 2 - 0.012, 0.005, 0.008).rotateY((i * Math.PI) / 3), 0xf2c200)),
 );
 /** Everything that is shared, and must not be thrown away with a single lift. */
-export const SHARED: Geometry[] = [...Object.values(CARRIERS), ...Object.values(FAR_CARRIERS), TOW, ...Object.values(TOWERS), ...Object.values(STATIONS), WHEEL];
+export const SHARED: Geometry[] = [HUT, GATES, ...Object.values(CARRIERS), ...Object.values(FAR_CARRIERS), TOW, ...Object.values(TOWERS), ...Object.values(STATIONS), WHEEL];

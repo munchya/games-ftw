@@ -5,7 +5,8 @@ import { closest } from '../sim/network';
 import type { Resort } from '../sim/resort';
 import { along, smoothPath } from '../sim/slope';
 import { distance, type Point, type Terrain } from '../sim/terrain';
-import { car, church, cottage, HOUSES, lamp, PROPS } from './houses';
+import { isClose, REAL } from './closeup';
+import { car, church, cottage, HOUSES, lamp, nearby, PROPS } from './houses';
 import { grained } from './grain';
 import { mark } from './solids';
 import { onGround, strip } from './strips';
@@ -18,11 +19,12 @@ const CAR_COLORS = [0xd8392b, 0x2f7de1, 0xf4f4f4, 0x30343f, 0xe2a72e, 0x7a8b99];
 const ground = grained(new THREE.MeshStandardMaterial({ ...onGround, roughness: 0.95 }), { name: 'paths', look: 'snow', amount: 1.3 });
 
 const models = new Map<string, THREE.BufferGeometry>();
-/** The model of a building, facing +z. Shared, so it must not be thrown away. */
-export function houseModel(type: BuildingType, style: number): THREE.BufferGeometry {
+/** The model of a building, facing +z, for the map or for someone on skis. Shared, so it must not be thrown away. */
+export function houseModel(type: BuildingType, style: number, close = false): THREE.BufferGeometry {
   const look = style % HOUSES[type].length;
-  let geometry = models.get(`${type}${look}`);
-  if (!geometry) models.set(`${type}${look}`, (geometry = HOUSES[type][look]()));
+  const key = `${type}${look}${close ? 'close' : ''}`;
+  let geometry = models.get(key);
+  if (!geometry) models.set(key, (geometry = close ? nearby(HOUSES[type][look]) : HOUSES[type][look]()));
   return geometry;
 }
 
@@ -30,13 +32,16 @@ export function houseModel(type: BuildingType, style: number): THREE.BufferGeome
 export class VillageView {
   readonly group = new THREE.Group();
   /** What stood here before, and how much room each needs. */
-  private readonly old: { mesh: THREE.Mesh; at: Point; room: number }[] = [];
+  private readonly old: { mesh: THREE.Mesh; at: Point; room: number; size: number; real: number }[] = [];
   /** Chimneys that smoke. */
   private chimneys: THREE.Vector3[] = [];
   private readonly smoke: THREE.InstancedMesh;
   private readonly glow = new THREE.PointLight(0xffb866, 0, 9);
   private readonly built = new Map<number, THREE.Mesh>();
   private streets = new THREE.Group();
+  /** What lies on the ground, and how high above it. */
+  private readonly paved: { mesh: THREE.Object3D; above: number }[] = [];
+  private close = false;
   private readonly cars: THREE.InstancedMesh;
 
   constructor(
@@ -51,7 +56,8 @@ export class VillageView {
       if (land && (land.houseNear(at, room + 2) || land.at(at) === 'water' || (room > 2 && land.roadNear(at, room * 0.6 + 4)))) return geometry.dispose();
       const mesh = this.stand(geometry, at, turn);
       mesh.scale.setScalar(size);
-      this.old.push({ mesh, at, room });
+      // Everything with much room is a house or a car park.
+      this.old.push({ mesh, at, room, size, real: room > 12 ? REAL.house : REAL.thing });
     };
     const start = road[Math.min(3, road.length - 1)];
     const main = Math.atan2(start.x - village.x, start.z - village.z);
@@ -99,7 +105,9 @@ export class VillageView {
     const surface = new THREE.Mesh(strip(terrain, road, { rails, above: 1.2, fadeEnd: 400 }), ground);
     surface.receiveShadow = true;
     surface.renderOrder = 1;
-    this.group.add(surface, this.square(village), this.streets);
+    const square = this.square(village);
+    this.paved.push({ mesh: surface, above: 1.2 }, { mesh: square, above: 1.1 });
+    this.group.add(surface, square, this.streets);
 
     this.cars = new THREE.InstancedMesh(car(), toy, CARS);
     this.cars.frustumCulled = false;
@@ -156,17 +164,46 @@ export class VillageView {
     return mesh;
   }
 
+  /** A car park is flat, so it stands on its highest corner instead of sinking into the hill. */
+  private floor(at: Point, flat: boolean, size = 1): number {
+    const reach = flat ? [-21 * size, 0, 21 * size] : [0];
+    return Math.max(...reach.flatMap(dx => reach.map(dz => this.terrain.height(at.x + dx, at.z + dz))));
+  }
+
   private stand(geometry: THREE.BufferGeometry, at: Point, turn: number, flat = false): THREE.Mesh {
     const mesh = new THREE.Mesh(geometry, snowyToy);
-    // A car park is flat, so it stands on its highest corner instead of sinking into the hill.
-    const reach = flat ? [-21, 0, 21] : [0];
-    const ground = Math.max(...reach.flatMap(dx => reach.map(dz => this.terrain.height(at.x + dx, at.z + dz))));
-    mesh.position.set(at.x * SCALE, ground * SCALE, at.z * SCALE);
+    mesh.position.set(at.x * SCALE, this.floor(at, flat) * SCALE, at.z * SCALE);
     mesh.rotation.y = turn;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.group.add(mesh);
     return mesh;
+  }
+
+  /** For someone on skis everything has its real size, and lies on the snow instead of above it. */
+  closeUp(on: boolean): void {
+    this.close = on;
+    this.fit();
+  }
+
+  private fit(): void {
+    const { close, resort } = this;
+    for (const { mesh, size, real } of this.old) mesh.scale.setScalar(close ? size * real : size);
+    for (const b of resort.buildings) {
+      const mesh = this.built.get(b.id);
+      if (!mesh) continue;
+      const size = close ? REAL.house : 1;
+      mesh.geometry = houseModel(b.type, b.style, close);
+      mesh.scale.setScalar(size);
+      mesh.position.y = this.floor(b.at, b.type === 'parking', size) * SCALE;
+    }
+    for (const { mesh, above } of [...this.paved, { mesh: this.streets, above: 0.9 }]) mesh.position.y = close ? (0.2 - above) * SCALE : 0;
+
+    const smoking = [...this.old.filter(o => o.room === 14 && o.mesh.visible && distance(o.at, resort.village) < 140).map(o => o.mesh), ...resort.buildings.flatMap(b => (b.type === 'parking' ? [] : this.built.get(b.id) ?? []))];
+    this.chimneys = smoking.slice(-SMOKES).map(mesh => {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      return new THREE.Vector3(0.03, mesh.geometry.boundingBox!.max.y * 0.95, -0.03).multiply(mesh.scale).applyEuler(mesh.rotation).add(mesh.position);
+    });
   }
 
   /** Follows what was built. Old houses give way to new things. */
@@ -182,12 +219,6 @@ export class VillageView {
     for (const { mesh, at, room } of this.old) {
       mesh.visible = paths.every(path => closest(path, at).away > (room < 13 ? 4 + room : 28)) && buildings.every(b => distance(b.at, at) > BUILDINGS[b.type].radius + room);
     }
-
-    const smoking = [...this.old.filter(o => o.room === 14 && o.mesh.visible && distance(o.at, village) < 140).map(o => o.mesh), ...buildings.flatMap(b => (b.type === 'parking' ? [] : this.built.get(b.id)!))];
-    this.chimneys = smoking.slice(-SMOKES).map(mesh => {
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      return new THREE.Vector3(0.03, mesh.geometry.boundingBox!.max.y * 0.95, -0.03).applyEuler(mesh.rotation).add(mesh.position);
-    });
 
     // Trodden paths from the square to every door.
     dispose(this.streets);
@@ -205,6 +236,7 @@ export class VillageView {
       street.receiveShadow = true;
       this.streets.add(street);
     }
+    this.fit();
   }
 
   /** Cars go up on one side of the road and down on the other. */
@@ -218,7 +250,8 @@ export class VillageView {
     const up = new THREE.Vector3(0, 1, 0);
     // Fewer cars while there is nothing to come for.
     const busy = Math.min(CARS, 2 + Math.floor(this.resort.guests.length / 8));
-    const s = Math.min(1.8, size);
+    const s = isClose(size) ? REAL.car : Math.min(1.8, size);
+    const above = isClose(size) ? 0.25 : 1.4;
     for (let i = 0; i < CARS; i++) {
       const climbing = i % 2 === 0;
       const covered = (time * 68 + (i * length) / CARS + ((i * 97) % 60)) % length;
@@ -230,7 +263,7 @@ export class VillageView {
       const [fx, fz] = [((b.x - a.x) / run) * way, ((b.z - a.z) / run) * way];
       const [x, z] = [p.x - fz * 3.4, p.z + fx * 3.4];
       matrix.compose(
-        new THREE.Vector3(x * SCALE, (this.terrain.height(x, z) + 1.4) * SCALE, z * SCALE),
+        new THREE.Vector3(x * SCALE, (this.terrain.height(x, z) + above) * SCALE, z * SCALE),
         turn.setFromAxisAngle(up, Math.atan2(fx, fz)),
         new THREE.Vector3(s, s, s).multiplyScalar(i < busy ? 1 : 0),
       );

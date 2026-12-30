@@ -139,15 +139,31 @@ function tower(x: number, z: number, radius: number, floors: number, wall: numbe
 
 const moved = (parts: Geometry[], x: number, z: number, turn = 0): Geometry[] => parts.map(p => p.rotateY(turn).translate(x, 0, z));
 
+/** Whether a house is being built for someone on skis: then the small things at it are smaller, too. */
+let near = false;
+/** Builds a house with small things of real size. The house itself gets smaller later. */
+export function nearby(house: () => Geometry): Geometry {
+  near = true;
+  try {
+    return house();
+  } finally {
+    near = false;
+  }
+}
+/** Makes things smaller around a spot on the floor. */
+const smaller = (parts: Geometry[], size: number, x: number, y: number, z: number): Geometry[] => parts.map(p => p.translate(-x, -y, -z).scale(size, size, size).translate(x, y, z));
+
 /** A wooden deck with tables and parasols. */
 function terrace(w: number, d: number, z: number, parasol: number): Geometry[] {
   const parts = [box(w, 0.17, d, 0, -0.07, z, WOOD)];
-  for (const x of [-w * 0.3, 0, w * 0.3]) {
-    parts.push(
-      box(0.05, 0.004, 0.05, x, 0.045, z, DARK_WOOD),
-      box(0.006, 0.12, 0.006, x, 0.07, z, STONE),
-      painted(new THREE.ConeGeometry(0.052, 0.03, 8).translate(x, 0.14, z), parasol),
-    );
+  const spots = near ? [-0.38, -0.19, 0, 0.19, 0.38].flatMap((f, i) => [[f * w, z + (i % 2 ? d * 0.22 : -d * 0.12)]]) : [-0.3, 0, 0.3].map(f => [f * w, z]);
+  for (const [x, at] of spots) {
+    const table = [
+      box(0.05, 0.004, 0.05, x, 0.045, at, DARK_WOOD),
+      box(0.006, 0.12, 0.006, x, 0.07, at, STONE),
+      painted(new THREE.ConeGeometry(0.052, 0.03, 8).translate(x, 0.14, at), parasol),
+    ];
+    parts.push(...(near ? smaller(table, 0.5, x, 0.014, at) : table));
   }
   return parts;
 }
@@ -163,7 +179,10 @@ const SHINGLE = 0x7a5238;
 
 /** Skis leaning against a wall. */
 const skis = (x: number, z: number): Geometry[] =>
-  [0x2f7de1, 0xe0402f, 0x35a853, 0xf2c200, 0x8d5fb0].map((hex, i) => painted(new THREE.BoxGeometry(0.01, 0.1, 0.004).rotateX(-0.2).translate(x + i * 0.017, 0.048, z), hex));
+  [0x2f7de1, 0xe0402f, 0x35a853, 0xf2c200, 0x8d5fb0].flatMap((hex, i) => {
+    const ski = [painted(new THREE.BoxGeometry(0.01, 0.1, 0.004).rotateX(-0.2).translate(x + i * 0.017, 0.048, z), hex)];
+    return near ? smaller(ski, 0.36, x + i * 0.008, 0, z - 0.012) : ski;
+  });
 
 /** Houses side by side, each in its own color. */
 const row = (walls: number[], floors: number, roofs: number[], w = 0.13): Geometry[] =>

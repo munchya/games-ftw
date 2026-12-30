@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Resort } from '../sim/resort';
 import { along, type PathPoint } from '../sim/slope';
 import type { Terrain } from '../sim/terrain';
+import { isClose, REAL } from './closeup';
 import { onGround, strip } from './strips';
 import { box, dispose, GLASS, merged, painted, SCALE, toy } from './world';
 import { mark } from './solids';
@@ -122,7 +123,8 @@ export class TravelView {
   update(time: number, size: number): void {
     const { resort } = this;
     const { road, rail, contracts } = resort;
-    const big = Math.min(1.8, size);
+    const big = isClose(size) ? REAL.car : Math.min(1.8, size);
+    const above = isClose(size) ? 0.25 : 1.5;
 
     const length = road[road.length - 1].at;
     const running = contracts.bus * 2;
@@ -131,7 +133,7 @@ export class TravelView {
       if (!mesh.visible) return;
       const climbing = i % 2 === 0;
       const covered = (time * 52 + (i * length) / BUSES) % length;
-      this.place(mesh, road, climbing ? length - covered : covered, climbing ? -1 : 1, 3.6, 1.5);
+      this.place(mesh, road, climbing ? length - covered : covered, climbing ? -1 : 1, 3.6, above);
       mesh.scale.setScalar(big);
     });
 
@@ -139,7 +141,7 @@ export class TravelView {
     this.skiBuses.forEach((mesh, i) => {
       mesh.visible = i < driving.length;
       if (!mesh.visible) return;
-      this.place(mesh, driving[i].path, driving[i].at, 1, 2.6, 1.5);
+      this.place(mesh, driving[i].path, driving[i].at, 1, 2.6, above);
       mesh.scale.setScalar(big * 1.15);
     });
 

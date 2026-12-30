@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Night } from '../sim/night';
 import { along } from '../sim/slope';
 import type { Terrain } from '../sim/terrain';
+import { isClose, REAL } from './closeup';
 import { groomer } from './houses';
 import { SCALE, toy } from './world';
 import { mark } from './solids';
@@ -56,7 +57,7 @@ export class GroomerViews {
       const [x, z] = [p.x + fz * side, p.z - fx * side];
       const pitch = Math.atan2(terrain.height(a.x, a.z) - terrain.height(b.x, b.z), run);
       turn.setFromEuler(euler.set(pitch, Math.atan2(fx, fz), 0));
-      matrix.compose(new THREE.Vector3(x * SCALE, (terrain.height(x, z) + 1.6) * SCALE, z * SCALE), turn, new THREE.Vector3(1, 1, 1).multiplyScalar(size * 1.2));
+      matrix.compose(new THREE.Vector3(x * SCALE, (terrain.height(x, z) + (isClose(size) ? 0.25 : 1.6)) * SCALE, z * SCALE), turn, new THREE.Vector3(1, 1, 1).multiplyScalar(1.2 * (isClose(size) ? REAL.car : size)));
       this.machines.setMatrixAt(i, matrix);
       this.beams.setMatrixAt(i, matrix);
     });

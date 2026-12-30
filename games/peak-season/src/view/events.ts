@@ -5,6 +5,7 @@ import { type Course, courseOn, frame, type InTheWay } from '../sim/race';
 import { climb, unbuilt } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
+import { gather, REAL, type Spot } from './closeup';
 import { CourseView } from './course';
 import { Helicopter } from './machines';
 import { People } from './people';
@@ -81,7 +82,7 @@ export class EventView {
     const mesh = new THREE.Mesh(geometry, toy);
     mesh.position.set(x * SCALE, this.resort.terrain.height(x, z) * SCALE, z * SCALE);
     mesh.rotation.y = turn;
-    mesh.scale.setScalar(size);
+    mesh.scale.setScalar(this.skier ? size * REAL.thing : size);
     mesh.castShadow = true;
     this.things.add(mesh);
   }
@@ -114,7 +115,9 @@ export class EventView {
         const turn = Math.atan2(village.x - at.x, village.z - at.z);
         const [fx, fz] = [Math.sin(turn), Math.cos(turn)];
         const back = { x: at.x - fx * 12, z: at.z - fz * 12 };
-        this.stand(stage(), back, turn, 1.15);
+        // For someone on skis the stage is smaller, and everybody stands closer to it.
+        const spots: Spot[] = skier ? [{ at, reach: 40 }] : [];
+        this.stand(stage(), gather(back, spots), turn, 1.15);
         this.light.position.set((at.x - fx * 4) * SCALE, (terrain.height(at.x, at.z) + 22) * SCALE, (at.z - fz * 4) * SCALE);
         for (let i = 0; i < 64; i++) {
           const [row, col] = [Math.floor(i / 11), (i % 11) - 5];
@@ -123,6 +126,7 @@ export class EventView {
         }
         // The band.
         for (const side of [-7, 0, 7]) this.fans.push({ x: back.x + fz * side, z: back.z - fx * side, face: turn });
+        this.fans = this.fans.map(fan => gather(fan, spots));
         this.spots = [at, back];
       }
     }

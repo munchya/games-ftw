@@ -4,8 +4,9 @@ import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
 import { carAt, roomOf, Townlife } from '../sim/townlife';
 import type { Hovered } from '../ui/peek';
+import { gather, isClose, REAL, type Spot, spotsOf } from './closeup';
 import { car, lamp, MEETING, PROPS } from './houses';
-import { flicker, glowing, iceHeight, type NightlifeView, pool, stallsOf, tilt } from './nightlife';
+import { flicker, glowing, ICE_LOW, iceHeight, type NightlifeView, pool, stallsOf, tilt } from './nightlife';
 import { People } from './people';
 import type { VillageView } from './village';
 import { dispose, SCALE, toy } from './world';
@@ -25,6 +26,9 @@ export class TownlifeView {
   private flames: THREE.InstancedMesh | null = null;
   private fires: Point[] = [];
   private shown = '';
+  private close = false;
+  private lamps: Point[] = [];
+  private gathered: Spot[] = [];
   private time: number | null = null;
   /** Where locals are now. */
   private out: Point[] = [];
@@ -49,23 +53,38 @@ export class TownlifeView {
     const { life, resort } = this;
     if (!life) return;
     life.sync(resort, this.nightlife.places, village.standing);
-    const lamps = life.lampsFor(resort);
-    const key = JSON.stringify([life.open.map(m => m.at), lamps.length]);
+    this.lamps = life.lampsFor(resort);
+    const key = JSON.stringify([life.open.map(m => m.at), this.lamps.length]);
     if (key === this.shown) return;
     this.shown = key;
+    this.build(life);
+  }
+
+  /** For someone on skis everything has its real size. */
+  closeUp(on: boolean): void {
+    if (on === this.close) return;
+    this.close = on;
+    if (this.life) this.build(this.life);
+  }
+
+  private build(life: Townlife): void {
+    const { resort, lamps, close } = this;
+    const real = close ? REAL.thing : 1;
+    this.gathered = close ? life.open.flatMap(spotsOf) : [];
     dispose(this.things);
     this.things = new THREE.Group();
     this.group.add(this.things);
     const { terrain } = resort;
     const up = new THREE.Vector3(0, 1, 0);
-    const many = (geometry: THREE.BufferGeometry, list: { at: Point; turn?: number; height?: number }[], size = 1, material: THREE.Material = toy): THREE.InstancedMesh => {
+    const many = (geometry: THREE.BufferGeometry, list: { at: Point; turn?: number; height?: number }[], size = 1, material: THREE.Material = toy, tall = real): THREE.InstancedMesh => {
+      const across = tall === real ? real : 1;
       const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, list.length));
       mesh.count = list.length;
       mesh.frustumCulled = false;
       mesh.castShadow = mesh.receiveShadow = material === toy;
       const matrix = new THREE.Matrix4();
       list.forEach(({ at, turn = 0, height = terrain.height(at.x, at.z) }, i) =>
-        mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(at.x, height, at.z).multiplyScalar(SCALE), new THREE.Quaternion().setFromAxisAngle(up, turn), new THREE.Vector3(size, size, size))),
+        mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(at.x, height, at.z).multiplyScalar(SCALE), new THREE.Quaternion().setFromAxisAngle(up, turn), new THREE.Vector3(size * across, size * tall, size * across))),
       );
       this.things.add(mesh);
       return mesh;
@@ -76,11 +95,11 @@ export class TownlifeView {
     this.fires = fires.map(m => m.at);
     this.flames = many(MEETING.flame(), fires);
     this.flames.castShadow = false;
-    const stalls = markets.flatMap(m => stallsOf(m).map(at => ({ at, turn: m.turn })));
+    const stalls = markets.flatMap(m => stallsOf(m).map(at => ({ at: gather(at, this.gathered), turn: m.turn })));
     for (const style of [0, 1, 2]) many(MEETING.stall(style), stalls.filter((_, i) => i % 3 === style), 1.25);
-    many(MEETING.rink(ICE.x * SCALE, ICE.z * SCALE), rinks.map(m => ({ ...m, height: iceHeight(terrain, m) })));
-    many(MEETING.table(), [...tables, ...markets].flatMap(m => m.tables.map(at => ({ at }))));
-    many(MEETING.stool(), tables.flatMap(m => m.seats.map(at => ({ at }))));
+    many(MEETING.rink(ICE.x * SCALE, ICE.z * SCALE), rinks.map(m => ({ ...m, height: iceHeight(terrain, m) })), 1, toy, close ? ICE_LOW : 1);
+    many(MEETING.table(), [...tables, ...markets].flatMap(m => m.tables.map(at => ({ at: gather(at, this.gathered) }))));
+    many(MEETING.stool(), tables.flatMap(m => m.seats.map(at => ({ at: gather(at, this.gathered) }))));
     many(PROPS.snowman(), all('snowman'), 1.2);
     many(lamp(), lamps.map(at => ({ at })), 1.1);
 
@@ -88,7 +107,7 @@ export class TownlifeView {
     const pools = many(pool(), lights, 1, this.glow);
     const matrix = new THREE.Matrix4();
     lights.forEach(({ at, radius }, i) =>
-      pools.setMatrixAt(i, matrix.compose(new THREE.Vector3(at.x, terrain.height(at.x, at.z) + 1.6, at.z).multiplyScalar(SCALE), tilt(terrain, at), new THREE.Vector3(1, 1, 1).multiplyScalar(radius * SCALE))),
+      pools.setMatrixAt(i, matrix.compose(new THREE.Vector3(at.x, terrain.height(at.x, at.z) + (close ? 0.4 : 1.6), at.z).multiplyScalar(SCALE), tilt(terrain, at), new THREE.Vector3(1, 1, 1).multiplyScalar(radius * SCALE))),
     );
     pools.renderOrder = 4;
   }
@@ -123,22 +142,24 @@ export class TownlifeView {
     this.time = time;
     this.out = [];
     people.begin();
+    const gathered = this.close ? [...this.gathered, ...this.nightlife.gathered] : [];
     for (const local of life.locals) {
       const pose = life.poseOf(local);
       if (!pose) continue;
       this.out.push(pose);
-      people.add(terrain, pose, local, time, size);
+      people.add(terrain, gather(pose, gathered), local, time, size);
     }
     people.end();
 
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
-    const s = Math.min(1.6, size);
+    const s = isClose(size) ? REAL.car : Math.min(1.6, size);
+    const [above, real] = isClose(size) ? [0.25, REAL.thing] : [1.4, 1];
     life.cars.forEach((c, i) => {
       const at = carAt(c);
       if (!at) matrix.makeScale(0, 0, 0);
-      else matrix.compose(new THREE.Vector3(at.x, terrain.height(at.x, at.z) + 1.4, at.z).multiplyScalar(SCALE), turn.setFromAxisAngle(up, at.face), new THREE.Vector3(s, s, s));
+      else matrix.compose(new THREE.Vector3(at.x, terrain.height(at.x, at.z) + above, at.z).multiplyScalar(SCALE), turn.setFromAxisAngle(up, at.face), new THREE.Vector3(s, s, s));
       cars.setMatrixAt(i, matrix);
     });
     cars.instanceMatrix.needsUpdate = true;
@@ -147,7 +168,7 @@ export class TownlifeView {
     this.glow.visible = dark > 0.01;
     this.fires.forEach((at, i) => {
       const { across, tall, turn: spin } = flicker(time, i, dark);
-      this.flames!.setMatrixAt(i, matrix.compose(new THREE.Vector3(at.x, terrain.height(at.x, at.z), at.z).multiplyScalar(SCALE), turn.setFromAxisAngle(up, spin), new THREE.Vector3(across, tall, across)));
+      this.flames!.setMatrixAt(i, matrix.compose(new THREE.Vector3(at.x, terrain.height(at.x, at.z), at.z).multiplyScalar(SCALE), turn.setFromAxisAngle(up, spin), new THREE.Vector3(across, tall, across).multiplyScalar(real)));
     });
     if (this.flames) this.flames.instanceMatrix.needsUpdate = true;
   }

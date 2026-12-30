@@ -262,6 +262,7 @@ class Session {
     this.group.add(mark(view.group, 'soft'));
     mountain.resize(TREES);
     this.slopes.closeUp(true, resort.slopes);
+    this.closeUp(true);
     this.trail.closeUp(true);
     this.trail.board = gear === 'board';
     this.marks.show(null, null);
@@ -313,6 +314,12 @@ class Session {
     // Everything on the map moves faster than in real life. Next to a skier that would look wrong.
     loop.speed = 1 / CROWD.timeScale;
     loop.paused = false;
+  }
+
+  /** The village and the lift stations have their real size next to someone on skis. */
+  private closeUp(on: boolean): void {
+    for (const view of [this.village, this.nightlife, this.townlife]) view.closeUp(on);
+    this.lifts.update(this.resort.lifts, on ? CLOSE : 1, 0, 0);
   }
 
   private endContest(): void {
@@ -464,6 +471,7 @@ class Session {
     this.hud.node.hidden = false;
     this.mountain.resize(1);
     this.slopes.closeUp(false, this.resort.slopes);
+    this.closeUp(false);
     this.trail.closeUp(false);
     this.stage.refreshShadows();
     this.stage.ride(null);

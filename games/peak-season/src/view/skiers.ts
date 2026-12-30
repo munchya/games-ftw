@@ -237,7 +237,7 @@ export class SkierViews {
       if (seat) {
         position.copy(seat.at);
         [angle, pitch, roll] = [seat.turn, 0, seat.sway];
-      } else position.set(x * SCALE, (terrain.height(x, z) + 1.8 + air) * SCALE, z * SCALE);
+      } else position.set(x * SCALE, (terrain.height(x, z) + (close ? ABOVE.close + 0.04 : 1.8) + air) * SCALE, z * SCALE);
       this.last.set(guest.id, { x, z, turn: angle });
       // Inside a cabin, a bus or a restaurant.
       if (guest.doing === 'eating' || guest.bus || riding?.lift.type === 'gondola') continue;

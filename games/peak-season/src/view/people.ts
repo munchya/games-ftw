@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Pose } from '../sim/nightlife';
 import type { Terrain } from '../sim/terrain';
 import { grained } from './grain';
-import { iceHeight } from './nightlife';
+import { isClose } from './closeup';
+import { ICE_LOW, iceHeight } from './nightlife';
 import { box, merged, nightGlow, painted, SCALE } from './world';
 
 const COATS = [0x5b7f95, 0x9a5a48, 0x4f7a5b, 0x8a4f7d, 0xc9a86a, 0x3f5a8a, 0xb8434a, 0x6d7480];
@@ -111,7 +112,7 @@ export class People {
       look = Math.sin(beat * 0.6) * 0.45;
       bob = talks * Math.abs(Math.sin(beat * 7)) * (doing === 'sitting' ? 0.0015 : 0.004);
     }
-    const ground = doing === 'skating' && meeting ? iceHeight(terrain, meeting) + 0.6 : terrain.height(pose.x, pose.z) + 0.4;
+    const ground = doing === 'skating' && meeting ? iceHeight(terrain, meeting) + 0.6 * (isClose(size) ? ICE_LOW : 1) : terrain.height(pose.x, pose.z) + (isClose(size) ? 0.2 : 0.4);
     const s = Math.min(1.45, size);
     const big = s * (child ? 0.68 : 0.95 + luck * 0.12);
     // Sitting, the hips are on the stool.
