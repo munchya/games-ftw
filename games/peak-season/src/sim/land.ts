@@ -151,8 +151,8 @@ const WHY: Partial<Record<Ground, string>> = {
 
 const nothing = (): Work => ({ problem: null, forest: 0, scree: 0, roads: 0, streams: 0 });
 
-/** Looks along a line `width` meters wide. `free` meters at its end may pass between houses. */
-export function workAlong(land: Land, path: readonly Point[], width: number, free = 0): Work {
+/** Looks along a line `width` meters wide. `free` meters at its end may pass between houses. On `frozen` lakes there is no water in the way. */
+export function workAlong(land: Land, path: readonly Point[], width: number, free = 0, frozen = false): Work {
   const work = nothing();
   const STEP = 10;
   const total = path.reduce((sum, p, i) => sum + (i ? distance(path[i - 1], p) : 0), 0);
@@ -170,7 +170,7 @@ export function workAlong(land: Land, path: readonly Point[], width: number, fre
       for (const side of [-1, 0, 1]) {
         const q = { x: p.x + (sx * side * width) / 3, z: p.z + (sz * side * width) / 3 };
         const ground = land.at(q);
-        work.problem ??= WHY[ground] ?? null;
+        if (ground !== 'water' || !frozen) work.problem ??= WHY[ground] ?? null;
         const area = ((run / pieces) * width) / 3;
         if (ground === 'forest') work.forest += area;
         if (ground === 'scree') work.scree += area;

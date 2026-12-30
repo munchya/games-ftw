@@ -20,14 +20,16 @@ export const MAX_CLIMB = 6;
 export const JOIN = 60;
 export const VILLAGE_JOIN = 200;
 
-/** Normal slope, snow park with jumps, or sledge run. Powder is open mountain where nobody built anything. */
-export type SlopeUse = 'ski' | 'park' | 'sledge' | 'powder';
+/** Normal slope, snow park with jumps, sledge run or cross-country trail. Powder is open mountain where nobody built anything. */
+export type SlopeUse = 'ski' | 'park' | 'sledge' | 'powder' | 'trail';
 export const USES = {
   ski: { name: 'Ski slope', hint: 'For everyone' },
   park: { name: 'Snow park', hint: 'Jumps and rails, for good skiers' },
   sledge: { name: 'Sledge run', hint: 'Narrow and cheap, for families' },
+  trail: { name: 'Cross-country trail', hint: 'A loop from the village, up and down' },
 } satisfies Partial<Record<SlopeUse, { name: string; hint: string }>>;
-export type BuiltUse = keyof typeof USES;
+/** What a slope down the mountain can be built as. Trails are loops with their own rules. */
+export type BuiltUse = Exclude<keyof typeof USES, 'trail'>;
 export const PARK_COST_PER_METER = 130;
 export const SLEDGE = {
   width: 12,

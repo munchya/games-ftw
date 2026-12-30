@@ -326,7 +326,7 @@ export class Hud {
     this.widthTools.children[0].setAttribute('aria-label', 'Narrower slope');
     this.widthTools.children[2].setAttribute('aria-label', 'Wider slope');
     const kinds = el('div', 'kinds');
-    for (const use of Object.keys(USES) as BuiltUse[]) {
+    for (const use of (Object.keys(USES) as (keyof typeof USES)[]).filter(u => u !== 'trail')) {
       const pick = button('', () => tools.make(use));
       pick.append(photo(use === 'ski' ? 'blue' : use), el('span', '', USES[use].name));
       pick.title = USES[use].hint;
