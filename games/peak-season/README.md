@@ -81,6 +81,7 @@ The game has its own guide for new players: **New here?** on the start screen, a
   park you can go over the jumps and slide along the boxes and rails, but not through their sides. There are eight ways to fall, from sitting down to a somersault with lost skis, depending on the speed and what was hit. The best times are saved with the resort. When a ski race comes to the resort, it can be joined.
 - **Ski & race** in the toolbar (or K) lists everything you can ski: races, the snow park, cross-country trails, or just a run. There are three levels, the
   village cup, the national race and the World Cup. A medal opens the next level, pays prize money and puts you on the podium.
+- On a cross-country trail, a card explains the keys the whole time. What helps right now lights up: which side to tap, when to tuck and when to save energy.
 - Your best run comes along as a see-through skier, or a rival does if you have no time yet. At each gate, green or red shows how far
   ahead or behind you are.
 - In a snow park, jumps are for tricks: ← → spin, ↓ and ↑ flip, Space grabs. Let go before you land. Tricks in a row count for
