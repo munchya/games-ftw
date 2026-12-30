@@ -154,7 +154,7 @@ export class Sound {
   surround(levels: Surroundings, bright: boolean): void {
     const { ctx } = this;
     if (!ctx || ctx.state !== 'running') return;
-    const most: Required<Surroundings> = { wind: 0.5, skis: 0.1, lifts: 0.12, village: 0.2, groomers: 0.16, edges: 0.34, rush: 0.42 };
+    const most: Required<Surroundings> = { wind: 0.35, skis: 0.07, lifts: 0.12, village: 0.2, groomers: 0.16, edges: 0.24, rush: 0.3 };
     for (const [name, gain] of this.beds) gain.gain.setTargetAtTime(Math.min(1, Math.max(0, levels[name] ?? 0)) * most[name], ctx.currentTime, name === 'edges' ? 0.06 : 0.35);
     const now = ctx.currentTime;
     if (levels.village > 0.45 && now > this.nextBell) {
