@@ -66,11 +66,11 @@ export const STRIDE = {
   /** Seconds in which a stroke gives its speed. */
   drive: 0.26,
   /** Meters per second that a stroke gives, times the speed it is made at: legs work as hard uphill as on the flat. Slower than `least` it gives no more. */
-  power: { stride: 2.75, pole: 2.8 },
+  power: { stride: 2.95, pole: 2.8 },
   least: 1.1,
   /** Which part of that is left when it comes too early, and with no energy. Below `tired` it gets less and less. */
   early: 1 / 3,
-  empty: 0.62,
+  empty: 0.75,
   tired: 0.25,
   /** Energy for one stroke on the flat, how much more it takes for each meter that a meter of trail climbs, and for one that comes too early. */
   cost: { stride: 0.0032, pole: 0.0075, climb: 10, early: 2 },

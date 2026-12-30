@@ -1,3 +1,4 @@
+import type { Tune } from '../data/race';
 import { RIDE, SURFACES } from '../data/ride';
 import { TRICKS } from '../data/tricks';
 import { closest } from './network';
@@ -114,19 +115,6 @@ export function rideWorld(resort: Resort, solid: RideWorld['obstacle'], kickers:
       return ahead > -TRICKS.catch.from && ahead < 9 && Math.abs(aside) < RIDE.jumpWidth / 2;
     }) ?? null,
   };
-}
-
-/** How a pair of skis differs from the usual ones. */
-export interface Tune {
-  turn: number;
-  drag: number;
-  edging: number;
-  /** Sledges have no edges to carve with. */
-  carves?: boolean;
-  /** Cross-country skis: nothing pushes but the skier, and they hold instead of sliding backwards. */
-  own?: boolean;
-  /** Meters per second squared, if it is not the one that makes slopes exciting. */
-  gravity?: number;
 }
 
 /** Pushing off at the start of a race. */

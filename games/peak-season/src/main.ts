@@ -286,7 +286,7 @@ class Session {
       const other = close.people.find(o => distance(o, p) < RIDE.person);
       return other ? { x: other.x, z: other.z, r: RIDE.person + 0.3, person: other.id } : null;
     };
-    const course = kind ? courseOn(slope, kind, towers) : null;
+    const course = kind === 'slalom' || kind === 'downhill' ? courseOn(slope, kind, towers) : null;
     if (this.events.sync()) this.version = -1;
     this.slopes.update(0, CLOSE, false, this.night.dark);
     this.trails.update(0, CLOSE, false, this.night.dark);
@@ -297,7 +297,7 @@ class Session {
       for (const pole of gates.gates) mark(pole, 'soft');
       this.group.add(gates.group);
     }
-    const crew = gates?.house.people.map(({ matrix }) => ({ x: matrix.elements[12] / SCALE, z: matrix.elements[14] / SCALE, r: RIDE.person })) ?? [];
+    const crew = gates?.house?.people.map(({ matrix }) => ({ x: matrix.elements[12] / SCALE, z: matrix.elements[14] / SCALE, r: RIDE.person })) ?? [];
     const plain = rideWorld(resort, p => someone(p) ?? crew.find(c => distance(c, p) < c.r) ?? mountain.obstacle(p) ?? this.solids.hit(p), kickers);
     const hill = course && startHill(course, resort.terrain);
     const world = hill ? { ...plain, ramp: (p: Point) => Math.max(plain.ramp(p), hill(p)) } : plain;
@@ -536,11 +536,11 @@ class Session {
       contest.pressed = false;
       push = contest.start.step(seconds, holds) ?? push;
       if (push) sound.cue(contest.start.pushes === 1 ? 'kick' : 'pole');
-      if (contest.start.left) contest.view.house.leave();
+      if (contest.start.left) contest.view.house?.leave();
     } else contest?.start.wait(seconds, holds);
     // The poles have both hands until the start is over.
     if (contest && !contest.start.over) input.tuck = false;
-    contest?.view.house.show(contest.wait);
+    contest?.view.house?.show(contest.wait);
     panel.start(contest?.start ?? null, contest?.wait ?? 0, push);
     const waiting = contest !== null && !contest.start.left;
     this.solids.look(ride);
@@ -593,7 +593,7 @@ class Session {
     view.update(ride, seconds, dark, () => {
       party?.add(view.riders);
       this.skiers.update(resort, this.lifts, close.clock, CLOSE, close);
-      for (const { matrix, stance, clothes } of contest?.view.house.people ?? []) view.riders.add(matrix, { ...stance, time: close.clock }, clothes);
+      for (const { matrix, stance, clothes } of contest?.view.house?.people ?? []) view.riders.add(matrix, { ...stance, time: close.clock }, clothes);
     });
     const from = view.camera(ride, seconds);
     this.stage.ride(party?.camera() ?? from);

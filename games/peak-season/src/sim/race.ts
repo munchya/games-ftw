@@ -1,10 +1,11 @@
 import { seeded } from '../../../shared/random';
-import { BRUSH, FINISH, type LevelName, LEVELS, PACES as FIELD, RACES, type RaceKind, START } from '../data/race';
+import { BRUSH, DISTANCE, FINISH, type LevelName, LEVELS, PACES as FIELD, RACE_KINDS, RACES, type RaceKind, type SlopeRace, START, type TrailRace } from '../data/race';
 import { closest } from './network';
 import { type Input, Ride, type RideWorld } from './ride';
-import type { SlopeState } from './resort';
+import type { SlopeState, TrailState } from './resort';
 import { along, type PathPoint } from './slope';
 import { Start } from './start';
+import { pace as skier, Strider } from './stride';
 import type { Point, Terrain } from './terrain';
 import { Recorder, type Track } from './track';
 
@@ -49,7 +50,7 @@ export interface Course {
   line(at: number): number;
 }
 
-export const raceable = (slope: Pick<SlopeState, 'length' | 'use'>, kind: RaceKind): boolean => slope.use === 'ski' && slope.length >= RACES[kind].least;
+export const raceable = (slope: Pick<SlopeState, 'length' | 'use'>, kind: RaceKind): boolean => slope.use === ((RACE_KINDS as readonly RaceKind[]).includes(kind) ? 'ski' : 'trail') && slope.length >= RACES[kind].least;
 
 /** Meters that a course keeps away from towers of lifts, and along the slope how far gates move for one. */
 const CLEAR = { slalom: { away: 4.6, reach: 110, tight: 24 }, downhill: { away: 9.5, reach: 230, tight: 100 } };
@@ -60,7 +61,7 @@ export interface InTheWay extends Point {
 }
 
 /** The same slope always gets the same course. `towers` are what stands in the way. */
-export function courseOn(slope: Pick<SlopeState, 'id' | 'path' | 'length' | 'width'>, kind: RaceKind, towers: readonly InTheWay[] = []): Course {
+export function courseOn(slope: Pick<SlopeState, 'id' | 'path' | 'length' | 'width'>, kind: SlopeRace, towers: readonly InTheWay[] = []): Course {
   const { path, length, width } = slope;
   const { gap, aside, width: wide, most } = RACES[kind];
   const random = seeded(slope.id * 31 + Math.round(length) + (kind === 'slalom' ? 7 : 0));
@@ -126,6 +127,25 @@ export function courseOn(slope: Pick<SlopeState, 'id' | 'path' | 'length' | 'wid
   return { kind, path, start, finish, gates, line };
 }
 
+/** Meters that skiers may glide on after the finish of a trail. */
+const OUT = 200;
+/** A race on a trail: its laps one after the other. A sprint is the last part of one lap. */
+export function trailCourse({ path, length }: Pick<TrailState, 'path' | 'length'>, kind: TrailRace): Course {
+  const { most, gap, width } = RACES[kind];
+  const laps = kind === 'sprint' ? 1 : Math.ceil(DISTANCE / length);
+  const finish = laps * length;
+  const start = kind === 'sprint' ? Math.max(0, length - most) : 0;
+  const pieces = path.length - 1;
+  const all = laps * pieces + Math.min(pieces, Math.ceil(OUT / path[1].at));
+  // The last point of a lap is the first one of the next.
+  const way = Array.from({ length: all + 1 }, (_, i) => ({ ...path[i % pieces], at: Math.floor(i / pieces) * length + path[i % pieces].at }));
+  const gates: Gate[] = [];
+  const add = (at: number, finish = false) => gates.push({ ...frame(way, at), at, from: -width / 2, to: width / 2, poles: [], side: 0, color: 'red', finish });
+  for (let at = start + gap[0]; at < finish - gap[0] / 4; at += gap[0]) add(at);
+  add(finish, true);
+  return { kind, path: way, start, finish, gates, line: () => 0 };
+}
+
 /** The spot on a course a bit to the right of the middle. */
 export function spotOn(path: PathPoint[], at: number, aside: number): Frame {
   const f = frame(path, at);
@@ -179,12 +199,16 @@ export class Race {
   /** The poles touched since somebody last asked. */
   touched: { gate: number; pole: number }[] = [];
   private last: Point;
+  private was: number;
 
   constructor(
     readonly course: Course,
     start: Point,
+    /** Meters along the course, from someone who knows. The closest point says little on a trail that comes past the same place again. */
+    private readonly progress: (() => number) | null = null,
   ) {
     this.last = { x: start.x, z: start.z };
+    this.was = progress?.() ?? 0;
   }
 
   /** Call after each small step of the skier. */
@@ -199,7 +223,13 @@ export class Race {
     const near = Math.hypot(x - gate.x, z - gate.z) < 45;
     let f = 1;
     let good = false;
-    if (near && before < 0 && after >= 0) {
+    if (this.progress) {
+      const [from, to] = [this.was, this.progress()];
+      this.was = to;
+      if (to < gate.at) return;
+      f = to > from ? Math.max(0, (gate.at - from) / (to - from)) : 1;
+      good = true;
+    } else if (near && before < 0 && after >= 0) {
       f = before / (before - after);
       const [px, pz] = [last.x + (x - last.x) * f - gate.x, last.z + (z - last.z) * f - gate.z];
       const aside = px * gate.rx + pz * gate.rz;
@@ -242,10 +272,11 @@ export function pilot(ride: Ride, { path, line, finish, kind }: Course, pace: nu
   return { steer: Math.max(-1, Math.min(1, -off * 5)), tuck: speed < pace && Math.abs(off) < 0.12, brake: speed > pace, jump: false };
 }
 
-const PACES: Record<RaceKind, number[]> = { slalom: [24, 17, 12, 9.5], downhill: [60, 32, 24, 17] };
+const PACES: Record<SlopeRace, number[]> = { slalom: [24, 17, 12, 9.5], downhill: [60, 32, 24, 17] };
 /** The fastest clean run of the computer, which the others are measured by. Null if even it can't get down. */
 export function cleanRun(course: Course, world: RideWorld): Track | null {
   const step = 1 / 60;
+  if (course.kind === 'sprint' || course.kind === 'distance') return cleanLap(course, world);
   for (const pace of PACES[course.kind]) {
     const ride = new Ride(world, ...gridOf(course), RACES[course.kind].skis);
     const race = new Race(course, ride);
@@ -263,6 +294,21 @@ export function cleanRun(course: Course, world: RideWorld): Track | null {
     if (race.done && race.missed === null) return film.done(ride, race.time, race.passed);
   }
   return null;
+}
+/** The same on a trail, where the computer moves in rhythm. */
+export function cleanLap(course: Course, world: RideWorld): Track | null {
+  const step = 1 / 60;
+  const ride = new Ride(world, ...gridOf(course), RACES[course.kind].skis);
+  const strider = new Strider(ride, course.path, course.start);
+  const race = new Race(course, ride, () => strider.at);
+  const film = new Recorder(course.kind === 'distance' ? 4 : undefined);
+  while (!race.done) {
+    if (ride.time > 3600) return null;
+    strider.step(skier(strider), step);
+    race.step(ride, step);
+    film.note(ride, race.time);
+  }
+  return film.done(ride, race.time, race.passed);
 }
 export const clean = (course: Course, world: RideWorld): number | null => cleanRun(course, world)?.time ?? null;
 

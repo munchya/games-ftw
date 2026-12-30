@@ -1,6 +1,6 @@
 import type { Ride } from './ride';
 
-/** Samples each second, and numbers in each of them. */
+/** Samples each second, if a track does not say otherwise, and numbers in each of them. */
 const RATE = 8;
 const EACH = 6;
 
@@ -12,6 +12,8 @@ export interface Track {
   gates: number[];
   /** For each moment: east, south, height, heading, edge, and how low they are; 2 more in the air. */
   spots: number[];
+  /** Samples each second. Long races have fewer, or they would fill the storage. */
+  rate?: number;
 }
 
 export interface Seen {
@@ -30,9 +32,11 @@ const short = (n: number, part: number): number => Math.round(n * part) / part;
 export class Recorder {
   private readonly spots: number[] = [];
 
+  constructor(private readonly rate = RATE) {}
+
   /** `time` is the time of the race, which stands still until the start. */
   note(ride: Ride, time: number): void {
-    if (time * RATE < this.spots.length / EACH) return;
+    if (time * this.rate < this.spots.length / EACH) return;
     this.add(ride);
   }
   private add({ x, z, y, heading, edge, tucked, air, fallen }: Ride): void {
@@ -40,17 +44,17 @@ export class Recorder {
   }
   done(ride: Ride, time: number, gates: readonly number[]): Track {
     this.add(ride);
-    return { time, gates: gates.map(t => short(t, 1000)), spots: this.spots };
+    return { time, gates: gates.map(t => short(t, 1000)), spots: this.spots, ...(this.rate === RATE ? {} : { rate: this.rate }) };
   }
 }
 
 /** Where they were at a moment. `total` stretches or shortens the whole run to another time. */
-export function trackAt({ time, spots }: Track, at: number, total = time): Seen {
+export function trackAt({ time, spots, rate = RATE }: Track, at: number, total = time): Seen {
   const last = spots.length / EACH - 1;
-  const place = Math.min(last, Math.max(0, ((at * time) / total) * RATE));
+  const place = Math.min(last, Math.max(0, ((at * time) / total) * rate));
   const i = Math.min(Math.max(0, last - 1), Math.floor(place));
   // The last stretch is shorter than the others.
-  const f = i === last - 1 ? Math.min(1, (place - i) / Math.max(0.05, time * RATE - i)) : place - i;
+  const f = i === last - 1 ? Math.min(1, (place - i) / Math.max(0.05, time * rate - i)) : place - i;
   const [a, b] = [spots.slice(i * EACH, i * EACH + EACH), spots.slice(Math.min(last, i + 1) * EACH, (Math.min(last, i + 1) + 1) * EACH)];
   const mix = (k: number) => a[k] + (b[k] - a[k]) * f;
   const turn = Math.atan2(Math.sin(b[3] - a[3]), Math.cos(b[3] - a[3]));
@@ -59,6 +63,6 @@ export function trackAt({ time, spots }: Track, at: number, total = time): Seen 
 
 /** Whether something read from storage is a track. */
 export const isTrack = (t: unknown): t is Track => {
-  const { time, gates, spots } = (t ?? {}) as Partial<Track>;
-  return Number.isFinite(time) && Array.isArray(gates) && Array.isArray(spots) && spots.length >= EACH * 2 && spots.length % EACH === 0 && spots.every(Number.isFinite) && gates.every(Number.isFinite);
+  const { time, gates, spots, rate = RATE } = (t ?? {}) as Partial<Track>;
+  return Number.isFinite(rate) && rate > 0 && Number.isFinite(time) && Array.isArray(gates) && Array.isArray(spots) && spots.length >= EACH * 2 && spots.length % EACH === 0 && spots.every(Number.isFinite) && gates.every(Number.isFinite);
 };

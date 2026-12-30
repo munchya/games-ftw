@@ -39,7 +39,8 @@ interface Pole {
 export class CourseView {
   readonly group = new THREE.Group();
   private readonly poles: Pole[][] = [];
-  readonly house: StartHouse;
+  /** Where racers wait. Trails only have a line on the snow. */
+  readonly house: StartHouse | null;
   /** The poles, which bend when a racer hits them. */
   readonly gates: THREE.InstancedMesh[] = [];
   private readonly own: { dispose(): void }[] = [];
@@ -53,8 +54,12 @@ export class CourseView {
     this.stand();
     this.paint();
     this.arch();
-    this.house = new StartHouse(terrain, course, close);
-    this.group.add(this.house.group);
+    this.house = this.trail ? null : new StartHouse(terrain, course, close);
+    if (this.house) this.group.add(this.house.group);
+  }
+
+  private get trail(): boolean {
+    return this.course.kind === 'sprint' || this.course.kind === 'distance';
   }
 
   private point(at: number, aside: number, above = 0): THREE.Vector3 {
@@ -105,7 +110,7 @@ export class CourseView {
   }
 
   update(seconds: number): void {
-    this.house.update(seconds);
+    this.house?.update(seconds);
     for (const gate of this.poles) {
       for (const pole of gate) {
         if (pole.hit >= SWING) continue;
@@ -146,13 +151,15 @@ export class CourseView {
       }
     };
     const dye = new THREE.Color(0x1746c8);
-    band(course.line, close ? (down ? 0.32 : 0.22) : down ? 2 : 1.1, 0.72, dye);
+    // Trails have their tracks to follow.
+    const shown = this.trail ? [] : course.gates;
+    if (!this.trail) band(course.line, close ? (down ? 0.32 : 0.22) : down ? 2 : 1.1, 0.72, dye);
     if (down) {
       const half = (course.gates[0].to - course.gates[0].from) / 2;
       for (const side of [-1, 1]) band(at => course.line(at) + side * half, close ? 0.2 : 0.9, 0.42, dye);
     }
     const size = (down ? 1.35 : 0.5) * (close ? 1 : 3.2);
-    course.gates.forEach((gate, i) => {
+    shown.forEach((gate, i) => {
       const last = i ? course.gates[i - 1].at : course.start;
       const tone = new THREE.Color(gate.finish || gate.color === 'red' ? RED : BLUE);
       // Three arrowheads one behind the other, leading into the gate.
@@ -165,14 +172,18 @@ export class CourseView {
       }
     });
     const end = course.gates[course.gates.length - 1];
-    const red = new THREE.Color(RED);
     const long = close ? 0.35 : 2;
-    for (let i = 0; i <= 12; i++) {
-      const aside = end.from + ((end.to - end.from) * i) / 12;
-      const n = add(this.point(end.at - long, aside, above + 0.02), red, 0.92);
-      add(this.point(end.at + long, aside, above + 0.02), red, 0.92);
-      if (i) index.push(n - 2, n, n - 1, n - 1, n, n + 1);
-    }
+    const across = (at: number, tone: THREE.Color) => {
+      for (let i = 0; i <= 12; i++) {
+        const aside = end.from + ((end.to - end.from) * i) / 12;
+        const n = add(this.point(at - long, aside, above + 0.02), tone, 0.92);
+        add(this.point(at + long, aside, above + 0.02), tone, 0.92);
+        if (i) index.push(n - 2, n, n - 1, n - 1, n, n + 1);
+      }
+    };
+    across(end.at, new THREE.Color(RED));
+    // Laps start at the finish, a sprint on a long trail does not.
+    if (this.trail && course.start > 0) across(course.start, dye);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(position.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
@@ -223,7 +234,7 @@ export class CourseView {
   }
 
   end(): void {
-    this.house.end();
+    this.house?.end();
     dispose(this.group);
     for (const thing of this.own) thing.dispose();
   }

@@ -1,9 +1,28 @@
-export type RaceKind = 'slalom' | 'downhill';
+import { STRIDE, TRAIL } from './trail';
+
+/** Races down a slope, and races on a cross-country trail. */
+export type SlopeRace = 'slalom' | 'downhill';
+export type TrailRace = 'sprint' | 'distance';
+export type RaceKind = SlopeRace | TrailRace;
+
+/** How a pair of skis differs from the usual ones. */
+export interface Tune {
+  /** How fast they turn, how much the air holds them back, and how slowly they get on their edges. */
+  turn: number;
+  drag: number;
+  edging: number;
+  /** Sledges and cross-country skis have no edges to carve with. */
+  carves?: boolean;
+  /** Cross-country skis: nothing pushes but the skier, and they hold instead of sliding backwards. */
+  own?: boolean;
+  /** Meters per second squared, if it is not the one that makes slopes exciting. */
+  gravity?: number;
+}
 
 export interface RaceSpec {
   name: string;
   hint: string;
-  /** Meters of slope it needs, and how much of a longer one it uses: always the lowest part. */
+  /** Meters of slope or trail it needs, and how much of a longer one it uses: always the last part. */
   least: number;
   most: number;
   /** Meters along the slope between two gates. */
@@ -12,8 +31,8 @@ export interface RaceSpec {
   width: number;
   /** Meters that the gates stand to the sides of the middle. */
   aside: [number, number];
-  /** How the skis for it differ from the usual ones: how fast they turn, how much the air holds them back, and how long they are in meters. */
-  skis: { turn: number; drag: number; edging: number; length: number };
+  /** The skis for it, and how long they are in meters. */
+  skis: Tune & { length: number };
 }
 
 /** Sizes of gates follow the rules of the International Ski Federation; there is more room between them, to leave time to react. */
@@ -26,8 +45,19 @@ export const RACES: Record<RaceKind, RaceSpec> = {
     name: 'Downhill', hint: 'As fast as you dare, between pairs of red panels', least: 600, most: 4500, gap: [85, 115], width: 10, aside: [2, 8],
     skis: { turn: 1, drag: 0.98, edging: 1.1, length: 2.15 },
   },
+  sprint: {
+    name: 'Sprint', hint: 'One fast lap, all out', least: TRAIL.least, most: 1200, gap: [250, 250], width: TRAIL.width, aside: [0, 0],
+    skis: { ...STRIDE.skis, length: 2 },
+  },
+  distance: {
+    name: 'Distance', hint: 'Several laps. Save some energy for the last climb', least: TRAIL.least, most: Infinity, gap: [250, 250], width: TRAIL.width, aside: [0, 0],
+    skis: { ...STRIDE.skis, length: 2 },
+  },
 };
-export const RACE_KINDS = Object.keys(RACES) as RaceKind[];
+export const RACE_KINDS: readonly SlopeRace[] = ['slalom', 'downhill'];
+export const TRAIL_KINDS = ['sprint', 'distance'] as const;
+/** A distance race has as many laps as it takes to ski this many meters. */
+export const DISTANCE = 3000;
 
 /** Seconds from the first beep to the start. */
 export const COUNTDOWN = 3;
@@ -64,7 +94,7 @@ export const START = {
   foot: 4.6,
 };
 /** Meters from the middle to the poles at the finish. */
-export const FINISH = { slalom: 5.5, downhill: 8 };
+export const FINISH: Record<RaceKind, number> = { slalom: 5.5, downhill: 8, sprint: TRAIL.width / 2, distance: TRAIL.width / 2 };
 /** Meters from the feet to a pole that the body still brushes. */
 export const BRUSH = 0.95;
 
@@ -83,15 +113,15 @@ export interface RaceLevel {
 }
 export const LEVELS: Record<LevelName, RaceLevel> = {
   village: {
-    name: 'Village cup', hint: 'Bakers, teachers and ski instructors. A medal here opens the national race.', pace: { slalom: 1.2, downhill: 1.2 }, prizes: [25_000, 15_000, 8_000],
+    name: 'Village cup', hint: 'Bakers, teachers and ski instructors. A medal here opens the national race.', pace: { slalom: 1.2, downhill: 1.2, sprint: 1.2, distance: 1.2 }, prizes: [25_000, 15_000, 8_000],
     racers: [['The ski teacher', ''], ['The postie', ''], ['The baker', ''], ['The groomer driver', ''], ['The hotel cook', ''], ['The lift engineer', ''], ['The doctor', ''], ['The music teacher', ''], ['The mayor', '']],
   },
   national: {
-    name: 'National race', hint: 'The best of the country. A medal here opens the World Cup.', pace: { slalom: 1.08, downhill: 1.08 }, prizes: [80_000, 45_000, 25_000],
+    name: 'National race', hint: 'The best of the country. A medal here opens the World Cup.', pace: { slalom: 1.08, downhill: 1.08, sprint: 1.08, distance: 1.08 }, prizes: [80_000, 45_000, 25_000],
     racers: [['N. Keller', ''], ['V. Marin', ''], ['S. Oberhofer', ''], ['D. Lazić', ''], ['R. Bonvin', ''], ['H. Mori', ''], ['F. Egger', ''], ['T. Vidmar', ''], ['C. Moretti', '']],
   },
   world: {
-    name: 'World Cup', hint: 'The fastest racers there are.', pace: { slalom: 1, downhill: 0.975 }, prizes: [250_000, 140_000, 80_000],
+    name: 'World Cup', hint: 'The fastest racers there are.', pace: { slalom: 1, downhill: 0.975, sprint: 1, distance: 1 }, prizes: [250_000, 140_000, 80_000],
     racers: [['L. Brunner', 'SUI'], ['M. Hollaus', 'AUT'], ['J. Savić', 'SRB'], ['T. Fauré', 'FRA'], ['K. Morita', 'JPN'], ['E. Dalberg', 'NOR'], ['P. Rinaldi', 'ITA'], ['A. Kovač', 'SLO'], ['S. Whitlock', 'USA']],
   },
 };
