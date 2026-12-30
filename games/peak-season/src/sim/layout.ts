@@ -1,7 +1,8 @@
 import type { BuildingType } from '../data/buildings';
 import { CHURCH, OLD_HOUSE } from '../data/footprints';
 import { awayFromBox, type Box, boxAt, boxOf, boxOfHouse, overlap } from './footprint';
-import type { House, Land } from './land';
+import type { Gone, House, Land } from './land';
+import { STREET } from '../data/street';
 import { closest, type Lift, type Slope } from './network';
 import { along, type PathPoint, smoothPath } from './slope';
 import { distance, type Point, type Terrain } from './terrain';
@@ -176,12 +177,13 @@ export function rowsAlong(
   half: number,
   from: number,
   to: number,
+  gone?: Gone,
 ): void {
   const clear = (at: Point): boolean =>
     terrain.inside(at, 40) &&
     terrain.grade(at.x, at.z) < 0.42 &&
     distance(at, village) > SQUARE + 18 &&
-    !(land && (land.houseNear(at, ROOM + 1) || land.at(at) === 'water' || land.roadNear(at, ROOM + 3))) &&
+    !(land && (land.houseNear(at, ROOM + 1, gone) || land.at(at) === 'water' || land.roadNear(at, ROOM + 3))) &&
     closest(road, at).away > ROAD + ROOM - 1 &&
     streets.every(s => closest(s.path, at).away > s.half + DEEP - 2.5);
   for (const side of [1, -1]) {
@@ -266,8 +268,18 @@ export function leaves({ groomed, lifts, buildings, road }: Built): (at: Point, 
     boxes.every(b => (box ? !overlap(b, box, 1) : awayFromBox(b, at) > (street ? 1.5 : room)));
 }
 
-/** Tells which houses of the map are not there: on the square, on the road, and where an older resort has built. */
-export function goneFrom({ village, groomed, buildings, road }: Omit<Built, 'lifts'> & { village: Point }): (house: House) => boolean {
+/** Whether a house stands so far out on a street that it has to go. */
+export function underStreet(path: readonly PathPoint[], house: House): boolean {
+  const box = boxOfHouse(house);
+  const reach = Math.hypot(box.w, box.d) + STREET.clears;
+  return path.some((p, i) => {
+    if (Math.abs(p.x - house.x) > reach + 12 || Math.abs(p.z - house.z) > reach + 12) return false;
+    return awayFromBox(box, p) < STREET.clears || (i > 0 && awayFromBox(box, { x: (p.x + path[i - 1].x) / 2, z: (p.z + path[i - 1].z) / 2 }) < STREET.clears);
+  });
+}
+
+/** Tells which houses of the map are not there: on the square, on the road, on streets of the player, and where an older resort has built. */
+export function goneFrom({ village, groomed, buildings, road, streets }: Omit<Built, 'lifts'> & { village: Point; streets: readonly { path: PathPoint[] }[] }): Gone {
   const boxes = buildings.map(boxOf);
   return house => {
     const box = boxOfHouse(house);
@@ -275,6 +287,7 @@ export function goneFrom({ village, groomed, buildings, road }: Omit<Built, 'lif
     return (
       distance(house, village) < 40 ||
       boxes.some(b => overlap(b, box, 1)) ||
+      streets.some(s => underStreet(s.path, house)) ||
       groomed.some(s => closest(s.path, house).away < s.width / 2) ||
       road.some((p, i) => i > 0 && Math.abs(p.x - house.x) < reach && Math.abs(p.z - house.z) < reach && awayFromBox(box, p) < 5.5)
     );

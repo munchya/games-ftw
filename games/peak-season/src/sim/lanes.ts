@@ -4,8 +4,8 @@ import { CHURCH, OLD_HOUSE } from '../data/footprints';
 import type { VillageArea } from './area';
 import { type Line, linesOf } from './building';
 import { awayFromBox, type Box, boxAt, boxOf, footprintOf, from as beyond } from './footprint';
-import { type Land, type Work, workAlong } from './land';
-import { type Layout, type Lot, rowsAlong, SQUARE, type Street } from './layout';
+import { type Gone, type House, type Land, type Work, workAlong } from './land';
+import { type Layout, type Lot, rowsAlong, SQUARE, type Street, underStreet } from './layout';
 import { closest, type Lift, type Slope } from './network';
 import { along, type PathPoint, smoothPath } from './slope';
 import { distance, type Point, type Terrain } from './terrain';
@@ -28,6 +28,10 @@ export interface StreetPlan {
   steepest: number;
   problem: string | null;
   work: Work | null;
+  /** Houses that are bought to make room. */
+  houses: House[];
+  /** The player's own building that is in the way. */
+  blocker: { at: Point; type: BuildingType } | null;
 }
 
 interface Around {
@@ -42,6 +46,7 @@ interface Around {
   road: PathPoint[];
   rail: PathPoint[] | null;
   layout: Layout;
+  gone: Gone;
 }
 
 /** Meters at its ends where a street may be right next to the one it joins. */
@@ -78,11 +83,16 @@ const turnBetween = (a: number, b: number): number => Math.abs(Math.atan2(Math.s
 
 /** Whether a street would mostly lie beside or on top of another one instead of crossing it. */
 function doubles(path: PathPoint[], begin: number, end: number, line: Line): boolean {
+  const reach = STREET.half + line.front + APART;
+  const [xs, zs] = [path.map(p => p.x), path.map(p => p.z)];
+  const [left, right, top, bottom] = [Math.min(...xs) - reach, Math.max(...xs) + reach, Math.min(...zs) - reach, Math.max(...zs) + reach];
+  // Most real streets are nowhere near.
+  if (line.path.every(p => p.x < left) || line.path.every(p => p.x > right) || line.path.every(p => p.z < top) || line.path.every(p => p.z > bottom)) return false;
   let run = 0;
   for (let at = begin; at < end; at += 6) {
     const near = closest(line.path, along(path, at));
     const angle = turnBetween(headingAt(path, at), headingAt(line.path, near.at));
-    const same = near.away < STREET.half + line.front + APART && Math.min(angle, Math.PI - angle) < 0.7;
+    const same = near.away < reach && Math.min(angle, Math.PI - angle) < 0.7;
     run = same ? run + 6 : 0;
     if (run > BESIDE) return true;
   }
@@ -90,12 +100,12 @@ function doubles(path: PathPoint[], begin: number, end: number, line: Line): boo
 }
 
 export function planStreet(clicked: Point[], around: Around): StreetPlan {
-  const { terrain, village, area, land, lifts, slopes, trails, buildings, rail, layout } = around;
+  const { terrain, village, area, land, lifts, slopes, trails, buildings, rail, layout, gone } = around;
   const { half } = STREET;
   const first = clicked[0] && joinAt(clicked[0], around);
   const last = clicked.length > 1 ? joinAt(clicked[clicked.length - 1], around) : null;
   const points = clicked.map((p, i) => (i === 0 && first ? first : i > 0 && i === clicked.length - 1 && last ? last : p)).filter((p, i, all) => i === 0 || distance(p, all[i - 1]) > 1);
-  const nothing = { points, path: [], length: 0, steepest: 0, work: null };
+  const nothing = { points, path: [], length: 0, steepest: 0, work: null, houses: [], blocker: null };
   if (!first) return { ...nothing, problem: 'Start on a street, a road or the village square' };
   if (!area.has(first)) return { ...nothing, problem: 'Start inside the orange line' };
   if (points.length < 2) return { ...nothing, problem: `Too short: needs at least ${STREET.least} m` };
@@ -121,7 +131,7 @@ export function planStreet(clicked: Point[], around: Around): StreetPlan {
   const ground = path.filter(p => p.at >= begin);
   const way = dense(ground);
   const meets = (line: readonly PathPoint[], room: number) => way.some(p => closest(line as PathPoint[], p).away < room);
-  const house = buildings.find(b => reaches(ground, boxOf(b), half + 1));
+  const house = buildings.find(b => reaches(ground, boxOf(b), STREET.squeezes));
   if (house) problem ??= `The ${house.name.toLowerCase()} is in the way`;
   if (slopes.some(s => meets(s.path, s.width / 2 + half + 1))) problem ??= 'A slope is in the way';
   if (trails.some(t => meets(t.path, t.width / 2 + half + 1))) problem ??= 'A trail is in the way';
@@ -129,17 +139,41 @@ export function planStreet(clicked: Point[], around: Around): StreetPlan {
   if (rail && meets(rail, half + 5)) problem ??= 'The railway is in the way';
   if (reaches(ground, boxAt(CHURCH, layout.church.at, layout.church.turn), half + 1)) problem ??= 'The church is in the way';
 
+  // One reason is enough, and what comes now takes longer.
+  const failed = (): StreetPlan => ({ points, path, length, steepest, problem, work: null, houses: [], blocker: house && problem?.startsWith('The ') ? house : null });
+  if (problem) return failed();
   for (let at = begin + 10; at < end - 10; at += 5) if (turnBetween(headingAt(path, at - 10), headingAt(path, at + 10)) > TIGHT) problem ??= 'This bend is too tight';
   for (let at = begin; at < end; at += 8) for (let to = at + 60; to < end; to += 8) if (distance(along(path, at), along(path, to)) < half * 2 + 6) problem ??= 'It runs into itself';
+  if (problem) return failed();
   if (linesOf(around).some(line => doubles(path, begin + MOUTH - (begin ? 15 : 0), end - (last ? MOUTH : 0), line))) problem ??= 'There is a street here already';
 
   // Streets simply cross each other, so a road needs no bridge.
-  const work = land && { ...workAlong(land, ground, half * 2), roads: 0 };
+  const work = land && { ...workAlong(land, ground, half * 2, 0, false, () => true), roads: 0 };
   problem ??= work?.problem ?? null;
+  // Whoever lives where it goes gets a good price.
+  const houses = land ? land.houses.filter(h => underStreet(ground, h) && !gone(h)) : [];
+  if (houses.some(h => h.church)) problem ??= 'A church is in the way';
   if (land && way.some(p => land.at(p) === 'marsh')) problem ??= 'The ground is too wet here';
   if (length > STREET.most) problem ??= `Too long: at most ${STREET.most} m. The next one can go on from its end`;
   if (length < STREET.least) problem ??= `Too short: needs at least ${STREET.least} m`;
-  return { points, path, length, steepest, problem, work };
+  return { points, path, length, steepest, problem, work, houses, blocker: null };
+}
+
+/** The same, but where something is in the way the last part bends around it. */
+export function streetAround(clicked: Point[], around: Around): StreetPlan {
+  const straight = planStreet(clicked, around);
+  if (!straight.problem || !/in the way$|^Too steep|slants/.test(straight.problem) || straight.points.length < 2) return straight;
+  const before = straight.points.slice(0, -1);
+  const [a, b] = straight.points.slice(-2);
+  const run = distance(a, b);
+  for (const far of STREET.bends) {
+    if (far > run * 0.5) break;
+    for (const side of [far, -far]) {
+      const plan = planStreet([...before, { x: (a.x + b.x) / 2 - ((b.z - a.z) / run) * side, z: (a.z + b.z) / 2 + ((b.x - a.x) / run) * side }, b], around);
+      if (!plan.problem) return plan;
+    }
+  }
+  return straight;
 }
 
 /** Where small houses can stand along a new street, those next to its start first. Every third place stays free. */
@@ -148,7 +182,7 @@ export function lotsAlong(path: PathPoint[], around: Pick<Around, 'terrain' | 'v
   const lots = [...layout.lots];
   const before = lots.length;
   const begin = distance(path[0], village) < 1 ? SQUARE + 14 : 34;
-  rowsAlong({ ...around, streets: [...layout.streets, { path, half: STREET.half, main: false }], church: layout.church, lots }, path, STREET.half, begin, path[path.length - 1].at - 4);
+  rowsAlong({ ...around, streets: [...layout.streets, { path, half: STREET.half, main: false }], church: layout.church, lots }, path, STREET.half, begin, path[path.length - 1].at - 4, h => underStreet(path, h));
   return lots
     .slice(before)
     .filter((l, i) => i % 3 !== 2 && !land?.laneNear(l.at, 14))

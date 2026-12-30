@@ -37,6 +37,7 @@ interface Around {
   layout: Layout;
   standing: ReadonlySet<Lot>;
   groomed: readonly Slope[];
+  streets: readonly { path: PathPoint[] }[];
   buildings: readonly { type: BuildingType; style?: number; at: Point; turn: number }[];
 }
 interface House extends Box {

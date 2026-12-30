@@ -31,12 +31,12 @@ import { Groups, type SavedGroups } from './groups';
 import { EVENING_OUT, type GroupId, GROUPS, PICKY } from '../data/groups';
 import { changesNearby, isRated, kindsAround, rateSpot, type Spot } from './spots';
 import { tonight } from './grooming';
-import { type Land, pointsOf, type Work } from './land';
+import { type Land, pointsOf, type Work, type Gone, type House } from './land';
 import { liftClash, type LiftPlan, planLift } from './lift';
 import { buildNetwork, closest, type Edge, type Lift, type Network, type Routes, routesWithout, type Slope } from './network';
 import { above, type PowderLine, powderLines, slideFrom } from './powder';
-import { lotsAlong, neededFor, type OwnStreet, planStreet, type StreetPlan, withStreets } from './lanes';
-import { type Layout, layoutOf, type Lot, standingOf } from './layout';
+import { lotsAlong, neededFor, type OwnStreet, streetAround, type StreetPlan, withStreets } from './lanes';
+import { goneFrom, type Layout, layoutOf, type Lot, standingOf } from './layout';
 import { boxAt, boxOf, overlap } from './footprint';
 import { findRoad, wayOut } from './road';
 import { along, type PathPoint, planSlope, type SlopePlan, smoothPath } from './slope';
@@ -404,7 +404,7 @@ export class Resort {
   private kinds = new Map<number, number>();
   private readonly trips = new WeakMap<Guest, Trip>();
   private readonly strolls = new WeakMap<Guest, Stroll>();
-  private around: { version: number; standing: Set<Lot>; walks: Walks | null } | null = null;
+  private around: { version: number; standing: Set<Lot>; walks: Walks | null; gone: Gone | null } | null = null;
   private readonly random: () => number;
   private readonly complaints = new Map<string, { complaint: Complaint; weight: number }>();
   private nextId = 1;
@@ -714,22 +714,36 @@ export class Resort {
 
   /** What is left of the old village. */
   get standing(): ReadonlySet<Lot> {
-    if (this.around?.version !== this.version) this.around = { version: this.version, standing: standingOf(this.layout, this), walks: null };
+    if (this.around?.version !== this.version) this.around = { version: this.version, standing: standingOf(this.layout, this), walks: null, gone: null };
     return this.around!.standing;
+  }
+
+  /** Tells which houses of the map had to make way. */
+  get gone(): Gone {
+    void this.standing;
+    if (!this.around!.gone) {
+      const [goes, known] = [goneFrom(this), new Map<House, boolean>()];
+      this.around!.gone = house => {
+        let gone = known.get(house);
+        if (gone === undefined) known.set(house, (gone = goes(house)));
+        return gone;
+      };
+    }
+    return this.around!.gone;
   }
 
   /** Ways on foot around all houses. */
   get walks(): Walks {
     const { standing } = this;
-    return (this.around!.walks ??= new Walks({ village: this.village, land: this.land, road: this.road, layout: this.layout, standing, groomed: this.groomed, buildings: this.buildings }));
+    return (this.around!.walks ??= new Walks({ village: this.village, land: this.land, road: this.road, layout: this.layout, standing, groomed: this.groomed, streets: this.streets, buildings: this.buildings }));
   }
 
-  streetCost({ length, work }: Pick<StreetPlan, 'length'> & { work?: Work | null }): number {
-    return this.priced(STREET.perMeter * length + this.landCost(work));
+  streetCost({ length, work, houses = [] }: Pick<StreetPlan, 'length'> & { work?: Work | null; houses?: StreetPlan['houses'] }): number {
+    return this.priced(STREET.perMeter * length + this.landCost(work) + houses.reduce((sum, h) => sum + h.w * h.d * Math.max(1, h.floors) * STREET.house, 0));
   }
 
   planStreet(points: Point[]): StreetPlan {
-    const plan = planStreet(points, this);
+    const plan = streetAround(points, this);
     return { ...plan, problem: plan.problem ?? this.refusal(this.streetCost(plan), 0, 0) };
   }
 
@@ -1124,7 +1138,7 @@ export class Resort {
 
   private get surroundings(): Parameters<typeof planBuilding>[3] {
     const { village, area, mountain, land, lifts, slopes, trails, buildings, network, road, layout, standing, rail } = this;
-    return { village, area, mountain, land, lifts, slopes, trails, buildings, network, road, layout, standing, rail };
+    return { village, area, mountain, land, lifts, slopes, trails, buildings, network, road, layout, standing, rail, gone: this.gone };
   }
 
   /** Returns the problem, or null once it is done. */

@@ -28,6 +28,7 @@ The game has its own guide for new players: **New here?** on the start screen, a
 - **Streets**, the last tab under Buildings, make the village longer. Click a street, a road or the square, then along the way, and click the
   end again to build. A street is 60 to 500 m long and climbs at most 22%. The orange line moves out around it, buildings line up along
   it, and small houses move in over four weeks. They make way when you build there. Click a street to see it or remove it.
+  Houses of the town that stand in the way get an orange ring and are bought for the price shown. Around your own buildings, lifts and slopes the street bends by itself.
   Different kinds of places on one street (hotel, restaurant, fine dining, bar, ski rental, school, spa) make each other earn more: 5% for every
   kind after the first, up to 20%. Each small house is a home for 6 staff.
 - **Guests** (the people at the top, or G) come in groups: weekenders, families, sport skiers, luxury guests and celebrities. Give one

@@ -148,8 +148,8 @@ export class Tools {
     }
     // A second click on the end finishes it.
     if (distance(p, points[points.length - 1]) < STREET.half * 2) return this.finish();
-    const next = [...points, p];
-    const { problem } = resort.planStreet(next);
+    // It can have bent around something.
+    const { problem, points: next } = resort.planStreet([...points, p]);
     if (!problem || tooShort(problem)) this.points = next;
   }
 
@@ -274,15 +274,17 @@ export class Tools {
     const onEnd = points.length > 1 && distance(hover, points[points.length - 1]) < STREET.half * 2;
     if (!onEnd) this.preview.add(this.dot(join ?? hover, join ? 0xff9f1c : 0x1d2b4a));
     const plan = resort.planStreet(onEnd ? points : [...points, hover]);
-    const { path, problem, length, steepest, work } = plan;
+    const { path, problem, length, steepest, work, houses, blocker } = plan;
     const short = tooShort(problem);
     if (path.length > 1) this.preview.add(streetPreview(resort.terrain, path, STREET.half, !problem || short));
+    if (blocker && !short) this.ring(blocker.at, BUILDINGS[blocker.type].radius, POOR, 5);
+    if (!problem) for (const h of houses) this.ring(h, Math.hypot(h.w, h.d) / 2 + 2, 0xff9f1c, 5);
     if (problem) {
       this.hint = { text: `${problem}.`, bad: !short };
       return;
     }
     const next = onEnd ? 'Click to build.' : `${join ? 'It joins the street here. ' : ''}Click, then click the end again to build, or go on.`;
-    this.hint = { text: `${meters(length)}, climbs up to ${Math.round(steepest * 100)}%, ${euros(resort.streetCost(plan))}${also(work)}. ${next}`, bad: false };
+    this.hint = { text: `${meters(length)}, climbs up to ${Math.round(steepest * 100)}%, ${euros(resort.streetCost(plan))}${also(work)}. ${houses.length ? `Buys ${houses.length === 1 ? 'a house' : `${houses.length} houses`} in the way. ` : ''}${next}`, bad: false };
   }
 
   private showTrail(): void {

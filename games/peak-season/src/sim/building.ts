@@ -3,7 +3,7 @@ import type { Mountain } from '../data/mountains';
 import type { VillageArea } from './area';
 import { type Footprint, OLD_HOUSE } from '../data/footprints';
 import { awayFromBox, type Box, boxAt, boxOf, boxOfHouse, footprintOf, from, overlap } from './footprint';
-import { type Land, pointsOf, type Work, workForBuilding } from './land';
+import { type Land, pointsOf, type Work, workForBuilding, type Gone } from './land';
 import { beside, type Layout, type Lot, ROAD, SQUARE } from './layout';
 import { closest, type Lift, type Network, type Slope } from './network';
 import { along, type PathPoint } from './slope';
@@ -22,6 +22,8 @@ export interface BuildingPlan {
 }
 
 interface Surroundings {
+  /** Tells which houses of the map are not there any more. */
+  gone: Gone;
   village: Point;
   area: VillageArea;
   mountain: Mountain;
@@ -202,7 +204,7 @@ export function planBuilding(terrain: Terrain, type: BuildingType, at: Point, ar
   for (const place of rows) {
     const plan = check(terrain, type, place.at, place.turn, around, style);
     const box = boxOf({ type, style, ...place });
-    if (!plan.problem && !around.land?.houses.some(h => distance(h, box) < 90 && overlap(box, boxOfHouse(h), 1))) return plan;
+    if (!plan.problem && !around.land?.houses.some(h => distance(h, box) < 90 && overlap(box, boxOfHouse(h), 1) && !around.gone(h))) return plan;
   }
   return check(terrain, type, at, facing(at, around), around, style);
 }
@@ -219,7 +221,7 @@ function check(terrain: Terrain, type: BuildingType, at: Point, turn: number, ar
   const { village, area, lifts, slopes, trails, buildings, network, road, rail, land, mountain, layout } = around;
   const inTheWay = (path: { x: number; z: number; at: number }[], width: number) => closest(path, at).away < radius + width;
   const box = boxOf({ type, style, at, turn });
-  const work = land && workForBuilding(land, at, radius);
+  const work = land && workForBuilding(land, at, radius, around.gone);
   const near = (path: PathPoint[], room: number) => path.some((p, i) => awayFromBox(box, p) < room || (i > 0 && awayFromBox(box, { x: (p.x + path[i - 1].x) / 2, z: (p.z + path[i - 1].z) / 2 }) < room));
   let problem: string | null = null;
   if (!terrain.inside(at, radius)) problem = 'That is off the map';

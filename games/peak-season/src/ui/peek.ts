@@ -33,7 +33,7 @@ const MEETINGS: Partial<Record<Meeting['what'], [string, string]>> = {
 /** The village square and the houses that were here before, if the spot is on one of them. */
 export function villageThing(resort: Resort, p: Point): Hovered | null {
   if (distance(p, resort.village) < 34) return { at: resort.village, radius: 36, what: 'square' };
-  const house = resort.land?.houseNear(p, 3);
+  const house = resort.land?.houseNear(p, 3, resort.gone);
   return house ? { at: { x: house.x, z: house.z }, radius: Math.max(house.w, house.d) * 0.6 + 4, what: house.church ? 'church' : 'house' } : null;
 }
 

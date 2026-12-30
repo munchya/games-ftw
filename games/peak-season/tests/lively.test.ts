@@ -23,7 +23,8 @@ const turns = Array.from({ length: 48 }, (_, i) => (i / 48) * Math.PI * 2);
 const withStreet = () => {
   const resort = plain();
   const ways = [...resort.layout.streets.map(s => s.path[s.path.length - 1]), VILLAGE].flatMap(from => turns.map(t => [from, away(from, t, 330)]));
-  resort.addStreet(ways.find(w => !resort.planStreet(w).problem)!);
+  // Straight, so on open ground and not squeezed in between the old ones.
+  resort.addStreet(ways.find(w => { const { problem, points } = resort.planStreet(w); return !problem && points.length === 2; })!);
   return { resort, street: resort.streets[0] };
 };
 const put = (resort: Resort, street: Resort['streets'][number], type: BuildingType, at: number, side = 1) => {

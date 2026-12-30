@@ -3,6 +3,7 @@ import { type MountainId, MOUNTAINS } from '../src/data/mountains';
 import { STREET } from '../src/data/street';
 import { OLD_HOUSE } from '../src/data/footprints';
 import { WEEK } from '../src/data/money';
+import { linesOf } from '../src/sim/building';
 import { awayFromBox, boxAt, boxOf } from '../src/sim/footprint';
 import { closest } from '../src/sim/network';
 import { Resort, STEP } from '../src/sim/resort';
@@ -214,3 +215,57 @@ test('a save opened twice on the same mountain has its own houses each time', ()
     expect(r.streets[0].lots.filter(l => r.standing.has(l)).length).toBeGreaterThan(1);
   }
 }, 30_000);
+
+describe('a street in a town full of houses', () => {
+  const around = (resort: Resort, long = 100) =>
+    linesOf(resort).filter(l => l.path.some(p => distance(p, resort.village) < 600)).flatMap(({ path }) =>
+      Array.from({ length: Math.floor(path[path.length - 1].at / 80) }, (_, i) => along(path, 10 + i * 80)).filter(p => resort.area.has(p)).flatMap(p => turns.filter((_, i) => i % 4 === 0).map(t => [p, away(p, t, long)])));
+
+  it.each(Object.keys(MOUNTAINS) as MountainId[])('on %s never fails because of houses', id => {
+    const resort = start(id);
+    const plans = around(resort).map(w => resort.planStreet(w));
+    expect(plans.length).toBeGreaterThan(100);
+    expect(plans.filter(p => /house/i.test(p.problem ?? ''))).toHaveLength(0);
+    expect(plans.some(p => !p.problem && p.houses.length > 0)).toBe(true);
+  }, 30_000);
+
+  it('buys the houses in its way, which come back with the ground when it is removed', () => {
+    const resort = start('niseko');
+    const way = around(resort).find(w => { const p = resort.planStreet(w); return !p.problem && p.houses.length > 1; })!;
+    const plan = resort.planStreet(way);
+    expect(resort.streetCost(plan)).toBeGreaterThan(resort.streetCost({ ...plan, houses: [] }));
+    expect(plan.houses.some(resort.gone)).toBe(false);
+    resort.addStreet(way);
+    expect(plan.houses.every(resort.gone)).toBe(true);
+    const place = real('niseko');
+    const copy = Resort.load(place.terrain, place.mountain.village, 2, JSON.parse(JSON.stringify(resort.save())), place);
+    expect(copy.land!.houses.filter(copy.gone)).toHaveLength(resort.land!.houses.filter(resort.gone).length);
+    expect(copy.streets[0].lots).toEqual(resort.streets[0].lots);
+    resort.remove(resort.streets[0].id);
+    expect(plan.houses.some(resort.gone)).toBe(false);
+  }, 30_000);
+
+  it('does not pay for houses that are gone already', () => {
+    const resort = start('arosa');
+    const hidden = resort.land!.houses.filter(resort.gone);
+    expect(hidden.length).toBeGreaterThan(0);
+    for (const w of around(resort)) expect(resort.planStreet(w).houses.some(h => hidden.includes(h))).toBe(false);
+  }, 30_000);
+
+  it('bends around a building of the player', () => {
+    const resort = plain();
+    const way = ways(resort, 260).find(w => {
+      if (resort.planStreet(w).problem) return false;
+      const middle = { x: (w[0].x + w[1].x) / 2, z: (w[0].z + w[1].z) / 2 };
+      const plan = resort.planBuilding('rental', middle);
+      return !plan.problem && distance(plan.at, middle) < 6;
+    })!;
+    resort.addBuilding('rental', { x: (way[0].x + way[1].x) / 2, z: (way[0].z + way[1].z) / 2 });
+    const plan = resort.planStreet(way);
+    expect(plan.problem).toBeNull();
+    expect(plan.points.length).toBe(3);
+    for (const p of plan.path) expect(awayFromBox(boxOf(resort.buildings[0]), p)).toBeGreaterThan(6);
+    resort.addStreet(way);
+    expect(resort.streets[0].path).toEqual(plan.path);
+  });
+});

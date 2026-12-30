@@ -60,6 +60,9 @@ export const awayFrom = ([a, b]: Piece, p: Point): number => {
   return Math.hypot(a.x + dx * f - p.x, a.z + dz * f - p.z);
 };
 
+/** Whether a house of the map is not there any more. */
+export type Gone = (house: House) => boolean;
+
 /** What really lies on the mountain: forest, cliffs, lakes, streams, roads and other people's houses. */
 export class Land {
   readonly houses: House[];
@@ -103,12 +106,13 @@ export class Land {
     return GROUND[this.kinds[row * side + col]] ?? 'open';
   }
 
-  /** Someone's house closer than `room` meters to a spot. */
-  houseNear(p: Point, room: number): House | undefined {
-    return this.houseFinder.at(p).find(({ x, z, w, d, turn }) => {
+  /** Someone's house closer than `room` meters to a spot, of those that are not `gone`. */
+  houseNear(p: Point, room: number, gone?: Gone): House | undefined {
+    return this.houseFinder.at(p).find(house => {
+      const { x, z, w, d, turn } = house;
       const [c, s] = [Math.cos(turn), Math.sin(turn)];
       const [u, v] = [(p.x - x) * c + (p.z - z) * s, (p.z - z) * c - (p.x - x) * s];
-      return Math.hypot(Math.max(0, Math.abs(u) - w / 2), Math.max(0, Math.abs(v) - d / 2)) < room;
+      return Math.hypot(Math.max(0, Math.abs(u) - w / 2), Math.max(0, Math.abs(v) - d / 2)) < room && !gone?.(house);
     });
   }
 
@@ -152,7 +156,7 @@ const WHY: Partial<Record<Ground, string>> = {
 const nothing = (): Work => ({ problem: null, forest: 0, scree: 0, roads: 0, streams: 0 });
 
 /** Looks along a line `width` meters wide. `free` meters at its end may pass between houses. On `frozen` lakes there is no water in the way. */
-export function workAlong(land: Land, path: readonly Point[], width: number, free = 0, frozen = false): Work {
+export function workAlong(land: Land, path: readonly Point[], width: number, free = 0, frozen = false, gone?: Gone): Work {
   const work = nothing();
   const STEP = 10;
   const total = path.reduce((sum, p, i) => sum + (i ? distance(path[i - 1], p) : 0), 0);
@@ -175,7 +179,7 @@ export function workAlong(land: Land, path: readonly Point[], width: number, fre
         if (ground === 'forest') work.forest += area;
         if (ground === 'scree') work.scree += area;
       }
-      if (covered < total - free && land.houseNear(p, width / 2 - 3)) work.problem ??= 'Houses are in the way';
+      if (covered < total - free && land.houseNear(p, width / 2 - 3, gone)) work.problem ??= 'Houses are in the way';
       const [road, stream] = [land.roadNear(p, 7), land.streamNear(p, 6)];
       if (road && !onRoad) work.roads++;
       if (stream && !onStream) work.streams++;
@@ -205,7 +209,7 @@ export function workForLift(land: Land, bottom: Point, top: Point, grounded: boo
   return { ...work, problem, scree: 0, roads: 0, streams: 0 };
 }
 
-export function workForBuilding(land: Land, at: Point, radius: number): Work {
+export function workForBuilding(land: Land, at: Point, radius: number, gone?: Gone): Work {
   const work = nothing();
   const spots = [at, ...Array.from({ length: 8 }, (_, i) => ({ x: at.x + Math.cos((i / 4) * Math.PI) * radius * 0.7, z: at.z + Math.sin((i / 4) * Math.PI) * radius * 0.7 }))];
   for (const p of spots) {
@@ -215,7 +219,7 @@ export function workForBuilding(land: Land, at: Point, radius: number): Work {
     if (ground === 'forest') work.forest += area;
     if (ground === 'scree') work.scree += area;
   }
-  if (land.houseNear(at, radius * 0.75)) work.problem ??= 'Someone’s house is here';
+  if (land.houseNear(at, radius * 0.75, gone)) work.problem ??= 'Someone’s house is here';
   if (land.roadNear(at, radius * 0.6 + 5)) work.problem ??= 'The road is here';
   if (land.streamNear(at, radius * 0.55)) work.problem ??= 'A stream runs here';
   return work;
