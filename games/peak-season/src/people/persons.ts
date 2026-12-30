@@ -48,13 +48,13 @@ export function dress(bodies: Bodies, body: BodyName, kit: Kit, detail: Detail):
     }
     at += count;
   }
-  for (const { shape, bone, stuff } of gear) {
+  for (const { shape, bone } of gear) {
     const count = put(shape);
-    const { color } = shape.attributes;
+    const { color, stuff } = shape.attributes;
     for (let i = 0; i < count; i++) {
       all.skinIndex[(at + i) * 4] = ALL_BONES.indexOf(bone);
       all.skinWeight[(at + i) * 4] = 255;
-      all.paint.set([...[color.getX(i), color.getY(i), color.getZ(i)].map(c => Math.round(Math.sqrt(c) * 255)), STUFF[stuff]], (at + i) * 4);
+      all.paint.set([...[color.getX(i), color.getY(i), color.getZ(i)].map(c => Math.round(Math.sqrt(c) * 255)), stuff.getX(i)], (at + i) * 4);
     }
     at += count;
     shape.dispose();

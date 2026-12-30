@@ -1,92 +1,264 @@
 import * as THREE from 'three';
-import { ball, bone, box, coarse, merged, painted, soft } from '../view/world';
 import type { Detail } from './bodies';
-import type { Stuff } from './cloth';
+import { STUFF, type Stuff } from './cloth';
 
-const DARK = 0x1a1f2e;
+type P = readonly [x: number, y: number, z: number];
+interface Piece {
+  position: number[];
+  index: number[];
+  color: number;
+  stuff: Stuff;
+}
+const DARK = 0x16181d;
+const GRAY = 0x3a3e48;
 const STEEL = 0xb4bcc9;
 const WHITE = 0xffffff;
+const RED = 0xc4242c;
 
-/** A boot with its buckles, standing on a binding. The plastic is white here and gets its color later. */
-const boot = (): THREE.BufferGeometry => {
-  const lower = soft(0.102, 0.088, 0.292, 0, 0.096, 0.03, WHITE, 0.42);
-  const cuff = painted(new THREE.CylinderGeometry(0.07, 0.059, 0.2, 16).scale(1, 1, 1.12).rotateX(0.24).translate(0, 0.232, 0.006), 0xd9d9d9);
-  return merged(
-    lower, cuff,
-    // Soles, with the edges that the binding holds.
-    soft(0.07, 0.022, 0.32, 0, 0.055, 0.03, 0x24262c), box(0.066, 0.018, 0.02, 0, 0.066, 0.198, 0x24262c), box(0.066, 0.018, 0.02, 0, 0.066, -0.134, 0x24262c),
-    // The tongue and the liner that looks out at the top.
-    soft(0.062, 0.19, 0.05, 0, 0.21, 0.07, 0x8d8d8d, 0.45).rotateX(0.1), painted(new THREE.CylinderGeometry(0.066, 0.066, 0.045, 14).scale(1, 1, 1.1).translate(0, 0.335, 0.03), DARK),
-    painted(new THREE.CylinderGeometry(0.0735, 0.0725, 0.028, 16, 1, true).scale(1, 1, 1.12).rotateX(0.24).translate(0, 0.3, 0.022), 0x24262c),
-    ...[[0.105, 0.125], [0.13, 0.085], [0.2, 0.068], [0.262, 0.084]].flatMap(([y, z]) => [
-      box(0.112, 0.013, 0.026, 0, y, z, 0xb4bcc9), ...[-1, 1].map(x => soft(0.014, 0.02, 0.05, x * 0.056, y, z - 0.022, 0xe6eaf0)),
-    ]),
-  );
-};
-
-type Section = [z: number, half: number, up: number, thick: number];
-/** The body of a ski or board from cross sections, with beveled edges. Its top carries the picture. */
-function plank(sections: Section[], widest: number): THREE.BufferGeometry {
+/** A smooth sheet given by a function of two numbers from 0 to 1. A closed one meets itself again. */
+function sheet(across: number, down: number, at: (u: number, v: number) => P, color: number, stuff: Stuff = 'plain', closed = false): Piece {
   const position: number[] = [];
-  const color: number[] = [];
-  const uv: number[] = [];
-  const [first, last] = [sections[0][0], sections[sections.length - 1][0]];
-  const around = ([z, half, up, thick]: Section) => [[half, 0], [half, thick * 0.55], [half * 0.88, thick], [-half * 0.88, thick], [-half, thick * 0.55], [-half, 0]].map(([x, y]) => [x, up + y, z]);
-  for (let i = 1; i < sections.length; i++) {
-    const [a, b] = [around(sections[i - 1]), around(sections[i])];
-    for (let k = 0; k < 6; k++) {
-      const n = (k + 1) % 6;
-      const shade = k === 2 ? 1 : k === 1 || k === 3 ? 0.92 : k === 5 ? 0.14 : 0.3;
-      for (const [x, y, z] of [a[k], a[n], b[k], b[k], a[n], b[n]]) {
-        position.push(x, y, z);
-        color.push(shade, shade, shade);
-        // Seen from behind, the left side is +x.
-        uv.push(0.5 - (x / widest) * 0.48, (z - first) / (last - first));
-      }
+  const index: number[] = [];
+  const wide = closed ? across : across + 1;
+  for (let j = 0; j <= down; j++) for (let i = 0; i < wide; i++) position.push(...at(i / across, j / down));
+  for (let j = 0; j < down; j++) {
+    for (let i = 0; i < across; i++) {
+      const [a, b, c, d] = [j * wide + i, j * wide + ((i + 1) % wide), (j + 1) * wide + i, (j + 1) * wide + ((i + 1) % wide)];
+      index.push(a, c, b, b, c, d);
     }
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.computeVertexNormals();
-  return geometry;
+  return { position, index, color, stuff };
 }
+/** Puts pieces together into one shape. */
+function build(...pieces: (Piece | null | false)[]): THREE.BufferGeometry {
+  const position: number[] = [];
+  const normal: number[] = [];
+  const color: number[] = [];
+  const stuffs: number[] = [];
+  const index: number[] = [];
+  for (const piece of pieces) {
+    if (!piece) continue;
+    const alone = new THREE.BufferGeometry();
+    alone.setAttribute('position', new THREE.Float32BufferAttribute(piece.position, 3));
+    alone.setIndex(piece.index);
+    alone.computeVertexNormals();
+    const n = alone.attributes.normal;
+    const { r, g, b } = new THREE.Color(piece.color);
+    const start = position.length / 3;
+    for (let i = 0; i < n.count; i++) {
+      // Corners where everything meets in one point have no direction of their own.
+      if (n.getX(i) || n.getY(i) || n.getZ(i)) normal.push(n.getX(i), n.getY(i), n.getZ(i));
+      else normal.push(0, 1, 0);
+      color.push(r, g, b);
+      stuffs.push(STUFF[piece.stuff]);
+    }
+    position.push(...piece.position);
+    index.push(...piece.index.map(i => i + start));
+  }
+  const all = new THREE.BufferGeometry();
+  all.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  all.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  all.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  all.setAttribute('stuff', new THREE.Float32BufferAttribute(stuffs, 1));
+  all.setIndex(index);
+  return all;
+}
+const by = <T>(detail: Detail, you: T, near: T, middle: T, map: T): T => ({ you, near, middle, map })[detail];
+const mix = (a: number, b: number, f: number) => a + (b - a) * f;
+/** A value from a list, with everything between its entries. */
+function along(list: readonly (readonly number[])[], t: number): number[] {
+  const at = Math.min(list.length - 1.0001, Math.max(0, t * (list.length - 1)));
+  const i = Math.floor(at);
+  return list[i].map((v, k) => mix(v, list[i + 1][k], at - i));
+}
+
+/** Rings around a foot and a shin: where they are in front (up, ahead) and behind, and half their width. */
+type Ring = readonly [frontUp: number, frontAhead: number, backUp: number, backAhead: number, half: number];
+/** The surface through the rings. `a` goes around from the front to the left, `out` is how far off the surface. */
+const hull = (rings: readonly Ring[], square = 0.8) => (t: number, a: number, out = 0): P => {
+  const [fy, fz, by_, bz, half] = along(rings, t);
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const [bent, wide] = [Math.sign(c) * Math.abs(c) ** square, Math.sign(s) * Math.abs(s) ** square];
+  const [hy, hz] = [(fy - by_) / 2, (fz - bz) / 2];
+  const long = Math.hypot(hy, hz) || 1;
+  const f = 1 + out / long;
+  return [wide * (half + out), (fy + by_) / 2 + hy * bent * f, (fz + bz) / 2 + hz * bent * f];
+};
+const all = (surface: ReturnType<typeof hull>, around: number, down: number, color: number, stuff: Stuff, from = 0, to = 1) => sheet(around, down, (u, v) => surface(mix(from, to, v), u * Math.PI * 2), color, stuff, true);
+/** A strap over the surface, thick enough to see from the side. `reach` is how far it goes around to each side. */
+const band = (surface: ReturnType<typeof hull>, t: number, wide: number, reach: number, out: number, color: number, across: number, stuff: Stuff = 'plain') =>
+  sheet(across, 3, (u, v) => surface(t + wide * [-0.5, -0.42, 0.42, 0.5][Math.round(v * 3)], (u * 2 - 1) * reach, Math.round(v * 3) % 3 ? out : 0), color, stuff);
+/** Something like a rounded bar along z: up, ahead, half its width, half its height. */
+const bar = (list: readonly (readonly [up: number, ahead: number, half: number, high: number])[], around: number, color: number, stuff: Stuff = 'plain', square = 0.5) =>
+  sheet(around, list.length - 1, (u, v) => {
+    const [y, z, w, h] = list[Math.round(v * (list.length - 1))];
+    const a = (u + 0.5 / around) * Math.PI * 2;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    return [w * Math.sign(s) * Math.abs(s) ** square, y + h * Math.sign(c) * Math.abs(c) ** square, z];
+  }, color, stuff, true);
+const closed = (list: readonly (readonly [number, number, number, number])[]): [number, number, number, number][] => [[list[0][0], list[0][1], 0, 0], ...list.map(l => [...l] as [number, number, number, number]), [list[list.length - 1][0], list[list.length - 1][1], 0, 0]];
+/** Something round along y: up, and its radius. */
+const turned = (list: readonly (readonly [up: number, radius: number])[], around: number, color: number, stuff: Stuff = 'plain') =>
+  sheet(around, list.length - 1, (u, v) => {
+    const [y, r] = list[Math.round(v * (list.length - 1))];
+    return [Math.cos(u * Math.PI * 2) * r, y, Math.sin(u * Math.PI * 2) * r];
+  }, color, stuff, true);
+
+// Around the foot, from the toe to the heel, and up under the cuff.
+const LOWER: readonly Ring[] = [
+  [0.075, 0.181, 0.066, 0.181, 0.004], [0.1, 0.176, 0.056, 0.18, 0.034], [0.116, 0.155, 0.054, 0.162, 0.046], [0.127, 0.12, 0.054, 0.122, 0.0515], [0.143, 0.085, 0.054, 0.07, 0.05], [0.168, 0.064, 0.054, 0.01, 0.0455],
+  [0.196, 0.057, 0.054, -0.055, 0.0425], [0.214, 0.057, 0.058, -0.104, 0.04], [0.222, 0.058, 0.085, -0.122, 0.039], [0.228, 0.06, 0.135, -0.112, 0.041], [0.235, 0.062, 0.18, -0.096, 0.042],
+];
+const CUFF: readonly Ring[] = [
+  [0.158, 0.076, 0.118, -0.115, 0.0445], [0.166, 0.08, 0.124, -0.121, 0.048], [0.205, 0.08, 0.172, -0.108, 0.0515], [0.25, 0.086, 0.225, -0.092, 0.0545], [0.295, 0.095, 0.28, -0.074, 0.0575], [0.332, 0.102, 0.34, -0.052, 0.0595], [0.336, 0.096, 0.345, -0.046, 0.055], [0.326, 0.09, 0.334, -0.042, 0.05],
+];
+const SOLE = [[0.05, -0.1275, 0.024, 0.007], [0.05, -0.12, 0.0335, 0.0085], [0.05, -0.075, 0.034, 0.0085], [0.053, -0.06, 0.032, 0.006], [0.053, 0.03, 0.034, 0.006], [0.05, 0.045, 0.036, 0.0085], [0.05, 0.135, 0.0355, 0.0085], [0.05, 0.176, 0.031, 0.0085], [0.05, 0.1875, 0.02, 0.007]] as const;
+/** A stiff boot for skis: a shell, a cuff that overlaps it, a tongue, four buckles and a strap at the top. White gets the color people chose. */
+export function boot(detail: Detail): THREE.BufferGeometry {
+  const [lower, cuff] = [hull(LOWER), hull(CUFF)];
+  const around = by(detail, 40, 10, 5, 3);
+  const fine = detail === 'you' || detail === 'near';
+  const strap = by(detail, 22, 4, 2, 0);
+  /** The buckle sits on the outside, with its ladder toward the inside. */
+  const buckle = (on: ReturnType<typeof hull>, t: number, wide: number, reach: number): Piece[] => [
+    band(on, t, wide, reach, 0.0035, GRAY, by(detail, 16, 2, 2, 1)),
+    ...(detail === 'you' ? [
+      sheet(8, 5, (u, v) => on(t + wide * (v - 0.5) * 1.25, 0.25 + u * 0.75, 0.0065 * Math.sin(Math.min(1, u * 6, (1 - u) * 6) * Math.PI / 2) + 0.0025 * Math.cos((v - 0.5) * Math.PI)), STEEL, 'metal'),
+      ...[0, 1, 2, 3].map(k => sheet(1, 3, (u, v) => on(t + wide * (u - 0.5) * 0.7, -0.2 - k * 0.17 - v * 0.09, 0.0045 + 0.002 * Math.sin(v * Math.PI)), STEEL, 'metal')),
+    ] : fine ? [sheet(2, 1, (u, v) => on(t + wide * (v - 0.5) * 1.25, 0.3 + u * 0.65, 0.007), STEEL, 'metal')] : []),
+  ];
+  return build(
+    all(lower, around, by(detail, 40, 6, 4, 3), WHITE, 'boot'),
+    all(cuff, around, by(detail, 28, 5, 2, 1), 0xe2e2e2, 'boot', 0, by(detail, 1, 1, 0.72, 0.72)),
+    detail !== 'map' && bar(closed(detail === 'you' ? [...SOLE] : detail === 'near' ? [SOLE[0], SOLE[1], SOLE[4], SOLE[7], SOLE[8]] : [SOLE[1], SOLE[7]]), by(detail, 16, 4, 4, 4), DARK, 'plain', 0.35),
+    // The soft liner looks out at the top, and the tongue runs down the front.
+    fine && sheet(around, detail === 'you' ? 3 : 1, (u, v) => cuff(0.93 + v * 0.03, u * Math.PI * 2, [-0.006, -0.002, -0.006, -0.02][Math.round(v * 3)] + (v < 0.7 ? 0 : -0.01)).map((x, k) => (k === 1 ? x + 0.014 * (1 - Math.abs(v - 0.33)) : x)) as unknown as P, GRAY, 'plain', true),
+    fine && sheet(by(detail, 10, 2, 1, 1), by(detail, 16, 3, 1, 1), (u, v) => {
+      const a = (u * 2 - 1) * (0.62 - 0.1 * v);
+      const [x, y, z] = v < 0.35 ? lower(mix(0.36, 0.55, v / 0.35), a, 0.004) : cuff(mix(0.1, 0.74, (v - 0.35) / 0.65), a, 0.003);
+      return [x, y + (v > 0.95 ? 0.012 : 0), z];
+    }, 0x9a9a9a, 'boot'),
+    ...(detail === 'map' ? [] : [...buckle(lower, 0.31, 0.055, 1.5), ...(detail === 'middle' ? [] : buckle(lower, 0.45, 0.05, 1.45)), ...buckle(cuff, 0.33, 0.11, 1.75), ...(detail === 'middle' ? [] : buckle(cuff, 0.51, 0.11, 1.75))]),
+    strap > 0 && band(cuff, 0.67, 0.13, 2.6, 0.0045, DARK, strap),
+  );
+}
+
+const SOFT: readonly Ring[] = [
+  [0.075, 0.178, 0.05, 0.178, 0.004], [0.103, 0.17, 0.034, 0.176, 0.038], [0.12, 0.14, 0.03, 0.15, 0.0535], [0.137, 0.1, 0.03, 0.1, 0.0585], [0.165, 0.066, 0.03, 0.03, 0.054], [0.2, 0.054, 0.03, -0.05, 0.0505],
+  [0.222, 0.056, 0.036, -0.108, 0.049], [0.235, 0.06, 0.085, -0.124, 0.05], [0.25, 0.067, 0.16, -0.112, 0.055], [0.27, 0.077, 0.23, -0.094, 0.0595], [0.295, 0.088, 0.295, -0.072, 0.0625], [0.306, 0.09, 0.312, -0.064, 0.061], [0.3, 0.08, 0.303, -0.054, 0.05],
+];
+/** A soft boot for snowboards, with laces and a thick rubber sole. */
+export function boardBoot(detail: Detail): THREE.BufferGeometry {
+  const body = hull(SOFT, 0.88);
+  const around = by(detail, 40, 14, 7, 4);
+  return build(
+    all(body, around, by(detail, 48, 14, 6, 3), WHITE, 'boot', 0, detail === 'map' ? 0.87 : 1),
+    detail !== 'map' && sheet(by(detail, 40, 12, 6, 4), 2, (u, v) => {
+      const a = u * Math.PI * 2;
+      const [x, z] = [Math.sin(a), Math.cos(a)];
+      const wide = (0.051 + 0.007 * z) * [1, 1.03, 0.98][Math.round(v * 2)];
+      return [x * wide, [0.052, 0.028, 0.0265][Math.round(v * 2)], 0.028 + z * 0.156 * [1, 1.02, 0.98][Math.round(v * 2)]];
+    }, 0xd8d5cc, 'plain', true),
+    (detail === 'you' || detail === 'near') && sheet(by(detail, 8, 2, 1, 1), by(detail, 20, 4, 1, 1), (u, v) => body(mix(0.3, 0.86, v), (u * 2 - 1) * 0.42, 0.003), GRAY),
+    ...(detail === 'you' ? Array.from({ length: 9 }, (_, k) => sheet(8, 2, (u, v) => body(0.32 + k * 0.058 + (k % 2 ? 1 : -1) * (u - 0.5) * 0.022 + (v - 0.5) * 0.008, (u * 2 - 1) * 0.45, 0.004 + 0.002 * Math.sin(v * Math.PI)), WHITE)) : []),
+  );
+}
+
+type Section = readonly [z: number, half: number, up: number, thick: number];
 /** Meters that the model of a ski is long. */
 export const SKI = 1.75;
-/** Round at the front, a narrow waist, thick under the boot, and a flat tail that only just lifts. */
-const ski = () =>
-  plank([
-    [-0.81, 0.03, 0.022, 0.006], [-0.8, 0.043, 0.018, 0.007], [-0.77, 0.049, 0.006, 0.008], [-0.6, 0.0465, 0, 0.011], [-0.42, 0.0415, 0, 0.015], [-0.2, 0.0365, 0, 0.02], [0.05, 0.034, 0, 0.022], [0.28, 0.0365, 0, 0.019], [0.48, 0.0425, 0, 0.014],
-    [0.66, 0.0515, 0, 0.01], [0.74, 0.0555, 0.004, 0.009], [0.79, 0.0565, 0.014, 0.008], [0.84, 0.054, 0.032, 0.008], [0.88, 0.047, 0.055, 0.007], [0.91, 0.036, 0.077, 0.007], [0.93, 0.021, 0.093, 0.006], [0.938, 0.006, 0.1, 0.005],
-  ], 0.0565);
-const board = () =>
-  plank([
-    [-0.79, 0.02, 0.085, 0.009], [-0.785, 0.06, 0.08, 0.009], [-0.765, 0.098, 0.062, 0.01], [-0.73, 0.127, 0.036, 0.01], [-0.68, 0.144, 0.013, 0.011], [-0.6, 0.149, 0, 0.012], [-0.4, 0.139, 0, 0.013], [-0.2, 0.129, 0, 0.014], [0, 0.126, 0, 0.014],
-    [0.2, 0.129, 0, 0.014], [0.4, 0.139, 0, 0.013], [0.6, 0.149, 0, 0.012], [0.68, 0.144, 0.013, 0.011], [0.73, 0.127, 0.036, 0.01], [0.765, 0.098, 0.062, 0.01], [0.785, 0.06, 0.08, 0.009], [0.79, 0.02, 0.085, 0.009],
-  ], 0.149);
+/** Half the widest part of a ski and of a board, which their pictures are stretched over. */
+export const WIDEST = { ski: 0.061, board: 0.149 };
+/** Round at the front, a narrow waist, arched and thick under the boot, and a flat tail that only just lifts. */
+const SKI_SECTIONS: readonly Section[] = [
+  [-0.81, 0.03, 0.022, 0.005], [-0.802, 0.045, 0.018, 0.006], [-0.77, 0.0525, 0.006, 0.007], [-0.6, 0.0485, 0, 0.0095], [-0.42, 0.0425, 0.001, 0.0135], [-0.2, 0.0365, 0.0025, 0.018], [0.05, 0.034, 0.003, 0.0195], [0.28, 0.037, 0.0025, 0.017], [0.48, 0.0445, 0.001, 0.0125],
+  [0.66, 0.0555, 0, 0.009], [0.74, 0.0598, 0.004, 0.008], [0.79, 0.061, 0.014, 0.007], [0.84, 0.0585, 0.032, 0.007], [0.88, 0.051, 0.055, 0.006], [0.91, 0.039, 0.077, 0.006], [0.93, 0.0225, 0.093, 0.005], [0.938, 0.006, 0.1, 0.004],
+];
+const BOARD_SECTIONS: readonly Section[] = [
+  [-0.79, 0.02, 0.085, 0.008], [-0.785, 0.06, 0.08, 0.008], [-0.765, 0.098, 0.062, 0.009], [-0.73, 0.127, 0.036, 0.009], [-0.68, 0.144, 0.013, 0.01], [-0.6, 0.149, 0, 0.011], [-0.4, 0.139, 0.001, 0.012], [-0.2, 0.129, 0.002, 0.013], [0, 0.126, 0.002, 0.013],
+  [0.2, 0.129, 0.002, 0.013], [0.4, 0.139, 0.001, 0.012], [0.6, 0.149, 0, 0.011], [0.68, 0.144, 0.013, 0.01], [0.73, 0.127, 0.036, 0.009], [0.765, 0.098, 0.062, 0.009], [0.785, 0.06, 0.08, 0.008], [0.79, 0.02, 0.085, 0.008],
+];
+/** A ski or a board: the picture on top, rounded toward the white side wall, a steel edge and a dark base. */
+function plank(sections: readonly Section[], detail: Detail, stuff: Stuff): THREE.BufferGeometry {
+  const few = by(detail, sections, sections.filter((_, i) => ![1, 3, 5, 8, 10, 12].includes(i)), sections.filter((_, i) => i % 3 !== 1 || i === sections.length - 1), sections.filter((_, i) => i % 5 === 0 || i === sections.length - 1 || i === sections.length - 5));
+  // Finer between the sections, so that its outline is round.
+  const down = detail === 'you' ? (few.length - 1) * 4 : few.length - 1;
+  const strip = (points: (s: number[]) => [number, number][], color: number, what: Stuff, mirrored = 1) => {
+    const count = points([0, 1, 0, 1]).length - 1;
+    return sheet(count, down, (u, v) => {
+      const s = along(few, v);
+      const [x, y] = points(s)[Math.round(u * count)];
+      return [x * mirrored, s[2] + y, s[0]];
+    }, color, what);
+  };
+  const coarse = detail === 'middle' || detail === 'map';
+  const top = strip(([, half, , thick]) => (coarse ? [[half, thick * 0.4], [half * 0.9, thick], [-half * 0.9, thick], [-half, thick * 0.4]] : [[half * 0.985, thick * 0.62], [half * 0.95, thick * 0.92], [half * 0.88, thick], [-half * 0.88, thick], [-half * 0.95, thick * 0.92], [-half * 0.985, thick * 0.62]]), WHITE, stuff);
+  const base = strip(([, half]) => [[half, 0], [-half, 0]], DARK, 'plain');
+  if (coarse) return build(top, detail === 'middle' && base);
+  return build(top, base, ...[1, -1].flatMap(side => [
+    strip(([, half, , thick]) => [[half * 0.985, thick * 0.62], [half, thick * 0.2]], 0xe8eaee, 'plain', side), strip(([, half, , thick]) => [[half, thick * 0.2], [half, 0]], STEEL, 'metal', side),
+  ]));
+}
+export const ski = (detail: Detail) => plank(SKI_SECTIONS, detail, 'ski');
+export const board = (detail: Detail) => plank(BOARD_SECTIONS, detail, 'board');
+
 /** What holds a boot on a ski: a plate, the toe with its two wings, the heel with its lever, and brakes. */
-const binding = (): THREE.BufferGeometry =>
-  merged(
-    box(0.062, 0.016, 0.52, 0, 0.028, 0.03, 0x2a2c33), box(0.066, 0.005, 0.12, 0, 0.038, 0.24, 0x9aa1ad), box(0.066, 0.005, 0.17, 0, 0.038, -0.19, 0x9aa1ad),
-    soft(0.058, 0.044, 0.075, 0, 0.062, 0.252, 0xd22630, 0.35), soft(0.04, 0.02, 0.03, 0, 0.088, 0.256, 0x24262c), ...[-1, 1].map(x => soft(0.018, 0.026, 0.05, x * 0.036, 0.068, 0.206, 0x24262c)),
-    soft(0.06, 0.07, 0.085, 0, 0.074, -0.19, 0xd22630, 0.35), soft(0.042, 0.02, 0.1, 0, 0.112, -0.215, 0x24262c).rotateX(-0.08), box(0.05, 0.02, 0.03, 0, 0.098, -0.15, 0x24262c),
-    ...[-1, 1].map(x => bone([x * 0.047, 0.045, -0.1], [x * 0.056, 0.062, -0.245], 0.0045, 0.0045, STEEL, 6)),
+export function binding(detail: Detail): THREE.BufferGeometry {
+  const around = by(detail, 20, 6, 4, 4);
+  const plate = bar(closed(detail === 'you' ? [[0.03, -0.27, 0.027, 0.007], [0.03, -0.26, 0.031, 0.009], [0.03, 0.3, 0.031, 0.009], [0.03, 0.31, 0.027, 0.007]] : [[0.03, -0.265, 0.031, 0.009], [0.03, 0.305, 0.031, 0.009]]), by(detail, 12, 4, 4, 4), GRAY, 'plain', 0.4);
+  const toe = [[0.05, 0.3, 0.012, 0.008], [0.058, 0.285, 0.026, 0.018], [0.066, 0.245, 0.03, 0.028], [0.068, 0.215, 0.032, 0.03], [0.066, 0.197, 0.026, 0.024]] as const;
+  const heel = [[0.066, -0.133, 0.024, 0.022], [0.072, -0.15, 0.031, 0.034], [0.074, -0.19, 0.032, 0.036], [0.068, -0.225, 0.028, 0.03], [0.052, -0.255, 0.018, 0.012]] as const;
+  if (detail === 'map') return build(bar([[0.06, 0.2, 0.03, 0.03], [0.05, 0.29, 0.026, 0.015]], 4, DARK));
+  if (detail === 'middle') return build(plate, bar([toe[1], toe[4]], 4, DARK), bar([heel[0], heel[3]], 4, DARK));
+  const lever = [[0.108, -0.155, 0.012, 0.004], [0.116, -0.19, 0.017, 0.006], [0.122, -0.24, 0.019, 0.006], [0.12, -0.28, 0.016, 0.005]] as const;
+  return build(
+    plate, bar(closed(detail === 'you' ? toe : [toe[0], toe[2], toe[4]]), around, DARK, 'plain', 0.65), bar(closed(detail === 'you' ? heel : [heel[0], heel[2], heel[4]]), around, DARK, 'plain', 0.65), bar(closed(detail === 'you' ? lever : [lever[0], lever[3]]), by(detail, 10, 4, 4, 4), RED, 'plain', 0.6),
+    // A colored window on the toe that shows the setting, and the wings around the front of the sole.
+    detail === 'you' && bar(closed([[0.093, 0.225, 0.014, 0.004], [0.088, 0.26, 0.014, 0.004]]), 10, RED),
+    ...(detail === 'you' ? [-1, 1] : []).flatMap(x => {
+      const wing = bar(closed([[0.066, 0.225, 0.007, 0.014], [0.066, 0.2, 0.009, 0.015], [0.066, 0.172, 0.006, 0.012]]), 10, GRAY, 'plain', 0.6);
+      for (let i = 0; i < wing.position.length; i += 3) wing.position[i] += x * (0.032 + Math.max(0, 0.2 - wing.position[i + 2]) * 0.2);
+      const brake = bar(closed([[0.04, -0.09, 0.0025, 0.0025], [0.046, -0.16, 0.0025, 0.0025], [0.062, -0.235, 0.0025, 0.0025], [0.07, -0.265, 0.006, 0.008], [0.072, -0.285, 0.005, 0.006]]), 8, STEEL, 'metal', 1);
+      for (let i = 0; i < brake.position.length; i += 3) brake.position[i] += x * 0.0475;
+      return [wing, brake];
+    }),
   );
-/** A snowboard binding: base, high back and two straps. It sits across the board. */
-const strapped = (): THREE.BufferGeometry =>
-  merged(
-    soft(0.13, 0.024, 0.25, 0, 0.026, 0.01, 0x24262c), soft(0.11, 0.21, 0.022, 0, 0.16, -0.128, 0x3a3d46, 0.45).rotateX(0.06),
-    painted(new THREE.TorusGeometry(0.082, 0.012, 6, 16, Math.PI).scale(0.86, 1.05, 2.1).rotateX(0.5).translate(0, 0.075, 0.075), 0x24262c), painted(new THREE.TorusGeometry(0.066, 0.01, 6, 16, Math.PI).scale(0.95, 0.9, 2).translate(0, 0.06, 0.15), 0x24262c),
-    soft(0.022, 0.026, 0.05, 0.078, 0.1, 0.09, STEEL), soft(0.02, 0.022, 0.04, 0.068, 0.08, 0.15, STEEL),
+}
+
+/** What holds a soft boot on a board: a base, a high back and two straps. */
+export function boardBinding(detail: Detail): THREE.BufferGeometry {
+  const body = hull(SOFT, 0.88);
+  const base = bar(closed([[0.02, -0.125, 0.052, 0.008], [0.02, 0.0, 0.064, 0.009], [0.02, 0.13, 0.058, 0.007]]), by(detail, 16, 6, 4, 4), DARK, 'plain', 0.4);
+  if (detail === 'map') return build(base);
+  const [across, down] = by(detail, [22, 16], [6, 4], [3, 1], [2, 1]);
+  /** Behind the calf, a little open at the bottom. */
+  const back = (out: number) => sheet(across, down, (u, v) => {
+    const a = Math.PI + (u * 2 - 1) * (1.35 - 0.55 * v ** 2);
+    const [x, y, z] = body(mix(0.56, 0.84, v), a, out);
+    return [x, mix(0.03, y + 0.02, v ** 0.7), z];
+  }, out > 0.012 ? DARK : GRAY);
+  const strap = (t: number, wide: number, color: number) => band(body, t, wide, 1.95, 0.012, color, by(detail, 24, 7, 4, 2));
+  return build(
+    base, back(0.016), detail === 'you' && back(0.009), strap(0.44, 0.1, DARK), strap(0.2, 0.075, DARK),
+    ...(detail === 'you' ? [strap(0.44, 0.045, GRAY), ...[0.44, 0.2].map(t => sheet(8, 4, (u, v) => body(t + (v - 0.5) * 0.05, 1.25 + u * 0.4, 0.016 + 0.006 * Math.sin(u * Math.PI)), STEEL, 'metal'))] : []),
   );
-/** A pole from the hand (0) down to -1.12: a shaped grip with its strap, a shaft and a basket. */
-const pole = (): THREE.BufferGeometry =>
-  merged(
-    bone([0, 0.055, 0], [0, -0.1, 0], 0.0165, 0.0135, DARK, 10), ball(0.0205, 0, 0.056, 0, DARK, 10), ...[-0.03, 0.0, 0.03].map(y => painted(new THREE.TorusGeometry(0.0165, 0.0035, 5, 10).rotateX(Math.PI / 2).translate(0, y - 0.03, 0), 0x3a3f4e)),
-    bone([0, -0.1, 0], [0, -0.42, 0], 0.0095, 0.009, WHITE, 9), bone([0, -0.42, 0], [0, -0.5, 0], 0.0092, 0.009, 0x24262c, 9), bone([0, -0.5, 0], [0, -1.04, 0], 0.009, 0.0065, WHITE, 9), bone([0, -1.04, 0], [0, -1.13, 0], 0.0055, 0.003, STEEL, 6),
-    painted(new THREE.CylinderGeometry(0.012, 0.04, 0.016, 12).translate(0, -1.055, 0), DARK), painted(new THREE.TorusGeometry(0.036, 0.0045, 5, 12, Math.PI * 1.4).scale(0.6, 1.3, 1).rotateY(Math.PI / 2).translate(0, 0.01, -0.03), DARK),
+}
+
+/** A pole from the fist (0) down to -1.13: a shaped grip, a shaft that gets thinner, a basket and a steel tip. */
+export function pole(detail: Detail): THREE.BufferGeometry {
+  const around = by(detail, 18, 5, 4, 3);
+  if (detail === 'map' || detail === 'middle') return build(turned([[0.07, 0.014], [-0.1, 0.0125]], around, DARK), turned([[-0.1, 0.009], [-1.04, 0.005]], around, WHITE, 'pole'), detail === 'middle' && turned([[-1.045, 0.01], [-1.065, 0.032], [-1.13, 0.002]], 5, DARK));
+  const fine = detail === 'you';
+  const grip = [[0.079, 0], [0.076, 0.0125], [0.066, 0.0185], [0.054, 0.0182], [0.042, 0.0148], [0.03, 0.0138], [0.018, 0.0156], [0.006, 0.0145], [-0.006, 0.0135], [-0.018, 0.0152], [-0.03, 0.0142], [-0.042, 0.0135], [-0.054, 0.0152], [-0.072, 0.0142], [-0.088, 0.0155], [-0.1, 0.012], [-0.102, 0.0088]] as const;
+  return build(
+    turned(detail === 'you' ? grip : grip.filter((_, i) => [1, 3, 5, 14].includes(i)), around, DARK),
+    turned(fine ? [[-0.1, 0.009], [-0.15, 0.009], [-0.402, 0.0084]] : [[-0.1, 0.009], [-0.402, 0.0084]], around, WHITE, 'pole'), turned([[-0.402, 0.0084], [-0.52, 0.0078]], around, DARK), turned([[-0.52, 0.0078], ...(fine ? [[-0.98, 0.005] as const] : []), [-1.045, 0.005]], around, WHITE, 'pole'),
+    // The basket is a ring held by a cone, with holes for the snow.
+    fine && turned([[-1.035, 0.006], [-1.045, 0.011], [-1.062, 0.0125], [-1.066, 0.006]], around, DARK),
+    turned(fine ? [[-1.05, 0.0115], [-1.056, 0.026], [-1.06, 0.0345], [-1.066, 0.0335], [-1.062, 0.024], [-1.058, 0.0115]] : [[-1.045, 0.006], [-1.066, 0.034]], by(detail, 28, 7, 4, 4), GRAY),
+    turned([[-1.06, 0.0052], [-1.11, 0.0044], [-1.13, 0.001]], by(detail, 12, 4, 4, 3), STEEL, 'metal'),
   );
+}
 
 /** How people get down the mountain, or that they walk. */
 export type Kit = 'skis' | 'board' | 'winter';
@@ -94,15 +266,28 @@ export type Kit = 'skis' | 'board' | 'winter';
 export interface Gear {
   shape: THREE.BufferGeometry;
   bone: string;
-  stuff: Stuff;
 }
-const both = (make: () => THREE.BufferGeometry, bone: string, stuff: Stuff): Gear[] => ['R', 'L'].map(s => ({ shape: make(), bone: bone + s, stuff }));
+/** Two of them, each other's mirror image: buckles are always on the outside. */
+const both = (make: () => THREE.BufferGeometry, bone: string): Gear[] => ['R', 'L'].map(s => {
+  const shape = make();
+  if (s === 'R') {
+    const { position, normal } = shape.attributes;
+    for (let i = 0; i < position.count; i++) {
+      position.setX(i, -position.getX(i));
+      normal.setX(i, -normal.getX(i));
+    }
+    const index = shape.index!;
+    for (let i = 0; i < index.count; i += 3) {
+      const [a, b] = [index.getX(i), index.getX(i + 1)];
+      index.setX(i, b);
+      index.setX(i + 1, a);
+    }
+  }
+  return { shape, bone: bone + s };
+});
 /** What people have on their feet and in their hands. */
 export function gearFor(kit: Kit, detail: Detail): Gear[] {
-  const make = (): Gear[] => {
-    if (kit === 'winter') return [];
-    if (kit === 'board') return [...both(boot, 'boot', 'boot'), ...both(strapped, 'boot', 'plain'), { shape: board(), bone: 'board', stuff: 'board' }];
-    return [...both(boot, 'boot', 'boot'), ...both(ski, 'ski', 'ski'), ...both(binding, 'ski', 'plain'), ...both(pole, 'pole', 'pole')];
-  };
-  return detail === 'middle' || detail === 'map' ? coarse(make) : make();
+  if (kit === 'winter') return [];
+  if (kit === 'board') return [...both(() => boardBoot(detail), 'boot'), ...both(() => boardBinding(detail), 'boot'), { shape: board(detail), bone: 'board' }];
+  return [...both(() => boot(detail), 'boot'), ...both(() => ski(detail), 'ski'), ...both(() => binding(detail), 'ski'), ...both(() => pole(detail), 'pole')];
 }

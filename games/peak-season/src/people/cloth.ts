@@ -31,13 +31,15 @@ mat4 moved() {
   if (skinWeight.w > 0.) m += skinWeight.w * boneAt(skinIndex.w);
   return m;
 }
+/** Trousers go on over the boots, with some air around them. */
+float swell() { return abs(paint.w - ${STUFF.trousers}.) < .5 ? .02 * smoothstep(-.7, -.84, position.y) : 0.; }
 `;
 type Shader = Parameters<THREE.Material['onBeforeCompile']>[0];
 const follow = (shader: Shader, more = '', then = ''): void => {
   shader.vertexShader = `${FIND}${more}\n${shader.vertexShader}`
     .replace('void main() {', 'void main() {\n  mat4 body = moved();')
     .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(mat3(body) * normal + 1e-9);')
-    .replace('#include <begin_vertex>', `vec3 transformed = (body * vec4(position, 1.)).xyz;\n{ ${then} }`);
+    .replace('#include <begin_vertex>', `vec3 transformed = (body * vec4(position + normal * swell(), 1.)).xyz;\n{ ${then} }`);
 };
 
 const C = LOOK_AT;
@@ -119,8 +121,10 @@ const PAINT = `
   float up = along(q, shoulder, elbow), low = along(q, elbow, wrist);
   if (stuff == ${STUFF.jacket} || stuff == ${STUFF.coat}) {
     bool coat = stuff == ${STUFF.coat};
-    float arm = smoothstep(-.02, .02, up) * step(.2, q.x);
-    float cuff = smoothstep(.915, .918, low);
+    // On the sleeve, and not on the side of the body below it.
+    float sleeve = step(length(q - mix(shoulder, elbow, clamp(up, 0., 1.))), .115) * step(0., up) + step(.8, up) * step(.27, q.x);
+    float arm = min(1., smoothstep(.0, .03, up) * sleeve);
+    float cuff = smoothstep(.915, .918, low) * step(.4, q.x);
     float hem = 1. - smoothstep(-.118, -.116, p.y);
     float zip = line(p.x, .006) * front, teeth = line(p.x, .0016) * front;
     float cut, deep = 0., seams = 0.;
@@ -135,8 +139,8 @@ const PAINT = `
     } else if (vWho.y < .5) {
       // The yoke dips toward the middle of the back.
       cut = lift + .067 - q.x * .22 + front * .03;
-      deep = max(smoothstep(-.001, .001, cut) * (1. - smoothstep(.40, .402, up)), max(cuff, hem));
-      seams = line(up - .401, .005) * step(.2, q.x);
+      deep = max(smoothstep(-.001, .001, cut) * (1. - smoothstep(.40, .402, up) * arm), max(cuff, hem));
+      seams = line(up - .401, .005) * arm;
     } else if (vWho.y < 1.5) {
       // A band across the chest and the arms, and a dark lower part.
       cut = p.y - .13 - (1. - front) * .02;
@@ -150,7 +154,7 @@ const PAINT = `
       deep = max(outer, max(cuff * .0 + hem, (1. - arm) * line(abs(n.x) - 1., .12) * step(p.y, .3)));
     }
     diffuseColor.rgb = mix(main_, second, deep);
-    seams = max(seams, max(line(cut, .0014) * step(up, .4) * (coat ? 0. : 1.), max(line(low - .9165, .005), line(p.y + .117, .0012) * (coat ? 0. : 1.))));
+    seams = max(seams, max(line(cut, .0014) * (1. - step(.4, up) * arm) * (coat ? 0. : 1.), max(line(low - .9165, .005) * step(.4, q.x), line(p.y + .117, .0012) * (coat ? 0. : 1.))));
     if (!coat) seams = max(seams, line(q.x - .118 - .03 * p.y, .0011) * step(p.y, .3) * step(q.x, .2) * (1. - arm));
     float pocket = line((q.x - .085) + (p.y - .03) * .35, .0028) * front * step(abs(p.y - .03), .07);
     float chest = coat ? 0. : line(q.x - .075, .0024) * step(0., p.x) * front * step(abs(p.y - .24), .045);
@@ -163,11 +167,12 @@ const PAINT = `
       vec3 letters = dot(diffuseColor.rgb, vec3(.33)) > .45 ? vec3(.02) : vec3(.92);
       diffuseColor.rgb = mix(diffuseColor.rgb, letters, ${label(`(${LABELS.jackets.toFixed(1)} + row)`)}.a * step(n.z, 0.));
     }
-    float dust = 0.;
+    float dust = 0., folds = 0.;
     if (close_ > 0.) {
       // Small creases of stiff cloth, its weave, and snow dust.
       vec3 w = p * 20. + noise3(p * 11.) * 2.2;
-      h += close_ * ((ridge(w) * ridge(w * .6 + 7.)) * .0032 + ridge(p * 58. + noise3(p * 24.) * 2.) * .0007);
+      folds = close_ * ((ridge(w) * ridge(w * .6 + 7.)) * .0032 + ridge(p * 58. + noise3(p * 24.) * 2.) * .0007);
+      h += folds;
       if (pixel < .0004) h += sin(p.y * 5200.) * sin((p.x + p.z) * 5200.) * .00001;
       if (!coat) dust = close_ * smoothstep(.78, 1.05, noise3(p * 60.) * .5 + noise3(p * 260.) * .5 + .1 * smoothstep(.0, -.15, p.y));
     }
@@ -178,7 +183,7 @@ const PAINT = `
     if (vWho.z > -.5 && !coat) {
       // A race number over it, tight around the chest.
       float high = (p.y - .03) / (shoulder.y + .005);
-      float edge = step(0., high) * step(high, 1.) * (1. - smoothstep(.0, .03, up + .02) * step(.17, q.x));
+      float edge = step(0., high) * step(high, 1.) * (1. - arm);
       vec2 at = vec2(atan(p.x, p.z - .01) / 6.28318, high);
       vec2 gx = dFdx(at), gy = dFdy(at);
       // Behind them the angle jumps from one end to the other.
@@ -186,7 +191,7 @@ const PAINT = `
       vec2 one = vec2(1., 1. / ${BIBS.toFixed(1)});
       vec3 cloth = textureGrad(numbers, vec2(fract(at.x), (at.y + ${(BIBS - 1).toFixed(1)} - vWho.z) / ${BIBS.toFixed(1)}), gx * one, gy * one).rgb;
       diffuseColor.rgb = mix(diffuseColor.rgb, cloth * (.94 + .08 * worn), edge);
-      rough = mix(rough, .75, edge);
+      rough = mix(rough, .75, edge); h = mix(h, folds * .6, edge);
     }
   } else if (stuff == ${STUFF.trousers}) {
     float bend = p.y - knee.y;
@@ -203,13 +208,18 @@ const PAINT = `
     if (close_ > 0.) {
       vec3 w = p * 19. + noise3(p * 10. + 3.) * 2.2;
       h += close_ * ((ridge(w) * ridge(w * .6 + 7.)) * .0034 + ridge(p * 55. + noise3(p * 22.) * 2.) * .0007);
-      float dust = close_ * smoothstep(.62, 1.1, noise3(p * 40.) * .4 + noise3(p * 230.) * .6 + .38 * smoothstep(-.68, -1., p.y) - .1);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .9, .96), dust * .75); rough = mix(rough, .9, dust);
+      float dust = close_ * smoothstep(.62, 1.1, noise3(p * 46.) * .5 + noise3(p * 170.) * .2 + noise3(p * 640.) * .3 + .3 * smoothstep(-.68, -1., p.y) - .1);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .9, .96), dust * .6); rough = mix(rough, .9, dust);
     }
   } else if (stuff == ${STUFF.gloves}) {
     float cuff = 1. - smoothstep(1.02, 1.025, low);
     diffuseColor.rgb = mix(main_, second, cuff);
     h -= line(low - 1.022, .008) * .001;
+    #ifndef WALKING
+      // The strap of the pole goes around the wrist.
+      float strap = line(low - 1.075, .045);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .055, .065), strap); h += strap * .0016;
+    #endif
     if (close_ > 0.) h += close_ * (ridge(p * 70. + noise3(p * 30.) * 2.) * .0012 + noise3(p * 420.) * .0002);
     rough = .55;
   } else if (stuff == ${STUFF.skin}) {
@@ -276,7 +286,7 @@ const PAINT = `
   else if (stuff == ${STUFF.ski} || stuff == ${STUFF.board}) {
     bool ski = stuff == ${STUFF.ski};
     // Seen from behind, the left side is +x.
-    vec2 at = ski ? vec2(.5 - p.x / .0565 * .48, (p.z + .81) / 1.748) : vec2(.5 - p.x / .149 * .48, (p.z + .79) / 1.58);
+    vec2 at = ski ? vec2(.5 - p.x / .061 * .48, (p.z + .81) / 1.748) : vec2(.5 - p.x / .149 * .48, (p.z + .79) / 1.58);
     float count = ski ? ${SKIS.length.toFixed(1)} : ${BOARDS.length.toFixed(1)};
     vec2 one = vec2(1. / count, 1.), to = vec2((at.x + row) / count, at.y);
     vec3 print_ = ski ? textureGrad(skiTops, to, dFdx(at) * one, dFdy(at) * one).rgb : textureGrad(boardTops, to, dFdx(at) * one, dFdy(at) * one).rgb;
@@ -301,7 +311,7 @@ export function clothes(people: THREE.Texture, rest: Rest, { glow = 0, lens = 0.
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms());
     follow(shader, VARY, CHOOSE);
-    shader.fragmentShader = `#define GLOW ${glow.toFixed(2)}\n#define LENS ${lens.toFixed(2)}\n${VARY}${TOOLS}\n${shader.fragmentShader}`
+    shader.fragmentShader = `#define GLOW ${glow.toFixed(2)}\n#define LENS ${lens.toFixed(2)}\n${glow ? '#define WALKING\n' : ''}${VARY}${TOOLS}\n${shader.fragmentShader}`
       .replace('void main() {', 'void main() {\n  float rough, metal, h;')
       .replace('#include <color_fragment>', `{ ${PAINT} }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(rough, 0.05, 1.);')

@@ -28,7 +28,7 @@ const MAP = 0.065;
 const PARTS: Record<number, [keyof Figure, number]> = {
   [STUFF.jacket]: ['jacket', 0xffffff], [STUFF.collar]: ['jacket', 0x6d7280], [STUFF.trousers]: ['trousers', 0xffffff], [STUFF.helmet]: ['gear', 0xffffff], [STUFF.ski]: ['gear', 0xffffff], [STUFF.board]: ['gear', 0xffffff],
   [STUFF.skin]: ['rest', 0xc98a6b], [STUFF.hair]: ['rest', 0x4c3220], [STUFF.gloves]: ['rest', 0x1b1d24], [STUFF.frame]: ['rest', 0x15171c], [STUFF.lens]: ['rest', 0xe8752e], [STUFF.strap]: ['rest', 0x17181d], [STUFF.tube]: ['rest', 0x20242f],
-  [STUFF.boot]: ['rest', 0x3a3f4b], [STUFF.pole]: ['rest', 0xa3acbb], [STUFF.plain]: ['rest', 0xffffff],
+  [STUFF.boot]: ['rest', 0x3a3f4b], [STUFF.pole]: ['rest', 0xa3acbb], [STUFF.plain]: ['rest', 0xffffff], [STUFF.metal]: ['rest', 0xffffff],
 };
 /** A whole person who doesn't move, with real clothes in one pose. `low` is how much lower than their feet the figure starts, in meters. */
 function figure(joints: Joints, kit: 'skis' | 'board', detail: Detail, low = 0): Figure {
