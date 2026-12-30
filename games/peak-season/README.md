@@ -75,6 +75,8 @@ The game has its own guide for new players: **New here?** on the start screen, a
 - About a quarter of the guests come with snowboards. They love snow parks and powder, but not flat green slopes or button
   lifts.
 - While drawing a slope, choose **Snow park** (jumps and rails) or **Sledge run** (gentle and narrow, for guests without skis).
+- Slow, melancholic music plays in the background: two tunes take turns by day, and a quieter one plays at night. The note in
+  the corner turns only the music off, the speaker turns off everything.
 - Click the weather for the snow window. After heavy snow the danger of avalanches rises, and steep slopes close until ski
   patrol makes them safe. A helicopter does it at once, for a price.
 - With enough new snow and not too much danger, good skiers leave the slopes for untouched powder, and small groups walk up on

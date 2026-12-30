@@ -142,6 +142,7 @@ export class Hud {
   private readonly narrower: HTMLButtonElement;
   private readonly cannons: HTMLButtonElement;
   private readonly soundButton: HTMLButtonElement;
+  private readonly musicButton: HTMLButtonElement;
   private problemShown = '';
   private readonly worries = el('ul', 'worries');
   private readonly guide = el('section', 'guide');
@@ -152,6 +153,7 @@ export class Hud {
   private readonly season = el('i');
   private readonly pauseIcon = icon('pause');
   private readonly soundIcon = icon('sound');
+  private readonly musicIcon = icon('music');
   private readonly shelves = new Map<Shelf, { tab: HTMLButtonElement; row: HTMLElement }>();
   private shelf: Shelf = 'guests';
   private readonly building = el('div', 'making');
@@ -318,6 +320,9 @@ export class Hud {
     this.soundButton = small('Sound', this.soundIcon, () => {
       sound.muted = !sound.muted;
     });
+    this.musicButton = small('Music', this.musicIcon, () => {
+      sound.music = sound.muted || !sound.music;
+    });
     bar.append(
       toggle('Lifts', 'chair', () => this.open('lifts'), () => this.menu === 'lifts' || (tools.active !== null && tools.active in LIFTS)),
       toggle('Slope', 'red', () => this.choose('slope'), () => tools.active === 'slope'),
@@ -335,7 +340,7 @@ export class Hud {
       else [this.heights, this.colors] = [true, 'height'];
     });
     this.toggles.push([heights, () => this.heights]);
-    corner.append(heights, small('Reset view', icon('view'), actions.resetCamera), this.soundButton, small('How to play', icon('help'), actions.learn), small('Menu', icon('menu'), actions.leave));
+    corner.append(heights, small('Reset view', icon('view'), actions.resetCamera), this.soundButton, this.musicButton, small('How to play', icon('help'), actions.learn), small('Menu', icon('menu'), actions.leave));
     const step = WIDTHS.step;
     this.widthTools.append(button('−', () => tools.widen(-step)), this.widthText, button('+', () => tools.widen(step)));
     this.widthTools.children[0].setAttribute('aria-label', 'Narrower slope');
@@ -664,6 +669,9 @@ export class Hud {
     for (const [use, node] of this.uses) node.setAttribute('aria-pressed', `${tools.use === use}`);
     setIcon(this.soundIcon, this.sound.muted ? 'silent' : 'sound');
     this.soundButton.title = this.sound.muted ? 'Turn sound on' : 'Turn sound off';
+    const music = this.sound.music && !this.sound.muted;
+    setIcon(this.musicIcon, music ? 'music' : 'noMusic');
+    this.musicButton.title = music ? 'Turn music off' : 'Turn music on';
     this.legend.hidden = !this.help;
     for (const kind of ['height', 'steep'] as const) {
       this.scales[kind].pick.setAttribute('aria-pressed', `${this.colors === kind}`);

@@ -1,3 +1,5 @@
+import { Music } from './music';
+
 /** How loud each background sound should be, from 0 to 1. */
 export interface Surroundings {
   wind: number;
@@ -14,6 +16,7 @@ export type Cue = 'built' | 'removed' | 'goal' | 'storm' | 'night' | 'week' | 'n
 
 const VOLUME = 0.5;
 const KEY = 'peak-season.muted';
+const NO_MUSIC = 'peak-season.no-music';
 
 /** All sounds are made on the spot; there are no audio files. */
 export class Sound {
@@ -22,6 +25,8 @@ export class Sound {
   private noise: AudioBuffer | null = null;
   private readonly beds = new Map<keyof Surroundings, GainNode>();
   private quiet: boolean;
+  private tunes: Music | null = null;
+  private noMusic = false;
   private nextBell = 0;
   private nextBird = 0;
 
@@ -29,6 +34,7 @@ export class Sound {
     this.quiet = false;
     try {
       this.quiet = store().getItem(KEY) === '1';
+      this.noMusic = store().getItem(NO_MUSIC) === '1';
     } catch {
       // Without storage it simply starts with sound.
     }
@@ -48,6 +54,27 @@ export class Sound {
     }
   }
 
+  /** Whether there is music, apart from all other sounds. */
+  get music(): boolean {
+    return !this.noMusic;
+  }
+
+  set music(music: boolean) {
+    this.noMusic = !music;
+    // Someone who asks for music wants to hear it.
+    if (music && this.quiet) this.muted = false;
+    try {
+      this.store().setItem(NO_MUSIC, music ? '0' : '1');
+    } catch {
+      // It just won't be remembered.
+    }
+  }
+
+  /** Call every frame. `level` is how loud the music is, from 0 to 1. */
+  play(level: number, night: boolean): void {
+    if (this.ctx?.state === 'running') this.tunes?.update(this.quiet || this.noMusic ? 0 : level, night);
+  }
+
   /** Browsers only allow sound after a click or key press. */
   unlock(): void {
     if (this.ctx) {
@@ -59,6 +86,7 @@ export class Sound {
     this.out = ctx.createGain();
     this.out.gain.value = this.quiet ? 0 : VOLUME;
     this.out.connect(ctx.createDynamicsCompressor()).connect(ctx.destination);
+    this.tunes = new Music(ctx, this.out);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -126,7 +154,7 @@ export class Sound {
   surround(levels: Surroundings, bright: boolean): void {
     const { ctx } = this;
     if (!ctx || ctx.state !== 'running') return;
-    const most: Required<Surroundings> = { wind: 0.5, skis: 0.1, lifts: 0.12, village: 0.2, groomers: 0.16, edges: 0.34, rush: 0.42 };
+    const most: Required<Surroundings> = { wind: 0.35, skis: 0.07, lifts: 0.12, village: 0.2, groomers: 0.16, edges: 0.24, rush: 0.3 };
     for (const [name, gain] of this.beds) gain.gain.setTargetAtTime(Math.min(1, Math.max(0, levels[name] ?? 0)) * most[name], ctx.currentTime, name === 'edges' ? 0.06 : 0.35);
     const now = ctx.currentTime;
     if (levels.village > 0.45 && now > this.nextBell) {
