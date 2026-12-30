@@ -1088,6 +1088,8 @@ class Session {
     const still = this.loop.paused || night.dark > 0.5;
     const skiing = still ? 0 : resort.guests.reduce((sum, g) => sum + (g.doing === 'skiing' ? near(g.at, 450) : 0), 0);
     const lift = Math.max(0, ...resort.lifts.map(l => Math.max(near(l.bottom, 500), near(l.top, 500))));
+    // Softer while they ski, so the snow can be heard.
+    sound.play(riding ? 0.65 : 1, night.active);
     sound.surround(
       {
         edges: riding && !riding.ride.air && riding.ride.fallen <= 0 ? Math.min(1, 0.06 + riding.ride.speed * 0.008 + riding.ride.skid * 0.14 + riding.ride.slip * 0.5 + riding.ride.strain * riding.ride.cut * 0.3 + Math.abs(riding.ride.edge) * riding.ride.speed * 0.016) : 0,
