@@ -9,6 +9,8 @@ export const SKI_WEAR: readonly Garment[] = ['jacket', 'trousers', 'gloves', 'fa
 export const WINTER_WEAR: readonly Garment[] = ['coat', 'winterTrousers', 'gloves', 'face', 'hat', 'collar'];
 /** For cross-country skiing: a thin suit, and a hat instead of a helmet. */
 export const NORDIC_WEAR: readonly Garment[] = ['suitTop', 'suitLegs', 'gloves', 'face', 'hat'];
+/** For the player in a race: the same suit with a helmet. */
+export const RACE_WEAR: readonly Garment[] = ['suitTop', 'suitLegs', 'gloves', 'face', 'helmet', 'goggles'];
 /** What every corner of a body hangs on. */
 export const BONES: readonly string[] = info.bones;
 

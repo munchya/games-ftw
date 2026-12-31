@@ -14,7 +14,7 @@ function sheet(width: number, height: number, draw: (c: CanvasRenderingContext2D
 }
 
 /** Text that always fits the room it has. */
-function write(c: CanvasRenderingContext2D, text: string, x: number, y: number, tall: number, room: number, color: string, style = 'italic 900'): void {
+export function write(c: CanvasRenderingContext2D, text: string, x: number, y: number, tall: number, room: number, color: string | CanvasGradient, style = 'italic 900'): void {
   c.font = `${style} ${tall}px ${FONT}`;
   c.fillStyle = color;
   c.textAlign = 'center';

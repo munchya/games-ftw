@@ -87,6 +87,8 @@ const ARM = 0.3;
 const FOREARM = 0.29;
 /** From the fist to the tip. */
 const POLE = 1.13;
+/** Half of what is under a foot, and how deep its lower edge cuts into the snow. */
+const EDGE = { skis: 0.034, board: 0.126, deep: 0.01 };
 
 /** How far a completely rounded back turns the shoulders forward, and the part of the back that bends. */
 export const CURL = 1.05;
@@ -136,14 +138,24 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
   const around = new THREE.Quaternion().setFromAxisAngle(UP, spin);
   const side = vec(1, 0, 0).applyQuaternion(around);
   const front = vec(0, 0, 1).applyQuaternion(around);
-  const tilt = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean);
+  // Edges count from the snow, not from the horizon: in a turn they stand on it just as much to both sides of a hill. Going across it, the upper edges hold.
+  const slant = Math.atan(bank);
+  const rolled = lean * 1.05 + slant * THREE.MathUtils.smoothstep(Math.abs(lean), 0.04, 0.4);
+  const tilt = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), onBoard ? rolled : lean);
+  /** How high the middle of a ski or board is, so that its lower edge is in the snow. */
+  const raised = (roll: number) => {
+    const angle = Math.abs(roll - slant);
+    return (Math.sin(angle) * EDGE[onBoard ? 'board' : 'skis'] * Math.cos(slant) - EDGE.deep * Math.min(1, angle / 0.3)) * (1 - air) * (1 - sit);
+  };
+  /** In a wedge skis stand on their inside edges. */
+  const wedged = (s: number) => s * wedge * 0.2;
 
   const feet = [-1, 1].map(s => {
-    if (onBoard) return vec(0, 0.02, s * 0.26 + sit * 0.36).applyQuaternion(tilt).add(swung).add(vec(0, bank * swung.x, 0));
+    if (onBoard) return vec(0, 0.02, s * 0.26 + sit * 0.36).applyQuaternion(tilt).add(swung).add(vec(0, bank * swung.x + raised(rolled), 0));
     // The inner ski is a bit ahead, and the inner leg is bent more.
     const apart = 0.13 + low * 0.03 + Math.abs(lean) * 0.07 + wedge * 0.17;
     const foot = vec(s * apart, 0, -s * lean * 0.14);
-    foot.y = Math.max(0, -s * sin * apart * 0.2) + hop * 0.12;
+    foot.y = raised(rolled + wedged(s)) + hop * 0.12;
     foot.z -= hop * 0.24;
     if (sit) foot.lerp(vec(s * 0.13, 0.05 + Math.sin(time * 1.3 + s) * 0.015, 0.36), sit);
     if (s === kicker) foot.add(vec(s * 0.24 * skate, 0.09 * skate * Math.min(1, phase), -0.26 * skate));
@@ -171,7 +183,7 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
   const j: Joints = { hip, body, curl, sockets: [], knees: [], ankles: [], shoulders: [], elbows: [], hands: [], grips: [], feet: [], board: null, skis: [-1, 1].map((_, i) => !onBoard && !cheer && !lost?.[i]), head: hip, look: body };
   [-1, 1].forEach((s, i) => {
     const foot = feet[i];
-    const edge = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * 1.05);
+    const edge = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), rolled + (onBoard ? 0 : wedged(s)));
     const yaw = new THREE.Quaternion().setFromAxisAngle(UP, onBoard ? Math.PI / 2 - s * 0.16 : -s * wedge * 0.3 + (s === kicker ? s * skate * 0.42 : 0));
     const stand = edge.clone().multiply(yaw);
     if (hop > 0) stand.multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), hop * 0.13));

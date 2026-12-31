@@ -133,7 +133,7 @@ export class CourseView {
       color.push(tone.r, tone.g, tone.b, alpha);
       return position.length / 3 - 1;
     };
-    const above = close ? 0.03 : 0.6;
+    const above = close ? 0.014 : 0.6;
     const down = course.kind === 'downhill';
     /** A band along the course around `aside`, soft at both sides. */
     const band = (aside: (at: number) => number, half: number, alpha: number, tone: THREE.Color, from = course.start + (close ? START.ramp : 3), to = course.finish) => {
@@ -166,7 +166,7 @@ export class CourseView {
       for (const k of close ? [0, 1, 2] : [1]) {
         const at = gate.at - (gate.at - last) * 0.3 - (2 - k) * size * 1.3;
         const slant = (course.line(at + 0.5) - course.line(at - 0.5));
-        const spot = (ahead: number, aside: number) => this.point(at + (ahead - aside * slant) * size, course.line(at) + (aside + ahead * slant) * size, above + 0.02);
+        const spot = (ahead: number, aside: number) => this.point(at + (ahead - aside * slant) * size, course.line(at) + (aside + ahead * slant) * size, above + (close ? 0.006 : 0.02));
         const n = [[0.2, -1], [0.75, -1], [1.0, 0], [1.55, 0], [0.2, 1], [0.75, 1]].map(([a, b]) => add(spot(a, b), tone, 0.8));
         index.push(n[0], n[2], n[1], n[1], n[2], n[3], n[2], n[4], n[3], n[3], n[4], n[5]);
       }
@@ -176,8 +176,8 @@ export class CourseView {
     const across = (at: number, tone: THREE.Color) => {
       for (let i = 0; i <= 12; i++) {
         const aside = end.from + ((end.to - end.from) * i) / 12;
-        const n = add(this.point(at - long, aside, above + 0.02), tone, 0.92);
-        add(this.point(at + long, aside, above + 0.02), tone, 0.92);
+        const n = add(this.point(at - long, aside, above + (close ? 0.006 : 0.02)), tone, 0.92);
+        add(this.point(at + long, aside, above + (close ? 0.006 : 0.02)), tone, 0.92);
         if (i) index.push(n - 2, n, n - 1, n - 1, n, n + 1);
       }
     };

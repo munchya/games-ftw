@@ -6,7 +6,8 @@ import { cupKey, PARK_CUP, type Resort, type SlopeState } from '../sim/resort';
 import type { Graphics } from '../view/light';
 import { type Gear, gearFor } from '../view/ride';
 import { button, el, euros, setText } from './dom';
-import type { gearChoice } from './gear';
+import type { gearChoice, swatches } from './gear';
+import type { Mirror } from '../view/mirror';
 import { photo, slopePic } from './pics';
 import { windowHead } from './window';
 
@@ -35,6 +36,8 @@ export interface SkiActions {
   drawTrail(): void;
   /** The list of cross-country skis. */
   skis: ReturnType<typeof gearChoice>;
+  /** The list of skis for slopes, the suits, the helmets, and a picture of all that. */
+  outfit: { skis: ReturnType<typeof gearChoice>; suit: ReturnType<typeof swatches>; shell: ReturnType<typeof swatches>; mirror: Mirror };
   /** Whether there can be races now. */
   readonly day: boolean;
   /** Opens the window of a slope. */
@@ -53,6 +56,7 @@ export class SkiPanel {
   private readonly levels = el('div', 'choice levels-of-race');
   private readonly list = el('div', 'runs');
   private readonly skis = el('div');
+  private readonly outfit = el('div', 'outfit');
   private shown = '';
 
   constructor(
@@ -67,7 +71,15 @@ export class SkiPanel {
       this.tabs.set(tab, node);
       tabs.append(node);
     }
-    this.node.append(windowHead('Ski it yourself', 'racer', actions.close), tabs, this.levels, this.lead, this.list, this.skis, this.picture());
+    this.node.append(windowHead('Ski it yourself', 'racer', actions.close), tabs, this.levels, this.lead, this.list, this.skis, this.outfit, this.picture());
+    const { skis, suit, shell, mirror } = actions.outfit;
+    const choices = el('div', 'choices');
+    for (const [text, { node }] of [['Your suit', suit], ['Your helmet', shell], ['Your skis', skis]] as const) {
+      const row = el('div');
+      row.append(el('span', '', text), node);
+      choices.append(row);
+    }
+    this.outfit.append(mirror.node, choices);
     const label = el('label', 'graphics');
     label.append(el('span', '', 'Your skis'), actions.skis.node);
     this.skis.append(label);
@@ -93,6 +105,9 @@ export class SkiPanel {
   }
 
   update(): void {
+    const { mirror } = this.actions.outfit;
+    // Trails are skied in another suit.
+    mirror.on = !this.node.hidden && this.tab !== 'trail' && this.resort.slopes.length > 0;
     if (this.node.hidden) return;
     const { resort, tab, actions } = this;
     for (const [name, node] of this.tabs) node.setAttribute('aria-pressed', `${name === tab}`);
@@ -105,7 +120,9 @@ export class SkiPanel {
     const races = tab === 'race' || tab === 'trail';
     this.levels.hidden = !races || runs.length === 0;
     this.skis.hidden = tab !== 'trail' || runs.length === 0;
+    this.outfit.hidden = tab === 'trail' || resort.slopes.length === 0;
     actions.skis.show();
+    actions.outfit.skis.show();
     this.levels.replaceChildren(...LEVEL_NAMES.map((name, i) => {
       const node = button(LEVELS[name].name, () => (this.level = name));
       node.disabled = !open.includes(name);

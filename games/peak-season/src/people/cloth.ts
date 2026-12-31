@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { BOARDS, NORDIC_SKIS, SKIS } from '../data/brands';
 import { BIBS, LABELS, prints } from '../view/prints';
+import { suitPrint } from '../view/suits';
 import { nightGlow } from '../view/world';
 import { ALL_BONES } from './bones';
 
 /** What a part of a person is made of. Everybody is drawn with one material that paints each of these. */
-export const STUFF = { plain: 0, jacket: 1, trousers: 2, gloves: 3, skin: 4, hair: 5, helmet: 6, frame: 7, lens: 8, strap: 9, collar: 10, tube: 11, boot: 12, pole: 13, ski: 14, board: 15, coat: 16, hat: 17, scarf: 18, metal: 19, suit: 20, suitLegs: 21, nordicSki: 22 } as const;
+export const STUFF = { plain: 0, jacket: 1, trousers: 2, gloves: 3, skin: 4, hair: 5, helmet: 6, frame: 7, lens: 8, strap: 9, collar: 10, tube: 11, boot: 12, pole: 13, ski: 14, board: 15, coat: 16, hat: 17, scarf: 18, metal: 19, suit: 20, suitLegs: 21, nordicSki: 22, raceTop: 23, raceLegs: 24, raceGloves: 25 } as const;
 export type Stuff = keyof typeof STUFF;
 
 /** Numbers of a person in the texture: rows of their bones, then colors, each with one more number. */
@@ -63,12 +64,14 @@ const CHOOSE = `
   else if (stuff == ${STUFF.collar}) tone = b.rgb;
   else if (stuff == ${STUFF.scarf}) tone = f.rgb;
   else if (stuff == ${STUFF.boot}) tone = e.rgb;
+  else if (stuff == ${STUFF.raceGloves}) tone = e.rgb;
   else if (stuff == ${STUFF.pole}) tone = f.rgb;
   else if (stuff == ${STUFF.ski}) vOther.w = e.w;
   else if (stuff == ${STUFF.nordicSki}) vOther.w = ${SKIS.length.toFixed(1)} + mod(e.w, ${NORDIC_SKIS.length.toFixed(1)});
   else if (stuff == ${STUFF.board}) vOther.w = f.w;
   vMain = paint.rgb * paint.rgb / 65025. * tone;
-  vWho = vec4(paint.w, b.w, g.w, k.w);
+  // From 10 on it is about the helmet.
+  vWho = vec4(paint.w, stuff == ${STUFF.helmet} ? b.w : mod(b.w, 10.), g.w, k.w);
 `;
 const VARY = `
 varying vec3 vRest;
@@ -79,7 +82,7 @@ flat varying vec4 vWho;
 `;
 
 const TOOLS = `
-uniform sampler2D names; uniform sampler2D numbers; uniform sampler2D skiTops; uniform sampler2D boardTops;
+uniform sampler2D names; uniform sampler2D numbers; uniform sampler2D skiTops; uniform sampler2D boardTops; uniform sampler2D suitPrint;
 uniform vec3 shoulder; uniform vec3 elbow; uniform vec3 wrist; uniform vec3 knee; uniform vec3 skull;
 uniform float nightGlow;
 float hash3(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -98,6 +101,13 @@ vec3 bumped(vec3 n, vec3 at, float h, float side) {
   return normalize(abs(det) * n - g);
 }
 float along(vec3 p, vec3 a, vec3 b) { return dot(p - a, b - a) / dot(b - a, b - a); }
+/** One of the four parts of a suit. It is read from its left to its right and down, and may jump from one side to the other. */
+vec3 printed(vec2 at, vec2 corner) {
+  vec2 gx = dFdx(at), gy = dFdy(at);
+  gx.x -= floor(gx.x + .5); gy.x -= floor(gy.x + .5);
+  vec2 to = (corner + clamp(at, .004, .996)) * .5;
+  return textureGrad(suitPrint, vec2(to.x, 1. - to.y), gx * vec2(.5, -.5), gy * vec2(.5, -.5)).rgb;
+}
 /** One of the rows of a sheet, and nothing around it. */
 vec4 rowOf(sampler2D sheet, vec2 at, float row, float rows) {
   vec2 inside = step(vec2(.01, .06), at) * step(at, vec2(.99, .94));
@@ -109,7 +119,7 @@ const label = (row: string) => `rowOf(names, at, ${row}, ${LABELS.rows.toFixed(1
 
 /** Changes `diffuseColor`, `rough`, `metal` and `h`, the height in meters. `p` is where this spot is on the upright body, `q` the same with both sides alike. */
 const PAINT = `
-  rough = .6; metal = 0.; h = 0.;
+  rough = .6; metal = 0.; h = 0.; facet = vec3(0.);
   vec3 p = vRest, q = vec3(abs(p.x), p.yz), n = vRestN;
   int stuff = int(vWho.x + .5);
   vec3 main_ = vMain, second = vOther.rgb;
@@ -215,6 +225,27 @@ const PAINT = `
     h += close_ * (ridge(p * 34. + noise3(p * 14.) * 2.) * .0007 * (1. + 2. * exp(-pow((p.y - knee.y) / .06, 2.)))) - line(abs(n.x) - .79, .01) * .0005;
     diffuseColor.rgb *= .95 + .08 * worn;
     rough = .68;
+  } else if (stuff == ${STUFF.raceTop} || stuff == ${STUFF.raceLegs}) {
+    // Skin-tight and shiny. The picture lies flat on the back and the front, and goes around arms and legs.
+    vec3 out_ = vec3(n.x * sign(p.x), n.yz), way = normalize(elbow - shoulder), side_ = normalize(vec3(-way.y, way.x, 0.));
+    float high = (.53 - p.y) / .68;
+    vec3 body_ = n.z < 0. ? printed(vec2(.5 - p.x / .56, high), vec2(0.)) : printed(vec2(.5 + p.x / .56, high), vec2(1., 0.));
+    vec3 armed = printed(vec2(.5 + atan(out_.z, dot(out_, side_)) / 6.28318, .5 * (clamp(up, 0., 1.) + clamp(low, 0., 1.))), vec2(0., 1.));
+    vec3 legs = printed(vec2(.5 + atan(out_.x, out_.z) / 6.28318, -p.y / .97), vec2(1.));
+    float hips = stuff == ${STUFF.raceLegs} ? 1. : 1. - smoothstep(-.031, -.029, p.y - q.x * .25);
+    diffuseColor.rgb = mix(mix(body_, armed, arm), legs, hips);
+    float zip = line(p.x, .003) * front * step(.0, p.y) * (1. - hips) * (1. - arm);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.02), zip);
+    // Fine creases where it bends, and flat seams.
+    float bent = exp(-pow((p.y - knee.y) / .07, 2.)) * hips + exp(-pow((up - 1.) / .16, 2.)) * arm;
+    h += close_ * ridge(vec3(p.x * 16., p.y * 46., p.z * 16.) + noise3(p * 12.) * 2.) * (.0004 + .0012 * bent);
+    h -= (line(p.y - q.x * .25 + .03, .0012) + line(up - .02, .008) * arm) * .0007;
+    rough = .3 + .06 * worn;
+  } else if (stuff == ${STUFF.raceGloves}) {
+    float cuff = 1. - smoothstep(1.02, 1.025, low), strap = line(low - 1.075, .045);
+    diffuseColor.rgb = mix(main_, vec3(.02), max(cuff, strap)); h += strap * .0016;
+    if (close_ > 0.) h += close_ * ridge(p * 70. + noise3(p * 30.) * 2.) * .001;
+    rough = .45;
   } else if (stuff == ${STUFF.trousers}) {
     float bend = p.y - knee.y;
     float patch_ = smoothstep(.0, .05, n.z) * step(abs(bend), .115);
@@ -282,6 +313,18 @@ const PAINT = `
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.008), max(hole, groove));
     h -= hole * .004 + groove * .001;
     rough = mix(.2, .55, max(hole, lower)); if (vWho.w < -.5) metal = LENS * (1. - max(hole, lower));
+    if (vWho.y > 9.5) {
+      // Small mirrors all over it, each turned its own way.
+      vec3 d = normalize(c - vec3(0., .0, .01));
+      float down_ = acos(clamp(d.y, -1., 1.)) * 11., ring = floor(down_), many = max(6., floor(sin((ring + .5) / 11.) * 69.));
+      float turn_ = (atan(d.x, d.z) / 6.28318 + .5) * many;
+      vec3 id = vec3(ring, floor(turn_), 3.);
+      float gap = max(smoothstep(.4, .48, abs(fract(down_) - .5)), smoothstep(.4, .48, abs(fract(turn_) - .5))) * close_;
+      float shell_ = 1. - max(hole, max(lower, groove));
+      facet = (vec3(hash3(id), hash3(id + 7.), hash3(id + 19.)) - .5) * .75 * shell_;
+      diffuseColor.rgb = mix(diffuseColor.rgb, main_ * (.55 + .9 * hash3(id + 31.)) * (1. - .7 * gap), shell_);
+      metal = LENS * shell_; rough = mix(rough, .14, shell_);
+    }
     vec2 at = vec2(.5 - c.x / .1, .5 + (high - .004) / .0157);
     vec3 letters = dot(diffuseColor.rgb, vec3(.33)) > .4 ? vec3(.02) : vec3(.9);
     diffuseColor.rgb = mix(diffuseColor.rgb, letters, ${label(`(${LABELS.helmets.toFixed(1)} + row)`)}.a * step(c.z, 0.));
@@ -350,8 +393,9 @@ export function clothes(people: THREE.Texture, rest: Rest, { glow = 0, lens = 0.
   const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide });
   const uniforms = () => {
     const { labels, bibs, skis, boards } = prints();
+    const suit = suitPrint();
     return {
-      people: { value: people }, names: { value: labels }, numbers: { value: bibs }, skiTops: { value: skis }, boardTops: { value: boards }, nightGlow,
+      people: { value: people }, names: { value: labels }, numbers: { value: bibs }, skiTops: { value: skis }, boardTops: { value: boards }, suitPrint: { value: suit }, nightGlow,
       shoulder: { value: rest.shoulderL }, elbow: { value: rest.elbowL }, wrist: { value: rest.wristL }, knee: { value: rest.kneeL }, skull: { value: rest.skull },
     };
   };
@@ -359,12 +403,12 @@ export function clothes(people: THREE.Texture, rest: Rest, { glow = 0, lens = 0.
     Object.assign(shader.uniforms, uniforms());
     follow(shader, VARY, CHOOSE);
     shader.fragmentShader = `#define GLOW ${glow.toFixed(2)}\n#define LENS ${lens.toFixed(2)}\n${walking ? '#define WALKING\n' : ''}${VARY}${TOOLS}\n${shader.fragmentShader}`
-      .replace('void main() {', 'void main() {\n  float rough, metal, h;')
+      .replace('void main() {', 'void main() {\n  float rough, metal, h; vec3 facet;')
       .replace('#include <color_fragment>', `{ ${PAINT} }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(rough, 0.05, 1.);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
       // One unit is 100 m, so heights shrink with the rest.
-      .replace('#include <normal_fragment_maps>', 'normal = bumped(normal, -vViewPosition, h * 0.01, faceDirection);');
+      .replace('#include <normal_fragment_maps>', 'normal = bumped(normal, -vViewPosition, h * 0.01, faceDirection);\nnormal = normalize(normal + facet);');
   };
   material.customProgramCacheKey = () => `people-${glow}-${lens}-${walking}`;
   return material;

@@ -42,7 +42,7 @@ export class RivalView {
       const turn = way(5) - way(-5);
       const bend = Math.atan2(Math.sin(turn), Math.cos(turn)) / 10;
       const matrix = new THREE.Matrix4().compose(
-        new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close + 0.04, z).multiplyScalar(SCALE),
+        new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close, z).multiplyScalar(SCALE),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, 0, 'YXZ')),
         new THREE.Vector3().setScalar(LIFE),
       );

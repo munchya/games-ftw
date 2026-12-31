@@ -44,6 +44,14 @@ describe('Persons', () => {
     }
   });
 
+  it('race in a tight suit with a helmet, and without a jacket', () => {
+    const { paint, index } = dress(everyone, 'man', 'race', 'you');
+    const stuffs = new Set(Array.from({ length: paint.length / 4 }, (_, i) => paint[i * 4 + 3]));
+    for (const stuff of ['raceTop', 'raceLegs', 'raceGloves', 'helmet', 'lens', 'boot', 'ski', 'pole'] as const) expect(stuffs.has(STUFF[stuff])).toBe(true);
+    for (const stuff of ['jacket', 'trousers', 'suit', 'gloves', 'hat'] as const) expect(stuffs.has(STUFF[stuff])).toBe(false);
+    expect(index.length / 3).toBeLessThan(60_000);
+  });
+
   it('are as detailed as they look large', () => {
     // On the map people are drawn much larger, so they look as if they were closer.
     const persons = new Persons(everyone, 4, { outfit: 'winter' });

@@ -266,19 +266,34 @@ export function boardBinding(detail: Detail): THREE.BufferGeometry {
 }
 
 /** A pole from the fist (0) down to -1.13: a shaped grip, a shaft that gets thinner, a basket and a steel tip. */
-export function pole(detail: Detail): THREE.BufferGeometry {
+export function pole(detail: Detail, rings = 1): THREE.BufferGeometry {
+  /** With more rings along it, so that it can be bent. */
+  const shaft = (list: readonly (readonly [number, number])[]) => list.flatMap(([y, r], i) => (i === 0 ? [[y, r] as const] : Array.from({ length: rings }, (_, k) => [mix(list[i - 1][0], y, (k + 1) / rings), mix(list[i - 1][1], r, (k + 1) / rings)] as const)));
   const around = by(detail, 18, 5, 4, 3);
   if (detail === 'map' || detail === 'middle') return build(turned([[0.07, 0.014], [-0.1, 0.0125]], around, DARK), turned([[-0.1, 0.009], [-1.04, 0.005]], around, WHITE, 'pole'), detail === 'middle' && turned([[-1.045, 0.01], [-1.065, 0.032], [-1.13, 0.002]], 5, DARK));
   const fine = detail === 'you';
   const grip = [[0.079, 0], [0.076, 0.0125], [0.066, 0.0185], [0.054, 0.0182], [0.042, 0.0148], [0.03, 0.0138], [0.018, 0.0156], [0.006, 0.0145], [-0.006, 0.0135], [-0.018, 0.0152], [-0.03, 0.0142], [-0.042, 0.0135], [-0.054, 0.0152], [-0.072, 0.0142], [-0.088, 0.0155], [-0.1, 0.012], [-0.102, 0.0088]] as const;
   return build(
     turned(detail === 'you' ? grip : grip.filter((_, i) => [1, 3, 5, 14].includes(i)), around, DARK),
-    turned(fine ? [[-0.1, 0.009], [-0.15, 0.009], [-0.402, 0.0084]] : [[-0.1, 0.009], [-0.402, 0.0084]], around, WHITE, 'pole'), turned([[-0.402, 0.0084], [-0.52, 0.0078]], around, DARK), turned([[-0.52, 0.0078], ...(fine ? [[-0.98, 0.005] as const] : []), [-1.045, 0.005]], around, WHITE, 'pole'),
+    turned(shaft(fine ? [[-0.1, 0.009], [-0.15, 0.009], [-0.402, 0.0084]] : [[-0.1, 0.009], [-0.402, 0.0084]]), around, WHITE, 'pole'), turned(shaft([[-0.402, 0.0084], [-0.52, 0.0078]]), around, DARK), turned(shaft([[-0.52, 0.0078], ...(fine ? [[-0.98, 0.005] as const] : []), [-1.045, 0.005]]), around, WHITE, 'pole'),
     // The basket is a ring held by a cone, with holes for the snow.
     fine && turned([[-1.035, 0.006], [-1.045, 0.011], [-1.062, 0.0125], [-1.066, 0.006]], around, DARK),
     turned(fine ? [[-1.05, 0.0115], [-1.056, 0.026], [-1.06, 0.0345], [-1.066, 0.0335], [-1.062, 0.024], [-1.058, 0.0115]] : [[-1.045, 0.006], [-1.066, 0.034]], by(detail, 28, 7, 4, 4), GRAY),
     turned([[-1.06, 0.0052], [-1.11, 0.0044], [-1.13, 0.001]], by(detail, 12, 4, 4, 3), STEEL, 'metal'),
   );
+}
+
+/** The same for a downhill race: bent around the body, so that it is out of the wind in a tuck. The grip and the tip are where they always are. */
+export function bentPole(detail: Detail): THREE.BufferGeometry {
+  const shape = pole(detail, 7);
+  const { position } = shape.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const t = Math.min(1, Math.max(0, (-0.1 - position.getY(i)) / 0.95));
+    const out = Math.sin(t * Math.PI) ** 2;
+    position.setX(i, position.getX(i) - out * 0.04);
+    position.setZ(i, position.getZ(i) - out * 0.055);
+  }
+  return shape;
 }
 
 /** Meters that a cross-country ski is long. */
@@ -333,7 +348,7 @@ export function nordicPole(detail: Detail): THREE.BufferGeometry {
 }
 
 /** How people get down the mountain or along a trail, or that they walk. */
-export type Kit = 'skis' | 'board' | 'nordic' | 'winter';
+export type Kit = 'skis' | 'race' | 'board' | 'nordic' | 'winter';
 /** Something hard that moves with one bone. */
 export interface Gear {
   shape: THREE.BufferGeometry;
@@ -362,5 +377,5 @@ export function gearFor(kit: Kit, detail: Detail): Gear[] {
   if (kit === 'winter') return both(() => winterBoot(detail), 'boot');
   if (kit === 'nordic') return [...both(() => nordicBoot(detail), 'boot'), ...both(() => nordicSki(detail), 'ski'), ...both(() => nordicBinding(detail), 'ski'), ...both(() => nordicPole(detail), 'pole')];
   if (kit === 'board') return [...both(() => boardBoot(detail), 'boot'), ...both(() => boardBinding(detail), 'boot'), { shape: board(detail), bone: 'board' }];
-  return [...both(() => boot(detail), 'boot'), ...both(() => ski(detail), 'ski'), ...both(() => binding(detail), 'ski'), ...both(() => pole(detail), 'pole')];
+  return [...both(() => boot(detail), 'boot'), ...both(() => ski(detail), 'ski'), ...both(() => binding(detail), 'ski'), ...both(() => (kit === 'race' ? bentPole : pole)(detail), 'pole')];
 }

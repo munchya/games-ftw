@@ -67,7 +67,8 @@ import { cap } from './view/grain';
 import { finished, Ride, rideWorld, startOf } from './sim/ride';
 import { place, RidePanel } from './ui/ride';
 import { CourseView } from './view/course';
-import { clothesFor, nordic, player, type Stance } from './view/riders';
+import { clothesFor, nordic, type Stance } from './view/riders';
+import { dressed } from './ui/outfit';
 import { Ghost } from './view/ghost';
 import { RivalView, spotOf, suitOf } from './view/rivals';
 import { Podium } from './view/podium';
@@ -264,8 +265,7 @@ class Session {
 
   /** What the player wears, with the skis they like. */
   private wears(gear: Gear, more: { bib?: number; long?: number } = {}): Look {
-    const { ski, board, nordic } = this.liked;
-    return player({ ski: gear === 'nordic' ? nordic : ski, board, nordic: gear === 'nordic', ...more });
+    return dressed(this.liked, gear, more);
   }
 
   /** Down a slope or around a trail on the player's own skis. The resort goes on around them. */

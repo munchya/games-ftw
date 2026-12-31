@@ -59,7 +59,7 @@ export class Ghost {
       const [sx, sz] = [Math.sin(now.heading) * d, Math.cos(now.heading) * d];
       const pitch = now.air ? 0 : Math.atan2(this.terrain.height(now.x - sx, now.z - sz) - this.terrain.height(now.x + sx, now.z + sz), 2 * d);
       const matrix = new THREE.Matrix4().compose(
-        new THREE.Vector3(now.x, now.y + ABOVE.close + 0.05, now.z).multiplyScalar(SCALE),
+        new THREE.Vector3(now.x, now.y + ABOVE.close, now.z).multiplyScalar(SCALE),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, now.heading, 0, 'YXZ')),
         new THREE.Vector3().setScalar(LIFE),
       );

@@ -62,6 +62,41 @@ describe('Poses', () => {
     expect(size({ ...SKIS, lost: [true, false] }, 'skiL')).toBeGreaterThan(0.5);
   });
 
+  describe('on the snow', () => {
+    /** The angle between a ski and the snow, and how far its lower edge is above it, for a hill that rises toward the left by `bank`. */
+    const lies = (stance: Stance) => {
+      const { bank = 0 } = stance;
+      return solve(stance).feet.map(({ at, turn }) => {
+        const across = new THREE.Vector3(1, 0, 0).applyQuaternion(turn);
+        const edges = [-0.034, 0.034].map(x => new THREE.Vector3(x, 0, 0).applyQuaternion(turn).add(at)).map(p => p.y - bank * p.x);
+        return { angle: Math.atan2(across.y, Math.hypot(across.x, across.z)) - Math.atan(bank), low: Math.min(...edges) };
+      });
+    };
+    const turning = (lean: number, bank: number): Stance => ({ ...SKIS, lean, bank, carve: { lean, hips: Math.sin(lean) * 0.5, feet: Math.sin(lean) * 0.28, upright: lean * 0.36, counter: 0, flex: 1, cut: 1, plant: null } });
+    it.each([-0.25, -0.1, 0, 0.1, 0.25])('stands on its edges just as much to both sides, on a hill that rises %f to the left', bank => {
+      for (const lean of [0.5, 0.9]) {
+        const [right, left] = [lies(turning(lean, bank)), lies(turning(-lean, bank))];
+        for (const i of [0, 1]) {
+          expect(right[i].angle).toBeGreaterThan(lean * 0.95);
+          expect(Math.abs(right[i].angle + left[i].angle)).toBeLessThan(0.06);
+        }
+      }
+    });
+    it.each([-0.25, 0, 0.25])('cuts into the snow with the lower edge of both skis: %f', bank => {
+      for (const lean of [-1, -0.6, -0.2, 0, 0.2, 0.6, 1]) {
+        for (const { low } of lies(turning(lean, bank))) {
+          expect(low).toBeLessThan(0.01);
+          expect(low).toBeGreaterThan(-0.022);
+        }
+      }
+    });
+    it('stands on the inside edges in a wedge', () => {
+      const [right, left] = lies({ ...SKIS, wedge: 1 });
+      expect(right.angle).toBeLessThan(-0.1);
+      expect(left.angle).toBeGreaterThan(0.1);
+    });
+  });
+
   it('have no broken numbers, however extreme', () => {
     for (const lean of [-1.5, 0, 1.5]) {
       for (const low of [0, 1]) {

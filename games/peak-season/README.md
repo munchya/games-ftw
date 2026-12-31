@@ -64,6 +64,7 @@ The game has its own guide for new players: **New here?** on the start screen, a
   In a race eight rivals start with you: some begin too fast, some follow you and sprint at the end. On a lap without a race there are small challenges, such as passing five skiers.
 - **Carving:** tap ← or → to slide the skis around, hold it on groomed snow to carve: the edges bite, you lean deep and
   gain speed, the more the deeper the turn. A bar above the speed shows the strain. When it turns red, let go or change sides, or the edges slip and you fall.
+- In **Ski & race** you choose your race suit, your helmet and your skis, and see your skier turn around in them.
 - From close by everybody is a real person with boots, skis and poles that bend, lean and look into the turn. The mountains,
   forests, houses and lifts have their details there, too. **Graphics while skiing** in the Ski & race window chooses between a rich and a simple look, for slower
   computers.

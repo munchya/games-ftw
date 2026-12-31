@@ -338,7 +338,7 @@ export class SkierViews {
           if (guest.kind === 'expert') angle += (past / JUMP.long) * Math.PI * 2 * Math.sign(guest.lane || 1);
         }
       }
-      const position = new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close + 0.04 + up, z);
+      const position = new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close + up, z);
       const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(up > 0.3 ? 0 : this.pitch(x, z, angle), angle, 0, 'YXZ'));
       let lying: Partial<Stance> = {};
       if (guest.fallen) {
@@ -354,7 +354,7 @@ export class SkierViews {
       }
       matrix.compose(position, turn, new THREE.Vector3(LIFE, LIFE, LIFE));
       const look = dress(guest, i);
-      const joints = close.riders.add(matrix, { gear: board ? 'board' : 'skis', low: guest.kind === 'expert' ? 0.35 : guest.kind === 'regular' ? 0.18 : 0.06, lean: carve.lean, carve, wedge: guest.kind === 'beginner' && !board ? 0.8 : 0, air, time: close.clock + own * 9, ...lying, ...(guest.fallen ? { carve: undefined, lean: 0 } : {}) }, look);
+      const joints = close.riders.add(matrix, { gear: board ? 'board' : 'skis', low: guest.kind === 'expert' ? 0.35 : guest.kind === 'regular' ? 0.18 : 0.06, lean: carve.lean, carve, bank: up > 0.3 ? 0 : (terrain.height(x + Math.cos(angle), z - Math.sin(angle)) - terrain.height(x - Math.cos(angle), z + Math.sin(angle))) / 2, wedge: guest.kind === 'beginner' && !board ? 0.8 : 0, air, time: close.clock + own * 9, ...lying, ...(guest.fallen ? { carve: undefined, lean: 0 } : {}) }, look);
       if (i === 0 && famous(guest)) this.fame.star(position, guest.id, 2.5 * LIFE, 0.25 * LIFE);
       else if (famous(guest)) this.fame.photographer(chestOf(matrix, joints, look.size), id, 0.8 * LIFE);
       const hard = Math.abs(Math.sin(phase)) * turns.lean;
@@ -400,7 +400,7 @@ export class SkierViews {
       if (close.alone && close.slope && closest(close.slope.path, { x, z }).away < close.slope.width / 2 + 5) continue;
       // The skis point where they go, also from one lane to the other.
       const angle = Math.atan2(fx, fz) - Math.atan2(drift, Math.max(1.5, speed));
-      const position = new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close + 0.04, z);
+      const position = new THREE.Vector3(x, terrain.height(x, z) + ABOVE.close, z);
       const pitch = this.pitch(x, z, angle);
       const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, 0, 'YXZ'));
       let lying: Partial<Stance> = {};

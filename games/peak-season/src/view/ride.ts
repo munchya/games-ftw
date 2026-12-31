@@ -113,6 +113,9 @@ interface Loose {
   side: number;
 }
 
+/** Meters from the ground to the snow people stand on: groomed snow lies a bit above it, and skis sink into powder. */
+export const snowAt = ({ onSlope, soft }: { onSlope: number; soft: number }): number => 0.01 + onSlope * (ABOVE.close - 0.008) - soft * 0.07;
+
 /** The player on the mountain, with the snow thrown up in turns. */
 export class RideView {
   readonly group = new THREE.Group();
@@ -182,9 +185,8 @@ export class RideView {
     this.group.add(...this.riders.all, ...this.sledge.meshes, this.spray.points, this.streaks);
   }
 
-  /** The surface people stand on: groomed snow lies a bit above the ground, and skis sink into powder. */
   private lift(ride: Ride): number {
-    return 0.03 + ride.ground.onSlope * (ABOVE.close + 0.02) - ride.ground.soft * 0.07;
+    return snowAt(ride.ground);
   }
 
   /** How far the feet are from the line of travel, in meters to the left. */
@@ -227,7 +229,8 @@ export class RideView {
     // Edges about to let go: the upper body struggles for balance.
     if (ride.slip > 0) carve.upright += (Math.sin(ride.time * 17) * 0.09 + Math.sin(ride.time * 29) * 0.05) * ride.slip;
     const angle = heading + this.yaw;
-    const d = 3;
+    // As far as skis reach, so that both ends follow the snow.
+    const d = 1.1;
     const slant = (a: number) => Math.atan2(terrain.height(x - Math.sin(a) * d, z - Math.cos(a) * d) - terrain.height(x + Math.sin(a) * d, z + Math.cos(a) * d), 2 * d);
     const slope = ride.air ? Math.max(-0.2, Math.min(0.5, -ride.vy * 0.03)) : ride.ramp > 0.2 ? -Math.atan2(ride.vy, Math.max(4, speed)) : slant(angle);
     // The skis tip over an edge, they don't snap to another angle.
@@ -565,7 +568,7 @@ export class TrailView {
   private place(i: number): void {
     const position = this.mesh.geometry.attributes.position as THREE.BufferAttribute;
     const [x, z, fx, fz, half, onSlope] = this.marks.subarray(i * 6, i * 6 + 6);
-    const [wide, above] = this.close ? [half * TRACKS, 0.03 + onSlope * (ABOVE.close + 0.02)] : [half, 0.12 + onSlope * (ABOVE.far + 0.02)];
+    const [wide, above] = this.close ? [half * TRACKS, 0.02 + onSlope * (ABOVE.close - 0.002)] : [half, 0.12 + onSlope * (ABOVE.far + 0.02)];
     [-1, 1].forEach((side, k) => {
       const [px, pz] = [x + fz * side * wide, z - fx * side * wide];
       position.setXYZ(i * 2 + k, px * SCALE, (this.terrain.height(px, pz) + above) * SCALE, pz * SCALE);

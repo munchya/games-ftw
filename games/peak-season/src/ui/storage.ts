@@ -1,4 +1,5 @@
 import { type MountainId, MOUNTAINS } from '../data/mountains';
+import { SHELLS, SUITS } from '../data/suits';
 import type { Saved } from '../sim/resort';
 import { CHALLENGE_IDS, CHALLENGES, type ChallengeId } from '../data/challenges';
 import type { Graphics } from '../view/light';
@@ -126,14 +127,17 @@ export interface Liked {
   ski: number;
   board: number;
   nordic: number;
+  /** Which race suit, or the number after the last one for a jacket and trousers, and which helmet. */
+  suit: number;
+  shell: number;
 }
 export function readGear(store: () => Store, skis: number, boards: number, nordics: number): Liked {
   try {
-    const { ski, board, nordic } = JSON.parse(store().getItem(GEAR) ?? '{}') as Partial<Liked>;
+    const { ski, board, nordic, suit, shell } = JSON.parse(store().getItem(GEAR) ?? '{}') as Partial<Liked>;
     const known = (n: number | undefined, count: number) => (Number.isInteger(n) && n! >= 0 && n! < count ? n! : 0);
-    return { ski: known(ski, skis), board: known(board, boards), nordic: known(nordic, nordics) };
+    return { ski: known(ski, skis), board: known(board, boards), nordic: known(nordic, nordics), suit: known(suit, SUITS.length + 1), shell: known(shell, SHELLS.length) };
   } catch {
-    return { ski: 0, board: 0, nordic: 0 };
+    return { ski: 0, board: 0, nordic: 0, suit: 0, shell: 0 };
   }
 }
 export function writeGear(store: () => Store, liked: Liked): void {

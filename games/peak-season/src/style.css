@@ -2976,6 +2976,69 @@ button.stat {
   width: auto;
 }
 
+/* The skier in their suit, and what to choose for them */
+.outfit {
+  display: flex;
+  gap: 0.9rem;
+  align-items: stretch;
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgb(0 0 0 / 0.1);
+}
+
+.outfit[hidden] {
+  display: none;
+}
+
+.outfit canvas {
+  flex: none;
+  width: 132px;
+  height: 190px;
+  border-radius: 10px;
+  background: linear-gradient(#9cc0e6, #e3eefa);
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.outfit .choices {
+  display: grid;
+  flex: 1;
+  gap: 0.55rem;
+  align-content: space-between;
+  min-width: 0;
+}
+
+.outfit .choices > div > span {
+  display: block;
+  margin-bottom: 0.2rem;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.swatches button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgb(0 0 0 / 0.35);
+  border-radius: 50%;
+}
+
+.swatches button[aria-pressed='true'] {
+  outline: 3px solid #14695f;
+  outline-offset: 1px;
+}
+
+.swatches .name {
+  width: 100%;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
 /* Phones held sideways */
 @media (max-height: 420px) {
   .ride-help {

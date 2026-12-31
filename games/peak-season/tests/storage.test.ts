@@ -129,9 +129,11 @@ test('the graphics setting is remembered, and anything else counts as automatic'
 
 test('remembers the skis for trails, and reads what was kept before there were any', () => {
   const store = memory('{"ski":2,"board":1}');
-  expect(readGear(store, 8, 4, 6)).toEqual({ ski: 2, board: 1, nordic: 0 });
-  writeGear(store, { ski: 2, board: 1, nordic: 5 });
-  expect(readGear(store, 8, 4, 6)).toEqual({ ski: 2, board: 1, nordic: 5 });
+  expect(readGear(store, 8, 4, 6)).toEqual({ ski: 2, board: 1, nordic: 0, suit: 0, shell: 0 });
+  writeGear(store, { ski: 2, board: 1, nordic: 5, suit: 6, shell: 3 });
+  expect(readGear(store, 8, 4, 6)).toEqual({ ski: 2, board: 1, nordic: 5, suit: 6, shell: 3 });
   expect(readGear(store, 8, 4, 5).nordic).toBe(0);
-  expect(readGear(memory('nonsense'), 8, 4, 6)).toEqual({ ski: 0, board: 0, nordic: 0 });
+  // One more than there are suits stands for the jacket, and beyond that there is nothing.
+  expect(readGear(memory(JSON.stringify({ suit: 7, shell: 8 })), 8, 4, 6)).toMatchObject({ suit: 0, shell: 0 });
+  expect(readGear(memory('nonsense'), 8, 4, 6)).toEqual({ ski: 0, board: 0, nordic: 0, suit: 0, shell: 0 });
 });

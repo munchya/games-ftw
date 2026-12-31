@@ -110,6 +110,8 @@ const net = () => {
 
 /** Meters that groomed snow lies above the ground, from far away and close up. */
 export const ABOVE = { far: 1.6, close: 0.24 };
+/** Close up the layers of snow lie on each other almost without a gap, so that people stand on all of them. `above` is how high one is from far away. */
+export const layered = (above: number): number => ABOVE.close - (1.7 - above) * 0.02;
 /** Where nets stand: how sharply a slope turns within 60 m, as an angle. */
 const SHARP = 0.42;
 
@@ -327,12 +329,12 @@ export class SlopeViews {
     ].map(({ side, inner, opacity }) => ({ offset: (at: number) => wander(at, side) - side * inner, color: white, opacity }));
     if (close) {
       // More lines in the middle, so the snow follows the ground.
-      const fine = Math.max(1, Math.round((slope.width - soft * 2) / 5));
+      const fine = Math.max(1, Math.round((slope.width - soft * 2) / 2.5));
       const [left, right] = [rails[2].offset, rails[3].offset];
       rails.splice(3, 0, ...Array.from({ length: fine - 1 }, (_, i) => ({ offset: (at: number) => left(at) + (right(at) - left(at)) * ((i + 1) / fine), color: white, opacity: 1 })));
     }
     const layer = (material: THREE.Material, above: number, order: number): Layer => {
-      const mesh = new THREE.Mesh(strip(terrain, path, { rails, above: close ? ABOVE.close - (1.6 - above) * 0.2 : above, fade: close ? 6 : 25, texture: [44, 95], ...(close ? { step: 3 } : {}) }), material);
+      const mesh = new THREE.Mesh(strip(terrain, path, { rails, above: close ? layered(above) : above, fade: close ? 6 : 25, texture: [44, 95], ...(close ? { step: 1.5 } : {}) }), material);
       mesh.receiveShadow = true;
       mesh.renderOrder = order;
       group.add(mesh);

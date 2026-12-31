@@ -26,7 +26,9 @@ import { MoneyPanel } from './money';
 import { SnowPanel } from './snow';
 import type { Sound } from './sound';
 import { type Gear, gearFor } from '../view/ride';
-import { GEAR_PARTS, gearChoice, gearOf } from './gear';
+import { GEAR_PARTS, gearChoice, gearOf, swatches } from './gear';
+import { dressed } from './outfit';
+import { Mirror } from '../view/mirror';
 import { type LevelName, NO_RACES, RACE_KINDS, type RaceKind, RACES, TRAIL_KINDS } from '../data/race';
 import { ChallengePanel } from './challenge';
 import type { Graphics } from '../view/light';
@@ -271,6 +273,7 @@ export class Hud {
     this.choices = GEAR_PARTS.map(part => gearChoice(part, liked, actions.like));
     this.skiing = new SkiPanel(resort, {
       skis: gearChoice('nordic', liked, actions.like),
+      outfit: { skis: gearChoice('ski', liked, actions.like), suit: swatches('suit', liked, actions.like), shell: swatches('shell', liked, actions.like), mirror: new Mirror(() => dressed(liked, 'skis')) },
       drawTrail: () => {
         this.choose('slope');
         tools.make('trail');

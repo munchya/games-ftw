@@ -255,14 +255,14 @@ export class TrailViews {
       return mesh;
     };
     // Above slopes, where they cross.
-    const snow = layer(this.snow, close ? ABOVE.close + 0.01 : 1.85, 2.2, [TILE.wide, fits(TILE.long)]);
+    const snow = layer(this.snow, close ? ABOVE.close + 0.002 : 1.85, 2.2, [TILE.wide, fits(TILE.long)]);
     // Beyond the last pair there are only ribs, no half of another one.
     const { uv } = snow.geometry.attributes;
     for (let i = 0; i < uv.count; i++) {
       const o = offsets[i % offsets.length];
       if (Math.abs(o) > PLAIN) uv.setX(i, (Math.sign(o) * (PLAIN - ((Math.abs(o) - PLAIN) / (HALF + SOFT - PLAIN)) * 0.3)) / TILE.wide + 0.5);
     }
-    const worn = layer(this.scuffs, close ? ABOVE.close + 0.02 : 1.95, 2.4, [wide, fits(LONG)]);
+    const worn = layer(this.scuffs, close ? ABOVE.close + 0.004 : 1.95, 2.4, [wide, fits(LONG)]);
     const line = new THREE.Mesh(strip(terrain, path, { rails: [rail(-DASH.wide / 2, color), rail(DASH.wide / 2, color)], above: 2.4, texture: [DASH.wide, length / Math.max(1, Math.round(length / DASH.long))] }), this.lines);
     line.renderOrder = 2.6;
     group.add(line);
