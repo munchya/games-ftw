@@ -47,14 +47,17 @@ const SHADE = `
   }`;
 
 /** x: how much new snow lies on roofs and trees. y: how much of the old snow on them has melted. Both from 0 to 1. */
-export const cap = { value: new THREE.Vector2(0, 0) };
+export const cap = { value: new THREE.Vector3(0, 0, 0) };
 /** Snow that comes and goes on whatever faces the sky. */
 const CAPS = {
   tree: `
     float ragged = texture2D(grainMap, vGrain.xz * 2.3 + vGrain.y * 1.7).g - 0.5;
     float old = smoothstep(0.42, 0.75, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.17, 0.11) * (1.0 + ragged), old * cap.y * 0.9);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), cap.x * 0.95 * smoothstep(0.12, 0.42, vTop + ragged * 0.55));`,
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.17, 0.11) * (1.0 + ragged), old * max(cap.y * 0.9, cap.z * 0.92));
+    // Someone skiing sees dark woods: wind and sun took the snow, except what lies on top of the branches.
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.78, 0.74), cap.z);
+    float lying = mix(smoothstep(0.12, 0.42, vTop + ragged * 0.55) * cap.x * 0.95, smoothstep(0.62, 0.92, vTop + ragged * 0.9) * (0.3 + cap.x * 0.45), cap.z);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), lying);`,
   stone: `
     float broad = texture2D(grainMap, (vGrain.xz + vGrain.y * 0.7) * 5.0).r - 0.5, ragged = texture2D(grainMap, vGrain.xz * 21.0 + vGrain.y * 9.0).g - 0.5;
     diffuseColor.rgb *= 1.0 + broad * 0.7;
@@ -94,6 +97,9 @@ const CLOSE_UP = `
       float here = sampledDiffuseColor.r;
       #ifndef TRAIL
       ribSlant = vec2(texture2D(map, vMapUv + ux).r - here, texture2D(map, vMapUv + uy).r - here) * 0.0009 * around;
+      #ifdef RACE
+        ribSlant *= 0.45;
+      #endif
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + vec3(0.52, 0.535, 0.55), around
         #ifdef USE_BUMPMAP
           * 0.1
@@ -101,6 +107,13 @@ const CLOSE_UP = `
           * 0.6
         #endif
       );
+      #endif
+      #ifdef RACE
+        // Scraped down to ice in places, long ones the way everybody goes.
+        float bare = texture2D(grainMap, vMapUv * vec2(0.55, 0.16)).r * 0.65 + texture2D(grainMap, vMapUv * vec2(3.1, 0.7) + 0.3).g * 0.35;
+        icy = smoothstep(0.5, 0.72, bare) * near.w * (1.0 - smoothstep(0.6, 3.0, length(away)));
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.70, 0.84, 1.0), icy * 0.62);
+        deepSnow *= 1.0 - icy * 0.6;
       #endif
     #endif
     snowHeight += (waves * 0.009 * deepSnow + drifts * 0.006 + lumps * 0.0034 + crumbs * 0.00055) * deepSnow * around;
@@ -206,8 +219,15 @@ interface Options {
   caps?: keyof typeof CAPS;
 }
 
+/** The full picture mixes light, the simple one mixes finished colors: without this, see-through paint would be much paler in the full one. */
+export const AS_THICK = `
+  #ifndef TONE_MAPPING
+    diffuseColor.a = 1.0 - pow(1.0 - diffuseColor.a, 2.0);
+  #endif
+  #include <opaque_fragment>`;
+
 /** Adds patches of color and fine grain to a material, after whatever else changes its shader. */
-export function grained<M extends THREE.MeshStandardMaterial>(material: M, { name, look, still = false, amount = 1, patch = 1, where = '1.0', caps }: Options): M {
+export function grained<M extends THREE.MeshStandardMaterial | THREE.MeshLambertMaterial>(material: M, { name, look, still = false, amount = 1, patch = 1, where = '1.0', caps }: Options): M {
   const before = material.onBeforeCompile.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
@@ -232,11 +252,12 @@ export function grained<M extends THREE.MeshStandardMaterial>(material: M, { nam
     const varying = `varying vec3 vGrain;\n${caps ? 'varying float vTop;\n' : ''}`;
     shader.vertexShader = `${varying}${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${place}\n${top}`);
     const code = (look === 'snow' ? SNOWY : THING).replaceAll('GRAIN_PATCH', patch.toFixed(2)).replaceAll('GRAIN_AMOUNT', amount.toFixed(2));
-    shader.fragmentShader = `${name === 'trail' ? '#define TRAIL\n' : ''}uniform vec4 clouds;\n${look === 'snow' ? 'uniform vec4 near;\nuniform vec4 sunlight;\nfloat snowHeight = 0.0;\nvec2 ribSlant = vec2(0.0);\nfloat glitter = 0.0;\nfloat bareRock = 0.0;\n' : ''}${caps ? 'uniform vec2 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `${name === 'trail' ? '#define TRAIL\n' : name === 'race' ? '#define RACE\n' : ''}uniform vec4 clouds;\n${look === 'snow' ? 'uniform vec4 near;\nuniform vec4 sunlight;\nfloat snowHeight = 0.0;\nvec2 ribSlant = vec2(0.0);\nfloat glitter = 0.0;\nfloat bareRock = 0.0;\nfloat icy = 0.0;\n' : ''}${caps ? 'uniform vec3 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
       '#include <alphamap_fragment>',
       `{\n vec3 untouched = diffuseColor.rgb;\n${code}\n diffuseColor.rgb = mix(untouched, diffuseColor.rgb, ${where});\n}\n${look === 'snow' ? `{${CLOSE_UP}\n}` : ''}${caps ? `{${CAPS[caps]}\n}` : ''}\n${still || look === 'snow' ? SHADE : ''}\n#include <alphamap_fragment>`,
     );
-    if (look === 'snow') shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF}`).replace('#include <lights_fragment_end>', SHINE);
+    if (name === 'dye') shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', AS_THICK);
+    if (look === 'snow') shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF}`).replace('#include <lights_fragment_end>', SHINE).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.2, icy);');
   };
   // three.js would otherwise think that all of these are the same.
   material.customProgramCacheKey = () => `grain-${name}`;

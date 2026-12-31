@@ -7,9 +7,13 @@ import { SCALE } from './world';
 const GAP = 12.5;
 const REACH = 260;
 const FINE = 55;
+/** Beyond this they are as simple as on the map. */
+const PLAIN = 125;
 /** Meters to move before it is planted again. */
 const AGAIN = 9;
 const MOST = 1800;
+/** Trees up to this size just bend. */
+const YOUNG = 0.27;
 /** Meters around a trunk in which nobody gets through. */
 export const TRUNK = 1.15;
 
@@ -24,6 +28,7 @@ export interface Stem extends Point {
 export interface Sort {
   fine: THREE.BufferGeometry;
   rest: THREE.BufferGeometry;
+  far: THREE.BufferGeometry;
   part: number;
 }
 
@@ -31,7 +36,8 @@ export interface Sort {
 export class Thicket {
   readonly group = new THREE.Group();
   private readonly known = new Map<number, Stem | null>();
-  private readonly sorts: { fine: THREE.InstancedMesh; rest: THREE.InstancedMesh; until: number }[];
+  private readonly young = new Map<number, Stem | null>();
+  private readonly sorts: { fine: THREE.InstancedMesh; rest: THREE.InstancedMesh; far: THREE.InstancedMesh; until: number }[];
   private at: Point | null = null;
 
   constructor(
@@ -51,7 +57,7 @@ export class Thicket {
       return mesh;
     };
     let until = 0;
-    this.sorts = sorts.map(({ fine, rest, part }) => ({ fine: mesh(fine), rest: mesh(rest), until: (until += part) }));
+    this.sorts = sorts.map(({ fine, rest, far, part }) => ({ fine: mesh(fine), rest: mesh(rest), far: mesh(far), until: (until += part) }));
     this.group.visible = false;
   }
 
@@ -75,10 +81,30 @@ export class Thicket {
     return stem;
   }
 
+  /** Between the old trees young ones grow. They bend, so nobody runs into them, and only the eye finds the forest thicker. */
+  private sapling(col: number, row: number): Stem | null {
+    const key = row * 10_000 + col;
+    const known = this.young.get(key);
+    if (known !== undefined) return known;
+    const chance = (n: number) => {
+      const v = Math.sin(col * 91.7 + row * 251.3 + n * 53.9) * 24634.6345;
+      return v - Math.floor(v);
+    };
+    const p = { x: (col + 0.65 + chance(1) * 0.7) * GAP, z: (row + 0.65 + chance(2) * 0.7) * GAP };
+    const { terrain, land } = this;
+    const kind = terrain.inside(p, 30) ? land.at(p) : 'open';
+    const grows = (kind === 'forest' || kind === 'wild') && chance(3) < 0.62 && !land.houseNear(p, 9) && !land.roadNear(p, 8) && !land.streamNear(p, 5);
+    const stem = grows ? { ...p, size: 0.13 + chance(4) * (YOUNG - 0.14), turn: chance(5) * 6.28, luck: chance(6) } : null;
+    this.young.set(key, stem);
+    return stem;
+  }
+
   show(on: boolean): void {
     this.group.visible = on;
     this.at = null;
-    if (!on) this.known.clear();
+    if (on) return;
+    this.known.clear();
+    this.young.clear();
   }
 
   /** Something was built or cleared. */
@@ -91,14 +117,14 @@ export class Thicket {
     if (this.at && Math.hypot(at.x - this.at.x, at.z - this.at.z) < AGAIN) return;
     this.at = { x: at.x, z: at.z };
     const { sorts, terrain } = this;
-    for (const { fine, rest } of sorts) fine.count = rest.count = 0;
+    for (const { fine, rest, far } of sorts) fine.count = rest.count = far.count = 0;
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const shade = new THREE.Color();
     const plant = ({ x, z, size, turn: angle, luck }: Stem, away: number) => {
       const sort = sorts.find(s => luck < s.until) ?? sorts[0];
-      const mesh = away < FINE ? sort.fine : sort.rest;
+      const mesh = away < FINE ? sort.fine : away < PLAIN ? sort.rest : sort.far;
       if (mesh.count >= MOST) return;
       const i = mesh.count++;
       const wide = size * (0.9 + Math.sin(angle * 7) * 0.14);
@@ -108,14 +134,15 @@ export class Thicket {
     const [col, row, reach] = [Math.floor(at.x / GAP), Math.floor(at.z / GAP), Math.ceil(REACH / GAP)];
     for (let dz = -reach; dz <= reach; dz++) {
       for (let dx = -reach; dx <= reach; dx++) {
-        const stem = this.stem(col + dx, row + dz);
-        if (!stem || !this.free(stem)) continue;
-        const away = Math.hypot(stem.x - at.x, stem.z - at.z);
-        if (away < REACH) plant(stem, away);
+        for (const stem of [this.stem(col + dx, row + dz), this.sapling(col + dx, row + dz)]) {
+          if (!stem) continue;
+          const away = Math.hypot(stem.x - at.x, stem.z - at.z);
+          if (away < REACH && this.free(stem)) plant(stem, away);
+        }
       }
     }
     for (const stem of others(at, REACH)) plant(stem, Math.hypot(stem.x - at.x, stem.z - at.z));
-    for (const mesh of sorts.flatMap(s => [s.fine, s.rest])) {
+    for (const mesh of sorts.flatMap(s => [s.fine, s.rest, s.far])) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor!.needsUpdate = true;
     }
@@ -129,16 +156,17 @@ export class Thicket {
       for (let dx = -1; dx <= 1; dx++) {
         const stem = this.stem(col + dx, row + dz);
         // Young trees just bend.
-        if (stem && stem.size > 0.27 && Math.hypot(stem.x - p.x, stem.z - p.z) < TRUNK && this.free(stem)) return { x: stem.x, z: stem.z, r: TRUNK + 0.2 };
+        if (stem && stem.size > YOUNG && Math.hypot(stem.x - p.x, stem.z - p.z) < TRUNK && this.free(stem)) return { x: stem.x, z: stem.z, r: TRUNK + 0.2 };
       }
     }
     return null;
   }
 
   dispose(): void {
-    for (const { fine, rest } of this.sorts) {
+    for (const { fine, rest, far } of this.sorts) {
       fine.dispose();
       rest.dispose();
+      far.dispose();
     }
   }
 }

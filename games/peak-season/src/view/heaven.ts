@@ -60,12 +60,17 @@ void main() {
       vec3 face = normalize(vec3(side.x, sqrt(max(0.05, 1.0 - dot(side, side))), side.y));
       float rock = 1.0 - covered(length(face.xz) / face.y * 1.12 + fine * 0.5 + folds * 0.3, clamp(angle * 11.0, 0.0, 1.0));
       vec3 ground = mix(vec3(0.97, 0.98, 1.0), vec3(0.45, 0.44, 0.47) * (1.0 + fine * 0.5), rock * 0.85);
+      // Woods cover the feet of the closer ones, with runs and meadows cut into them.
+      float spots = noise(vec2(a * 190.0, angle * 330.0)) * 0.6 + noise(vec2(a * 520.0 + angle * 900.0, angle * 800.0)) * 0.4;
+      float runs = smoothstep(0.0, 0.10, abs(noise(vec2(a * 260.0 + angle * 420.0, angle * 60.0 + 7.0)) - 0.5));
+      float wooded = smoothstep(0.040, 0.016, angle + (spots - 0.5) * 0.022) * smoothstep(0.75, 0.2, land.b) * (0.35 + 0.65 * runs) * smoothstep(0.25, 0.5, spots);
+      ground = mix(ground, vec3(0.20, 0.29, 0.27) * (1.0 + fine * 0.7), wooded * 0.88);
       float lit_ = smoothstep(-0.05, 0.75, dot(face, sun)) * clear;
       vec3 light = mix(vec3(0.50, 0.63, 0.87), mix(vec3(1.0), warm, 0.15 + max(dawn, dusk) * 0.85), lit_);
       light = mix(light, vec3(0.72, 0.76, 0.82), gray * 0.8);
       vec3 seen = mix(ground * light, vec3(0.07, 0.10, 0.21) * (0.6 + ground * 0.6), dark * 0.94);
       // Blue air lies between, most of it low down and far away.
-      float air = 0.2 + land.b * 0.36 + smoothstep(0.05, 0.0, angle) * 0.62 + gray * 0.28;
+      float air = 0.08 + land.b * 0.4 + smoothstep(0.035, -0.004, angle) * 0.42 + gray * 0.36;
       color = mix(color, mix(seen, mix(haze, zenith, 0.22 * clear), clamp(air, 0.0, 1.0)), land.a);
     }
   }

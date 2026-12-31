@@ -4,7 +4,7 @@ import type { Point, Terrain } from '../sim/terrain';
 import { uphill } from '../sim/ways';
 import { hitGround } from './picking';
 import type { MountainId } from '../data/mountains';
-import { near, sunlight as shining } from './grain';
+import { cap, near, sunlight as shining } from './grain';
 import { Heaven } from './heaven';
 import { type Graphics, Pace, SkyLight } from './light';
 import { Picture } from './picture';
@@ -59,6 +59,10 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.NeutralToneMapping;
+
+  // Things drawn in the same way come one after the other, because changing between single things and copies of them takes long.
+  const sort = ({ object }: THREE.RenderItem): number => (object instanceof THREE.InstancedMesh ? (object.instanceColor ? 4 : 2) : 0) + (object.receiveShadow ? 1 : 0);
+  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || (a.material?.id ?? 0) - (b.material?.id ?? 0) || sort(a) - sort(b) || a.z - b.z || a.id - b.id);
 
   const scene = new THREE.Scene();
   // Mountain haze: far hills melt into the sky.
@@ -248,7 +252,9 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       mist.y = lying * (1 - dark * 0.5);
       mist.z = time * 0.12;
       // Low light only grazes the snow, so it has to be stronger to look as bright.
-      sun.intensity = (riding ? 1.45 : 1) * ((3.1 + 1.1 * Math.max(rosy, golden) - 1.7 * gray) * (1 - 0.45 * thick) * (1 - dark) + (riding ? 0.62 : 0.6) * dark);
+      // On a clear day the difference between sun and shade is large.
+      const clear = riding ? (1 - gray) * (1 - thick) * (1 - dark) : 0;
+      sun.intensity = (riding ? 1.45 + clear * 0.3 : 1) * ((3.1 + 1.1 * Math.max(rosy, golden) - 1.7 * gray) * (1 - 0.45 * thick) * (1 - dark) + (riding ? 0.62 : 0.6) * dark);
       sun.color.copy(sunlight).lerp(pink, rosy * 0.75).lerp(gold, golden * 0.85).lerp(moonlight, Math.max(dark, gray * 0.4));
       sky.color.copy(blueSky).lerp(pinkSky, rosy).lerp(goldSky, golden).lerp(blueSky, dark);
       // The picture of the sky gives nearly all other light; this only fills in a little, and more on the map.
@@ -259,7 +265,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       // On the map colors mean something, so they stay as clear as they are painted.
       renderer.toneMapping = riding ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
       renderer.toneMappingExposure = riding ? 0.62 : 1;
-      scene.environmentIntensity = riding ? 0.8 : 0.22;
+      scene.environmentIntensity = riding ? 0.8 - clear * 0.2 : 0.22;
       const fog = scene.fog as THREE.Fog;
       fog.color.copy(haze).lerp(pinkHaze, rosy).lerp(goldHaze, golden).lerp(cloud, gray).lerp(nightHaze, dark);
       // The view closes in, but what is being looked at stays visible.
@@ -268,10 +274,11 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       scene.environment = skylight.now(heaven, { x: from.x, y: from.y, z: from.z, dawn: rosy, dusk: golden, gray, dark }, ground);
       shining.value.set(from.x, from.y, from.z, (1 - gray) * (1 - thick) * (1 - dark));
       near.value.w = riding ? 1 - dark * 0.35 : 0;
+      cap.value.z = riding ? 1 : 0;
       if (riding) {
         if (lit !== dark > 0.02) lamps((lit = dark > 0.02));
-        fog.near = 25 + (0.6 - 25) * thick;
-        fog.far = 250 + (7 - 250) * thick;
+        fog.near = 40 + (0.6 - 40) * thick;
+        fog.far = 300 + (7 - 300) * thick;
         return;
       }
       fog.near = 80 + (away * 0.6 - 80) * thick;
@@ -294,7 +301,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
         const { away } = riding;
         riding = null;
         heaven.mesh.visible = false;
-        near.value.w = 0;
+        near.value.w = cap.value.z = 0;
         lamps((lit = true));
         renderer.setPixelRatio(sharpest);
         keen.visible = false;
@@ -326,7 +333,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       camera.position.copy(view.eye);
       camera.lookAt(view.aim);
       camera.rotateZ(-view.roll);
-      camera.fov = Math.min(105, view.wide * (camera.aspect < 1 ? 1.25 : 1));
+      camera.fov = Math.min(105, view.wide * (camera.aspect < 1 ? 1.14 : 1));
       heaven.mesh.position.copy(camera.position);
       near.value.set(camera.position.x, camera.position.y, camera.position.z, near.value.w);
       shadowsAround(view.eye, view.aim.clone().sub(view.eye).setY(0).normalize());

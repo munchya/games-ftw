@@ -67,6 +67,7 @@ import { cap } from './view/grain';
 import { finished, Ride, rideWorld, startOf } from './sim/ride';
 import { place, RidePanel } from './ui/ride';
 import { CourseView } from './view/course';
+import { RaceDay } from './view/raceday';
 import { clothesFor, nordic, type Stance } from './view/riders';
 import { dressed } from './ui/outfit';
 import { Ghost } from './view/ghost';
@@ -107,6 +108,8 @@ const NOON = 0.45;
 interface Contest {
   race: Race;
   view: CourseView;
+  /** Nets and people along the slope. Trails have none. */
+  day: RaceDay | null;
   wait: number;
   start: Start;
   /** Whether a push waits for its turn. */
@@ -319,6 +322,8 @@ class Session {
       for (const pole of gates.gates) mark(pole, 'soft');
       this.group.add(gates.group);
     }
+    const day = course && !trail ? new RaceDay(resort.terrain, slope, resort.slopes, course, towers) : null;
+    if (day) this.group.add(day.group);
     const crew = gates?.house?.people.map(({ matrix }) => ({ x: matrix.elements[12] / SCALE, z: matrix.elements[14] / SCALE, r: RIDE.person })) ?? [];
     // The stations at both ends stand too far from a trail to matter.
     const posts = trail ? resort.lifts.flatMap(({ id }) => (this.lifts.models.get(id)?.towers ?? []).slice(1, -1)) : [];
@@ -347,11 +352,11 @@ class Session {
       // Real rivals are company enough.
       const ghosts = trail ? [] : [
         ...(own ? [new Ghost(resort.terrain, 'Your best', own, own.time, 0x1f8fe8)] : []),
-        ...(rival && par ? [new Ghost(resort.terrain, rival.name, par, rival.time, 0xff8412)] : []),
+        ...(rival && par ? [new Ghost(resort.terrain, rival.name, par, rival.time, 0x0fa35c)] : []),
       ];
       for (const ghost of ghosts) this.group.add(ghost.group);
       const compare = own ? { gates: own.gates, whose: 'your best' } : !best && !trail && rival && par ? { gates: par.gates.map(t => (t * rival.time) / par.time), whose: rival.name.replace(/^The /, 'the ') } : null;
-      contest = { race: new Race(course, ride, strider && (() => strider.at)), view: gates, wait: COUNTDOWN, start: new Start(ride), pressed: false, par, level, field, ghosts, compare, film: filmOf(kind), rivals, crowd: rivals && new RivalView(resort.terrain, course.path, new Map(rivals.all.map((r, i) => [r.id, suitOf(r.name, i)]))), clock: 0, home: 0, stopped: false, winners: null, podium: null };
+      contest = { race: new Race(course, ride, strider && (() => strider.at)), view: gates, day, wait: COUNTDOWN, start: new Start(ride), pressed: false, par, level, field, ghosts, compare, film: filmOf(kind), rivals, crowd: rivals && new RivalView(resort.terrain, course.path, new Map(rivals.all.map((r, i) => [r.id, suitOf(r.name, i)]))), clock: 0, home: 0, stopped: false, winners: null, podium: null };
       this.sound.cue('beep');
     }
     this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest, up: null, strider, goal: slope.length, scout: new Scout(), show: slope.use === 'park' ? new Show() : null, again, dares: strider && !contest ? this.dares(slope) : null, news: { text: '', left: 0 }, bumps: 0 };
@@ -381,6 +386,7 @@ class Session {
     const contest = this.riding?.contest;
     if (!contest) return;
     contest.view.end();
+    contest.day?.end();
     for (const ghost of contest.ghosts) ghost.end();
     contest.podium?.end();
     this.riding!.contest = null;
@@ -690,6 +696,7 @@ class Session {
     const gate = contest && !contest.race.done ? contest.race.course.gates[contest.race.next] : null;
     view.gate = gate && !gate.finish ? Math.max(0, (gate.x - ride.x) * gate.fx + (gate.z - ride.z) * gate.fz) : Infinity;
     party?.update(seconds);
+    contest?.day?.update(ride, close.clock);
     view.update(ride, seconds, dark, () => {
       party?.add(view.riders);
       if (rivals && !party) contest!.crowd!.draw(view.riders, rivals.all, close.clock, seconds);

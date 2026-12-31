@@ -5,7 +5,7 @@ import { closest } from '../sim/network';
 import type { Resort, SlopeState } from '../sim/resort';
 import { parkSpots, parkThings } from '../sim/park';
 import { along, type PathPoint } from '../sim/slope';
-import { edgeOf, markersOf, RACE_ROOM, standsClear } from '../sim/markers';
+import { edgeOf, markersOf, standsClear } from '../sim/markers';
 import type { Point, Terrain } from '../sim/terrain';
 import { grained } from './grain';
 import { jump, SHARED, slides } from './park';
@@ -76,6 +76,48 @@ const ribs = () => {
       c.fillStyle = '#8fa9d6';
       c.beginPath();
       c.arc(x + r * 0.5, y + r * 0.7, r, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.fill();
+    }
+  }, 2);
+};
+
+/**
+ * Snow of a race: hard and scraped. The ribs are nearly gone, edges have left fine scratches in the direction everybody
+ * goes, and loose snow lies in between. One tile is 11 m wide and 24 m long, as for `ribs`.
+ */
+const scraped = () => {
+  const random = seeded(77);
+  const lines = Array.from({ length: 330 }, () => {
+    const long = 60 + random() ** 2 * 420;
+    return { x: random() * 512, y: random() * 1024, long, lean: (random() - 0.5) * 0.7, bow: (random() - 0.5) * 60, deep: random() ** 2, wide: 0.4 + random() ** 4 * 2.2 };
+  });
+  const crumbs = Array.from({ length: 520 }, () => ({ x: random() * 512, y: random() * 1024, r: 0.4 + random() ** 4 * 2.2 }));
+  return tile('#f1f5fc', c => {
+    for (let x = 0; x < 512; x += 2.56) {
+      c.fillStyle = '#d3dff2';
+      c.fillRect(x, 0, 0.9, 1024);
+    }
+    for (const { x, y, long, lean, bow, deep, wide } of lines) {
+      // Both edges of a pair of skis, and the snow pushed up beside each.
+      for (const [aside, color, alpha, thick] of [[0, '#7f9cd0', 0.25 + deep * 0.6, wide], [wide + 0.5, '#ffffff', 0.5 + deep * 0.5, wide * 0.8]] as const) {
+        c.strokeStyle = color;
+        c.globalAlpha = alpha;
+        c.lineWidth = thick;
+        c.beginPath();
+        c.moveTo(x + aside, y);
+        c.quadraticCurveTo(x + aside + lean * long * 0.5 + bow, y + long / 2, x + aside + lean * long, y + long);
+        c.stroke();
+      }
+    }
+    c.globalAlpha = 1;
+    for (const { x, y, r } of crumbs) {
+      c.fillStyle = '#93abd6';
+      c.beginPath();
+      c.arc(x + r * 0.5, y + r * 0.6, r, 0, Math.PI * 2);
       c.fill();
       c.fillStyle = '#ffffff';
       c.beginPath();
@@ -299,6 +341,8 @@ export class SlopeViews {
   private readonly borders = new THREE.MeshBasicMaterial({ ...onGround, polygonOffsetFactor: -3.4, polygonOffsetUnits: -3 });
   private readonly nets = new THREE.MeshStandardMaterial({ map: net(), alphaTest: 0.05, transparent: true, side: THREE.DoubleSide, roughness: 0.8, emissive: 0xff5a1e, emissiveIntensity: 0.22 });
   private readonly maps = { far: this.snow.map!, close: ribs() };
+  /** Only for the slope with a race on it, made for the first one. */
+  private hard: THREE.MeshStandardMaterial | null = null;
   /** Worn snow, close up: made when somebody skis for the first time. */
   private worn: { ruts: ReturnType<typeof uneven>; bumps: ReturnType<typeof uneven> } | null = null;
   private readonly fromAbove = { ruts: this.tracked.map!, bumps: this.bumpy.map! };
@@ -341,7 +385,13 @@ export class SlopeViews {
       const color = mesh.geometry.attributes.color;
       return { mesh, full: Float32Array.from({ length: color.count }, (_, i) => color.getW(i)) };
     };
-    layer(this.snow, 1.4, 1);
+    const raced = close && id === this.racing;
+    if (raced && !this.hard) {
+      const map = scraped();
+      map.repeat.setScalar(4);
+      this.hard = grained(new THREE.MeshStandardMaterial({ ...onGround, map, roughness: 0.62 }), { ...SLOPE, name: 'race' });
+    }
+    layer(raced ? this.hard! : this.snow, 1.4, 1);
     const tracks = layer(this.tracked, 1.55, 1.3);
     const bumps = layer(this.bumpy, 1.7, 1.6);
     for (const side of [-1, 1]) {
@@ -353,7 +403,8 @@ export class SlopeViews {
     }
 
     const spots = markersOf(slope, this.all, close ? CLOSE_GAP : POLE_GAP, this.racing).map(({ x, z }) => new THREE.Vector3(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE));
-    if (close) this.fence(group, slope, wander);
+    // A race brings its own.
+    if (close && id !== this.racing) this.fence(group, slope, wander);
     const pole = close
       ? merged(...[[0, 0.074, SLOPE_COLORS[color]], [0.074, 0.1, 0xff7a14]].map(([from, to, hex]) => painted(new THREE.CylinderGeometry(0.0032, 0.0032, to - from, 8).translate(0, (from + to) / 2, 0), hex)), painted(new THREE.SphereGeometry(0.0034, 8, 5).translate(0, 0.1, 0), 0xff7a14))
       : merged(box(0.012, 0.1, 0.012, 0, 0.05, 0, SLOPE_COLORS[color]), box(0.014, 0.022, 0.014, 0, 0.108, 0, 0xff8a1f));
@@ -445,8 +496,7 @@ export class SlopeViews {
       const spot = (s: number) => {
         const p = along(path, s);
         const w = way(s);
-        const usual = Math.abs(wander(s, side)) + 2.5;
-        const off = side * (slope.id === this.racing ? Math.max(usual, slope.width / 2 + RACE_ROOM + 1) : usual);
+        const off = side * (Math.abs(wander(s, side)) + 2.5);
         const [x, z] = [p.x - Math.cos(w) * off, p.z + Math.sin(w) * off];
         return new THREE.Vector3(x, terrain.height(x, z), z).multiplyScalar(SCALE);
       };

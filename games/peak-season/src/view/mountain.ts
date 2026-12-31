@@ -11,7 +11,8 @@ import type { Weather } from '../sim/weather';
 import { type Cleared, Clearing } from './clearing';
 import { paintGround } from './paint';
 import { type Stem, Thicket, TRUNK } from './thicket';
-import { breeze, clump, fir, foliage, FORESTS } from './trees';
+import { Groves } from './groves';
+import { breeze, fir, foliage, FORESTS } from './trees';
 import { TownView } from './town';
 import { grained } from './grain';
 import { COVERED } from './snow';
@@ -128,8 +129,6 @@ const needles = foliage();
 /** Meters along one square of forest, and units to its middle within which its trees are detailed. */
 const SQUARE = 700;
 const DETAILED = 8;
-/** The same for someone skiing, for whom a few trees stand in the place of one. */
-const CLUMPS = 8.5;
 
 const NEAR = 40;
 const square = (x: number, z: number, side: number): number => Math.round(z / side) * 10_000 + Math.round(x / side);
@@ -140,11 +139,10 @@ interface Spot extends Point {
   luck: number;
 }
 
-/** One kind of tree for looking down on it from close by and from far away, and for the forest around someone skiing. */
+/** One kind of tree for looking down on it from close by and from far away. */
 interface Looks {
   close: THREE.BufferGeometry;
   far: THREE.BufferGeometry;
-  clump: THREE.BufferGeometry;
 }
 
 export class MountainView {
@@ -171,9 +169,9 @@ export class MountainView {
   /** Every shape of tree, to be thrown away at the end. */
   private readonly shapes: THREE.BufferGeometry[] = [];
   private readonly thicket: Thicket;
+  /** The woods farther away, for someone skiing. */
+  private readonly groves: Groves;
   private readonly floor: THREE.Mesh;
-  /** Trees that are drawn with every branch instead, while the player skis past them. */
-  private hidden: { mesh: THREE.InstancedMesh; i: number }[] = [];
   private readonly rocks: { mesh: THREE.InstancedMesh; spots: Spot[] }[] = [];
   private readonly crags: Spot[] = [];
   /** Ground that has been cleared. */
@@ -274,12 +272,13 @@ export class MountainView {
       ground,
       needles,
       p => !this.cleared.has(p),
-      forests.flatMap(({ kind, part }) => [0, 1, 2].map(shape => ({ fine: keep(fir(kind, 'near', shape)), rest: keep(fir(kind, 'middle', shape)), part: part / 3 }))),
+      forests.flatMap(({ kind, part }) => [0, 1, 2].map(shape => ({ fine: keep(fir(kind, 'near', shape)), rest: keep(fir(kind, 'middle', shape)), far: keep(fir(kind, 'map', shape)), part: part / 3 }))),
     );
+    this.groves = new Groves(terrain, forests, p => (ground.houseNear(p, 12) || ground.roadNear(p, 11) || ground.streamNear(p, 7) ? 0 : forest(p.x, p.z)), land);
     floor.receiveShadow = true;
     floor.castShadow = true;
 
-    this.group.add(floor, this.town.group, this.outland(land, forest), this.thicket.group);
+    this.group.add(floor, this.town.group, this.outland(land, forest), this.thicket.group, this.groves.group);
 
     const random = seeded(5);
     // On its own, so that all trees stay where they were.
@@ -303,7 +302,7 @@ export class MountainView {
     let until = 0;
     const kinds = forests.map(({ kind, part }) => {
       const shape = keep(fir(kind, 'map'));
-      return { until: (until += part), looks: { close: keep(fir(kind, 'middle')), far: shape, clump: keep(clump(kind)) } };
+      return { until: (until += part), looks: { close: keep(fir(kind, 'middle')), far: shape } };
     });
     const kindOf = (spot: Spot) => Math.max(0, kinds.findIndex(k => spot.luck < k.until));
     const squares = new Map<string, Spot[]>();
@@ -441,9 +440,9 @@ export class MountainView {
 
   /** Puts every tree and rock where nothing was built. */
   private plantAll(): void {
-    this.hidden = [];
     this.thicket.replant();
     const { cleared: ground, scale } = this;
+    this.groves.plant(scale !== 1, p => ground.has(p));
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -474,8 +473,8 @@ export class MountainView {
     this.scale = scale;
     // The mountain itself would hide small shadows behind its own coarse ones.
     this.floor.castShadow = scale === 1;
-    // Everything close enough for a shadow belongs to the thicket.
-    for (const { mesh } of this.woods) mesh.castShadow = scale === 1;
+    // For someone skiing the thicket and the groves take the place of the woods on the map.
+    for (const { mesh } of this.woods) mesh.visible = scale === 1;
     this.thicket.show(scale !== 1);
     this.plantAll();
   }
@@ -485,32 +484,11 @@ export class MountainView {
     this.thicket.update(at, (p, reach) => this.closeBy(p, reach));
   }
 
-  /** The large trees around a spot, which are taken out of the forest for as long as they are close. */
+  /** The large trees around a spot. */
   private closeBy(p: Point, reach: number): Stem[] {
-    const matrix = new THREE.Matrix4();
-    const changed = new Set<THREE.InstancedMesh>();
-    const resize = (mesh: THREE.InstancedMesh, i: number, s: number, spot: Spot) => {
-      mesh.setMatrixAt(i, matrix.makeRotationY(spot.turn).scale(new THREE.Vector3(s, s, s)).setPosition(spot.x * SCALE, (this.terrain.height(spot.x, spot.z) - 3 * this.scale) * SCALE, spot.z * SCALE));
-      changed.add(mesh);
-    };
-    const spotsOf = new Map(this.woods.map(w => [w.mesh, w.spots]));
-    for (const { mesh, i } of this.hidden) {
-      const spot = spotsOf.get(mesh)![i];
-      resize(mesh, i, spot.size * this.scale, spot);
-    }
-    this.hidden = [];
-    const found: Stem[] = [];
-    for (const { mesh, spots, middle } of this.woods) {
-      if (Math.hypot(middle.x / SCALE - p.x, middle.z / SCALE - p.z) > SQUARE + reach) continue;
-      spots.forEach((spot, i) => {
-        if (Math.hypot(spot.x - p.x, spot.z - p.z) > reach || this.cleared.has(spot)) return;
-        found.push({ x: spot.x, z: spot.z, size: spot.size * this.scale, turn: spot.turn, luck: spot.luck });
-        this.hidden.push({ mesh, i });
-        resize(mesh, i, 0, spot);
-      });
-    }
-    for (const mesh of changed) mesh.instanceMatrix.needsUpdate = true;
-    return found;
+    return this.woods.flatMap(({ spots, middle }) => (Math.hypot(middle.x / SCALE - p.x, middle.z / SCALE - p.z) > SQUARE + reach
+      ? []
+      : spots.filter(spot => Math.hypot(spot.x - p.x, spot.z - p.z) <= reach && !this.cleared.has(spot)).map(({ x, z, size, turn, luck }) => ({ x, z, size: size * this.scale, turn, luck }))));
   }
 
   /** A tree or rock someone would run into at a spot. */
@@ -550,11 +528,8 @@ export class MountainView {
 
   /** Detailed trees only where they can be seen as such. */
   showDetail(camera: THREE.Vector3): void {
-    const riding = this.scale !== 1;
-    for (const { mesh, middle, looks } of this.woods) {
-      const close = camera.distanceTo(middle) < (riding ? CLUMPS : DETAILED);
-      mesh.geometry = close ? (riding ? looks.clump : looks.close) : looks.far;
-    }
+    if (this.scale !== 1) return this.groves.showDetail(camera);
+    for (const { mesh, middle, looks } of this.woods) mesh.geometry = camera.distanceTo(middle) < DETAILED ? looks.close : looks.far;
   }
 
   /** Lets grass and earth show where there is little snow. */
@@ -585,6 +560,7 @@ export class MountainView {
     this.paint.mask.dispose();
     dispose(this.group);
     this.thicket.dispose();
+    this.groves.dispose();
     for (const shape of this.shapes) shape.dispose();
   }
 

@@ -30,7 +30,7 @@ const PLANT = { first: 0.9, next: 0.62 };
 /** Most people with joints at once. */
 const CROWDED = 90;
 
-const GRAINS = 2600;
+const GRAINS = 3400;
 /** Snow in the air: hard grains that fall quickly, and soft clouds that hang behind. */
 class Spray {
   readonly points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -74,7 +74,7 @@ class Spray {
   /** Meters and meters per second. */
   add(x: number, y: number, z: number, vx: number, vy: number, vz: number, soft: boolean): void {
     this.next = (this.next + 1) % GRAINS;
-    Object.assign(this.grains[this.next], { x, y, z, vx, vy, vz, age: 0, soft, life: soft ? 0.7 + Math.random() * 0.8 : 0.4 + Math.random() * 0.55, size: soft ? 0.5 + Math.random() * 0.7 : 0.035 + Math.random() * 0.075 });
+    Object.assign(this.grains[this.next], { x, y, z, vx, vy, vz, age: 0, soft, life: soft ? 0.7 + Math.random() * 0.8 : 0.4 + Math.random() * 0.55, size: soft ? 0.5 + Math.random() * 0.7 : 0.025 + Math.random() ** 5 * 0.16 + Math.random() * 0.05 });
   }
 
   update(seconds: number, dark: number): void {
@@ -381,7 +381,7 @@ export class RideView {
     const down = ride.fallen > 0;
     let many = 0;
     if (!ride.air) {
-      many = Math.min(9, ride.skid * 1.1 + Math.abs(edge) * speed * 0.17) + ground.soft * speed * 0.3 + (ride.braking ? Math.min(16, speed) : 0) + ride.cut * 2 + ride.slip * 12 + speed * 0.02;
+      many = Math.min(9, ride.skid * 1.1 + Math.abs(edge) * speed * 0.17) + ground.soft * speed * 0.3 + (ride.braking ? Math.min(16, speed) : 0) + ride.cut * (2 + speed * 0.34) + ride.slip * 12 + speed * 0.02;
       // A burst where they come down, and a little for as long as they slide: the fall itself has to stay visible.
       if (down) many = ride.fallen > RIDE.fall * 0.88 ? 10 + Math.min(10, ride.crash.speed * 0.4) : Math.min(5, speed * 0.6);
       if (ground.friction > 0.2) many = 0;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { START } from '../data/race';
 import { type Course, spotOn } from '../sim/race';
 import type { Terrain } from '../sim/terrain';
+import { grained } from './grain';
 import { banner } from './prints';
 import { ABOVE } from './slopes';
 import { StartHouse } from './starthouse';
@@ -144,19 +145,19 @@ export class CourseView {
         const middle = aside(at);
         // Sprayed by hand, so never quite even.
         const even = alpha * (0.86 + Math.sin(at * 1.7) * 0.07 + Math.sin(at * 0.43) * 0.07);
-        [-1, -0.55, 0.55, 1].forEach((side, k) => add(this.point(at, middle + side * half, above), tone, k % 3 ? even : 0));
+        (close ? [-1, -0.82, 0.82, 1] : [-1, -0.55, 0.55, 1]).forEach((side, k) => add(this.point(at, middle + side * half, above), tone, k % 3 ? even : 0));
         if (i === 0) continue;
         const n = position.length / 3 - 4;
         for (let k = 0; k < 3; k++) index.push(n + k - 4, n + k - 3, n + k, n + k, n + k - 3, n + k + 1);
       }
     };
-    const dye = new THREE.Color(0x1746c8);
+    const dye = new THREE.Color(close ? 0x0058bc : 0x1746c8);
     // Trails have their tracks to follow.
     const shown = this.trail ? [] : course.gates;
-    if (!this.trail) band(course.line, close ? (down ? 0.32 : 0.22) : down ? 2 : 1.1, 0.72, dye);
+    if (!this.trail) band(course.line, close ? (down ? 0.3 : 0.2) : down ? 2 : 1.1, close ? 0.9 : 0.72, dye);
     if (down) {
       const half = (course.gates[0].to - course.gates[0].from) / 2;
-      for (const side of [-1, 1]) band(at => course.line(at) + side * half, close ? 0.2 : 0.9, 0.42, dye);
+      for (const side of [-1, 1]) band(at => course.line(at) + side * half, close ? 0.24 : 0.9, close ? 0.86 : 0.42, dye);
     }
     const size = (down ? 1.35 : 0.5) * (close ? 1 : 3.2);
     shown.forEach((gate, i) => {
@@ -171,6 +172,20 @@ export class CourseView {
         index.push(n[0], n[2], n[1], n[1], n[2], n[3], n[2], n[4], n[3], n[3], n[4], n[5]);
       }
     });
+    // Lines across the way show how the ground runs, which nobody could see on plain white.
+    if (close && down) {
+      const [from, to] = [course.start + START.ramp + 18, course.finish - 12];
+      const half = (course.gates[0].to - course.gates[0].from) / 2;
+      const thick = 0.1;
+      for (let at = from; at < to; at += 32) {
+        for (let i = 0; i <= 14; i++) {
+          const aside = course.line(at) + (i / 7 - 1) * half;
+          const n = add(this.point(at - thick, aside, above), dye, 0.8);
+          add(this.point(at + thick, aside, above), dye, 0.8);
+          if (i) index.push(n - 2, n, n - 1, n - 1, n, n + 1);
+        }
+      }
+    }
     const end = course.gates[course.gates.length - 1];
     const long = close ? 0.35 : 2;
     const across = (at: number, tone: THREE.Color) => {
@@ -189,7 +204,9 @@ export class CourseView {
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(position.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
     geometry.setIndex(index);
-    const material = new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -4.5, polygonOffsetUnits: -4.5, roughness: 0.95, side: THREE.DoubleSide });
+    const dyed = new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -4.5, polygonOffsetUnits: -4.5, roughness: 0.95, side: THREE.DoubleSide });
+    // Sprayed on snow, whose grain shows through.
+    const material = close ? grained(dyed, { name: 'dye', look: 'snow', patch: 0, amount: 1.5 }) : dyed;
     this.own.push(material);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.receiveShadow = true;

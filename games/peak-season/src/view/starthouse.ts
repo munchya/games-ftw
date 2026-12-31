@@ -27,6 +27,35 @@ export interface Person {
   clothes: Look;
 }
 
+/** Meters of piled up snow at a place. */
+type Hill = (p: { x: number; z: number }) => number;
+/** The place so many meters ahead of the racer and left of them. */
+type Spot = (ahead: number, left: number) => { x: number; z: number };
+
+/** The platform and the ramp. */
+export function mound(terrain: Terrain, hill: Hill, spot: Spot): THREE.BufferGeometry {
+  const { back, ramp, foot } = START;
+  const [rows, columns] = [58, 34];
+  const position: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i <= rows; i++) {
+    for (let k = 0; k <= columns; k++) {
+      const p = spot(-back - 4 + ((ramp + back + 4) * i) / rows, foot - (foot * 2 * k) / columns);
+      const high = hill(p);
+      // Under the slope where nothing is piled up.
+      position.push(p.x * SCALE, (terrain.height(p.x, p.z) + ABOVE.close + (high > 0.01 ? high : -0.05)) * SCALE, p.z * SCALE);
+      if (i === 0 || k === 0) continue;
+      const [a, b, c, d] = [(i - 1) * (columns + 1) + k - 1, (i - 1) * (columns + 1) + k, i * (columns + 1) + k - 1, i * (columns + 1) + k];
+      index.push(a, b, c, b, d, c);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 /** Where a race begins: a house on a platform of snow, a steep ramp, and the bar that starts the clock. */
 export class StartHouse {
   readonly group = new THREE.Group();
@@ -134,26 +163,8 @@ export class StartHouse {
     return merged(...Array.from({ length: 6 }, (_, i) => bone([(-long * i) / 6, 0, 0], [(-long * (i + 1)) / 6, 0, 0], 0.014, 0.014, i % 2 ? 0xffffff : RED, 8)));
   }
 
-  private snow(terrain: Terrain, hill: (p: { x: number; z: number }) => number, spot: (ahead: number, left: number) => { x: number; z: number }): THREE.Mesh {
-    const { back, ramp, foot } = START;
-    const [rows, columns] = [58, 34];
-    const position: number[] = [];
-    const index: number[] = [];
-    for (let i = 0; i <= rows; i++) {
-      for (let k = 0; k <= columns; k++) {
-        const p = spot(-back - 4 + ((ramp + back + 4) * i) / rows, foot - (foot * 2 * k) / columns);
-        const high = hill(p);
-        // Under the slope where nothing is piled up.
-        position.push(p.x * SCALE, (terrain.height(p.x, p.z) + ABOVE.close + (high > 0.01 ? high : -0.05)) * SCALE, p.z * SCALE);
-        if (i === 0 || k === 0) continue;
-        const [a, b, c, d] = [(i - 1) * (columns + 1) + k - 1, (i - 1) * (columns + 1) + k, i * (columns + 1) + k - 1, i * (columns + 1) + k];
-        index.push(a, c, b, b, c, d);
-      }
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-    geometry.setIndex(index);
-    geometry.computeVertexNormals();
+  private snow(terrain: Terrain, hill: Hill, spot: Spot): THREE.Mesh {
+    const geometry = mound(terrain, hill, spot);
     const material = grained(new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.95, side: THREE.DoubleSide }), { name: 'starthill', look: 'snow', amount: 0.5 });
     this.own.push(material);
     const mesh = new THREE.Mesh(geometry, material);

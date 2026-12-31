@@ -223,7 +223,7 @@ export function spruce(tiers: number, branches: number, shape = 0): THREE.Buffer
   const reach = (f: number) => girth * (1 - f) ** belly + 0.007;
   // Dark between the branches, so that nobody looks through the tree.
   const inside = new THREE.Color(LEAF.spruce[0]).multiplyScalar(0.75);
-  tree.tube(v(0, 0.05, 0), v(0, 0.33, 0), girth * 0.36, 0, fine ? 7 : 4, inside);
+  tree.tube(v(0, 0.05, 0), v(0, 0.29, 0), girth * 0.36, 0, fine ? 7 : 4, inside);
   for (let tier = 0; tier < tiers; tier++) {
     const f = tier / tiers;
     const count = Math.max(3, Math.round(branches * (1 - f * 0.4)));
@@ -312,19 +312,35 @@ export function fir(kind: Tree, detail: Detail, shape = 0): THREE.BufferGeometry
   return detail === 'near' ? spruce(21, 11, shape) : detail === 'middle' ? spruce(9, 11, shape) : spruce(5, 8, shape);
 }
 
-/** Several trees as one, for the forest farther away. */
-export function clump(kind: Tree = 'spruce'): THREE.BufferGeometry {
-  const trees = [[0, 0, 1], [0.3, 0.16, 0.8], [-0.22, 0.27, 0.9], [-0.1, -0.32, 0.7]].map(([x, z, s], i) => fir(kind, 'map', i % 3).rotateY(i).scale(s, s, s).translate(x, -0.03, z));
-  const joined = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'color', 'uv']) {
-    const parts = trees.map(t => t.getAttribute(name).array as Float32Array);
-    const all = new Float32Array(parts.reduce((sum, p) => sum + p.length, 0));
-    parts.reduce((o, p) => (all.set(p, o), o + p.length), 0);
-    joined.setAttribute(name, new THREE.BufferAttribute(all, name === 'uv' ? 2 : 3));
+/** A grove for whole woods far away, with `many` trees within 14 m of its middle. `tiers` rows of branches each make a ragged skirt; with only one it is a plain cone. */
+export function grove(kind: Tree, many: number, tiers: number): THREE.BufferGeometry {
+  const random = seeded(700 + many);
+  const tree = new Builder();
+  const [deep, tip] = LEAF[kind].map(c => new THREE.Color(c));
+  const snow = new THREE.Color(0xe4ecf5);
+  const slim = kind === 'larch' || kind === 'birch' ? 0.8 : 1;
+  const wood: [number, number] = [0, 0];
+  const sides = tiers > 1 ? 7 : 4;
+  for (let i = 0; i < many; i++) {
+    const [a, out] = [i * 2.4 + random(), many > 1 ? 0.03 + Math.sqrt((i + 0.3) / many) * 0.115 : 0];
+    const [x, z, size, own] = [Math.cos(a) * out, Math.sin(a) * out, 0.34 + random() * 0.2, random()];
+    const at = (y: number, r: number, turn: number) => v(x + Math.cos(turn) * r * size * slim, y * size, z + Math.sin(turn) * r * size * slim);
+    for (let tier = 0; tier < tiers; tier++) {
+      const f = tier / tiers;
+      const [low, high] = [0.03 + f * 0.36, tiers > 1 ? Math.min(0.41, 0.03 + f * 0.36 + 0.5 / tiers) : 0.41];
+      const wide = 0.1 * (1 - f) ** 0.8 + 0.008;
+      for (let k = 0; k < sides; k++) {
+        // Every other tip hangs lower and reaches farther, so the outline is as ragged as real branches.
+        const tipAt = (n: number) => at(low - (n % 2 ? 0.02 : 0), wide * (n % 2 ? 1.12 : 0.74), ((n % sides) / sides) * Math.PI * 2 + tier * 1.3 + own * 6);
+        const needles = deep.clone().lerp(tip, 0.25 + random() * 0.45);
+        // Snow lies out on the branches; close to the trunk it is dark.
+        const [p, q] = [0, 1].map(() => needles.clone().lerp(snow, tiers > 1 ? random() * 0.5 : 0.2));
+        tree.triangle([at(high, 0, 0), tipAt(k + 1), tipAt(k)], [deep.clone().multiplyScalar(0.8), p, q], [wood, wood, wood]);
+      }
+    }
   }
-  return joined;
+  return tree.build();
 }
-
 /** x: a clock in seconds, y: how strong the wind is, 0 to 1. */
 export const breeze = { value: new THREE.Vector2(0, 0.2) };
 
@@ -383,4 +399,22 @@ export function foliage(): THREE.MeshStandardMaterial {
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
   };
   return grained(material, { name: 'foliage', look: 'thing', still: true, amount: 0.5, caps: 'tree' });
+}
+
+/** Units around the camera in which every tree is planted by itself, so that whole groves are left out. */
+export const OWN = { from: 2.35, to: 2.55 };
+/** What groves are made of: nothing one could look through, which makes thousands of them cheap. */
+export function thickWoods(): THREE.MeshLambertMaterial {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, { near });
+    shader.vertexShader = `uniform vec4 near;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      transformed *= smoothstep(${OWN.from.toFixed(2)}, ${OWN.to.toFixed(2)}, distance(instanceMatrix[3].xz, near.xz));`,
+    );
+    // Both sides are lit like the tree as a whole.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
+  };
+  return grained(material, { name: 'grove', look: 'thing', still: true, amount: 0.5, caps: 'tree' });
 }

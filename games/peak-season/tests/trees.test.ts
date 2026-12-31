@@ -1,6 +1,6 @@
 import type { BufferGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
-import { clump, fir, FORESTS, leaves, spruce, type Tree } from '../src/view/trees';
+import { fir, FORESTS, grove, leaves, spruce, type Tree } from '../src/view/trees';
 
 const triangles = (g: BufferGeometry): number => (g.index ? g.index.count : g.attributes.position.count) / 3;
 const kinds: Tree[] = ['spruce', 'pine', 'larch', 'birch'];
@@ -40,7 +40,16 @@ it('covers the dark inside of a spruce with branches, also seen from the side', 
     expect(branches / inside, `${detail} ${shape}`).toBeGreaterThan(7);
   }
 });
-it('makes a forest from several trees for far away', () => expect(triangles(clump('spruce'))).toBeLessThanOrEqual(360));
+it('makes a forest from groves for far away, whose trees are as tall as the others', () => {
+  for (const kind of kinds) {
+    expect(triangles(grove(kind, 6, 1))).toBeLessThanOrEqual(30);
+    expect(triangles(grove(kind, 6, 4))).toBeLessThanOrEqual(200);
+    const g = grove(kind, 6, 4);
+    g.computeBoundingBox();
+    expect(g.boundingBox!.max.y).toBeGreaterThan(0.12);
+    expect(g.boundingBox!.max.y).toBeLessThan(0.25);
+  }
+});
 it('still makes a spruce of any size', () => expect(triangles(spruce(3, 4))).toBeLessThan(triangles(spruce(11, 11))));
 it('plants what grows on each mountain', () => {
   const grows = (id: keyof typeof FORESTS) => FORESTS[id].map(f => f.kind).sort();

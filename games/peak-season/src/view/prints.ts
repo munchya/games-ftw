@@ -136,6 +136,18 @@ export const banner = (text: string, ground: string, letters: string): THREE.Tex
     write(c, text, 512, 68, 104, 640, letters);
   });
 
+/** Banners below each other, each with one name: the name, ground, letters. */
+export const sponsors = (names: [string, string, string][]): { map: THREE.CanvasTexture; count: number } => ({
+  count: names.length,
+  map: sheet(1024, names.length * 160, c => {
+    names.forEach(([name, ground, letters], i) => {
+      c.fillStyle = ground;
+      c.fillRect(0, i * 160, 1024, 160);
+      write(c, name, 512, i * 160 + 86, 128, 900, letters);
+    });
+  }),
+});
+
 /** The clock at a start, which can be written on again and again. */
 export function clockFace(): { map: THREE.CanvasTexture; write(text: string, go: boolean): void } {
   const canvas = document.createElement('canvas');

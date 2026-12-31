@@ -27,5 +27,5 @@ export interface Stand {
 /** Low and close while they wait at the start, then high enough to see the course over their head. `press` is how hard a turn presses and `show` how much there is to see in the air, 0 to 1. */
 export function standBehind(speed: number, press: number, show: number): Stand {
   const off = Math.min(1, speed / 10);
-  return { back: 5.6 - off * 0.6 + show * 1.6 - press * 0.5, above: 2.45 + off * 0.6 - press * 0.15, clear: 1.25 + off * 1.45 - press * 0.15, ahead: 7 + off * 3.5 };
+  return { back: 5.2 - off * 0.8 + show * 2 - press * 0.45, above: 2.4 + off * 0.45 - press * 0.12, clear: 1.25 + off * 1.32 - press * 0.12, ahead: 7 + off * 3.5 };
 }
