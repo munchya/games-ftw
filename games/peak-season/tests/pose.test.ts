@@ -90,6 +90,14 @@ describe('Poses', () => {
         }
       }
     });
+    it.each([-0.2, 0, 0.2])('cuts into the snow with the lower edge of a board: %f', bank => {
+      for (const lean of [-1, -0.6, -0.2, 0.2, 0.6, 1]) {
+        const { at, turn } = solve({ ...turning(lean, bank), gear: 'board', low: 0.36 }).board!;
+        const low = Math.min(...[-0.126, 0.126].map(x => new THREE.Vector3(x, 0, 0).applyQuaternion(turn).add(at)).map(p => p.y - bank * p.x));
+        expect(low, `${lean}`).toBeLessThan(0.015);
+        expect(low, `${lean}`).toBeGreaterThan(-0.045);
+      }
+    });
     it('stands on the inside edges in a wedge', () => {
       const [right, left] = lies({ ...SKIS, wedge: 1 });
       expect(right.angle).toBeLessThan(-0.1);
