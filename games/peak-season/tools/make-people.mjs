@@ -1,7 +1,7 @@
 // Turns MakeHuman's free (CC0) body into dressed people for the game.
 // node tools/make-people.mjs <folder with MakeHuman's files>, which needs from github.com/makehumancommunity/makehuman, data/:
 // 3dobjs/base.obj, rigs/default.mhskel, rigs/default_weights.mhw, and from targets/macrodetails the young african, asian and
-// caucasian faces, universal-*-young-averagemuscle-averageweight and proportions/*-young-averagemuscle-averageweight-idealproportions.
+// caucasian faces, universal-*-young-(average|max)muscle-averageweight and proportions/*-young-averagemuscle-averageweight-idealproportions.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
@@ -169,6 +169,9 @@ function dress(sex) {
   let P = BASE.map(p => [...p]);
   const files = [...['caucasian', 'african', 'asian'].map(f => [`${f}-${sex}-young`, 1 / 3]), [`universal-${sex}-young-averagemuscle-averageweight`, 1], [`${sex}-young-averagemuscle-averageweight-idealproportions`, 0.6]];
   for (const [file, k] of files) for (const line of read(`${file}.target`).split('\n')) if (/^\d/.test(line)) { const [i, ...d] = line.trim().split(/\s+/).map(Number); P[i] = add(P[i], d, k); }
+  /** What training adds, for those who race. */
+  const TRAINED = BASE.map(() => [0, 0, 0]);
+  for (const line of read(`universal-${sex}-young-maxmuscle-averageweight.target`).split('\n')) if (/^\d/.test(line)) { const [i, ...d] = line.trim().split(/\s+/).map(Number); TRAINED[i] = d.map(v => v * (sex === 'male' ? 0.5 : 0.38)); }
   const joint = name => mean(skel.joints[name].map(i => P[i]));
   const head = b => joint(skel.bones[b].head), tail = b => joint(skel.bones[b].tail);
   const hips = mean([head('upperleg01.L'), head('upperleg01.R')]);
@@ -220,7 +223,13 @@ function dress(sex) {
   const lower = p => { const s = sideOf(p); return along(p, J[`elbow${s}`], J[`wrist${s}`]); };
   const upper = p => { const s = sideOf(p); return along(p, J[`shoulder${s}`], J[`elbow${s}`]); };
   const give = (m, from, to) => { m.w = m.w.map(v => { const w = v.slice(); for (const s of ['L', 'R']) { w[B[to + s]] += w[B[from + s]]; w[B[from + s]] = 0; } return w; }); };
-  const piece = keep => { const used = new Map(), m = { p: [], w: [], f: [] }; for (const f of FACES) if (f.every(i => keep(P[i], WEIGHTS[i]))) m.f.push(f.map(i => { if (!used.has(i)) { used.set(i, m.p.length); m.p.push(P[i]); m.w.push(WEIGHTS[i]); } return used.get(i); })); return m; };
+  /** The trained body: hands and head stay, and so do the wrists where the gloves begin. */
+  const STRONG = P.map((p, i) => {
+    const w = WEIGHTS[i], arm = sum(w, 'armL', 'armR', 'foreL', 'foreR') > 0.5;
+    const much = K * (1 - Math.min(1, sum(w, 'handL', 'handR', 'head'))) * (arm ? smooth(1, 0.6, lower(p)) : 1) * smooth(J.neck[1] + 0.07, J.neck[1], arm ? 0 : p[1]);
+    return add(p, TRAINED[i], much);
+  });
+  const piece = (keep, P_ = P) => { const used = new Map(), m = { p: [], w: [], f: [] }; for (const f of FACES) if (f.every(i => keep(P[i], WEIGHTS[i]))) m.f.push(f.map(i => { if (!used.has(i)) { used.set(i, m.p.length); m.p.push(P_[i]); m.w.push(WEIGHTS[i]); } return used.get(i); })); return m; };
 
   const HEM = -0.15;
   /** `loose` is how much air there is under it. */
@@ -298,7 +307,7 @@ function dress(sex) {
     const { around, rim } = net(m);
     for (let t = 0; t < 60; t++) m.p = m.p.map((p, i) => {
       if (rim[i].length || onArm(p, m.w[i]) > 0.3) return p;
-      const much = Math.max(smooth(0.1, 0.05, Math.abs(p[0])) * smooth(0.12, 0.04, p[1]), 0.8 * smooth(0.13, 0.2, p[1]) * smooth(0.42, 0.36, p[1]) * (p[2] > 0 ? 1 : 0), 0.25);
+      const much = Math.max(smooth(0.1, 0.05, Math.abs(p[0])) * smooth(0.12, 0.04, p[1]), 0.6 * smooth(0.13, 0.2, p[1]) * smooth(0.42, 0.36, p[1]) * (p[2] > 0 ? 1 : 0), 0.012);
       return add(p, sub(mean(around[i].map(j => m.p[j])), p), 0.5 * much);
     });
     // And it never goes in between: behind and in front it is as far out as a little to the side.
@@ -312,19 +321,36 @@ function dress(sex) {
     relax(m, 2, 0.3);
   };
   // A racing suit, 4 mm off the skin. The legs go under the top.
-  const suitTop = piece((p, w) => (sum(w, 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR') > 0.5 ? lower(p) < 0.93 : p[1] > HEM - 0.01 && p[1] < J.neck[1] + 0.085 && sum(w, 'head') < 0.35));
+  const suitTop = piece((p, w) => (sum(w, 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR') > 0.5 ? lower(p) < 0.93 : p[1] > HEM - 0.01 && p[1] < J.neck[1] + 0.085 && sum(w, 'head') < 0.35), STRONG);
   give(suitTop, 'hand', 'fore');
-  relax(suitTop, 3);
+  relax(suitTop, 1);
   trim(suitTop, (p, w) => { const s = sideOf(p); return onArm(p, w) > 0.5 ? slide(p, J[`elbow${s}`], J[`wrist${s}`], 0.99) : p[1] < 0.1 ? [p[0], HEM, p[2]] : p; });
   span(suitTop);
   push(suitTop, p => 0.006 + 0.0035 * smooth(0.02, -0.06, p[1]));
   finer(suitTop);
-  const suitLegs = piece((p, w) => sum(w, 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR') < 0.1 && p[1] < -0.02 && p[1] > J.ankleL[1] + 0.035);
-  relax(suitLegs, 3);
+  finer(suitTop);
+  // A protector for the back under it, in plates, and creases where the cloth is pulled together.
+  push(suitTop, (p, w, n) => {
+    const a = onArm(p, w), u = upper(p), wob = noise(p[0] * 11, p[1] * 11, p[2] * 11);
+    const plate = smooth(-0.25, -0.6, n[2]) * (1 - a) * smooth(0.098, 0.07, Math.abs(p[0]) + 0.05 * smooth(0.3, 0.0, p[1])) * smooth(0.0, 0.03, p[1]) * smooth(0.435, 0.4, p[1]);
+    const gaps = Math.exp(-((((p[1] - 0.02) / 0.066) % 1 - 0.5) ** 2) / 0.006);
+    const waist = crease(noise(p[1] * 34 + wob, p[0] * 5, p[2] * 5)) * 0.0028 * Math.exp(-(((p[1] - 0.06) / 0.07) ** 2)) * (1 - plate);
+    const pit = crease(noise((p[0] > 0 ? p[1] - p[0] : p[1] + p[0]) * 30 + wob, 4, p[2] * 6)) * 0.0032 * smooth(0.11, 0.15, Math.abs(p[0])) * smooth(0.42, 0.34, p[1]) * smooth(0.18, 0.28, p[1]);
+    const elbow = crease(noise(u * 9 + wob, 7, p[2] * 9)) * 0.0034 * Math.exp(-(((u - 1) / 0.2) ** 2));
+    return (1 - a) * (plate * (0.0095 - 0.0035 * gaps) + waist + pit) + a * elbow;
+  });
+  const suitLegs = piece((p, w) => sum(w, 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR') < 0.1 && p[1] < -0.02 && p[1] > J.ankleL[1] + 0.035, STRONG);
+  relax(suitLegs, 1);
   trim(suitLegs, p => [p[0], p[1] < -0.5 ? J.ankleL[1] + 0.03 : -0.03, p[2]]);
   span(suitLegs);
   push(suitLegs, p => 0.004 - 0.002 * smooth(HEM - 0.02, HEM + 0.04, p[1]));
   finer(suitLegs);
+  finer(suitLegs);
+  push(suitLegs, p => {
+    const t = p[1] - J[`knee${sideOf(p)}`][1], wob = noise(p[0] * 11 + 9, p[1] * 11, p[2] * 11);
+    const behind = smooth(0.02, -0.03, p[2] - J[`knee${sideOf(p)}`][2]);
+    return crease(noise(t * 34 + wob, p[0] * 6, 3)) * (0.0036 * behind * Math.exp(-((t / 0.06) ** 2)) + 0.0022 * Math.exp(-(((t + 0.33) / 0.05) ** 2)) + 0.002 * smooth(0.24, 0.36, t));
+  });
   // Nothing sticks out through the top.
   suitLegs.p = suitLegs.p.map(([x, y, z]) => { const k = 1 - 0.13 * smooth(HEM - 0.02, HEM + 0.035, y); return [x * k, y, 0.005 + (z - 0.005) * k]; });
 
@@ -386,7 +412,7 @@ function dress(sex) {
 const MOST = {
   jacket: [17000, 1700, 640, 230], trousers: [9500, 1000, 380, 150], gloves: [6000, 760, 200, 70], face: [5500, 680, 210, 60], helmet: [4000, 520, 200, 80], goggles: [2200, 350, 130, 40], collar: [800, 240, 90, 36],
   coat: [9000, 1900, 760, 270], winterTrousers: [5000, 1000, 380, 150], hat: [3500, 520, 200, 80],
-  suitTop: [4800, 1450, 540, 200], suitLegs: [3400, 850, 330, 130],
+  suitTop: [15000, 1450, 540, 200], suitLegs: [10000, 850, 330, 130],
 };
 const DETAILS = ['you', 'near', 'middle', 'map'];
 const chunks = [];

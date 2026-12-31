@@ -49,7 +49,7 @@ describe('Persons', () => {
     const stuffs = new Set(Array.from({ length: paint.length / 4 }, (_, i) => paint[i * 4 + 3]));
     for (const stuff of ['raceTop', 'raceLegs', 'raceGloves', 'helmet', 'lens', 'boot', 'ski', 'pole'] as const) expect(stuffs.has(STUFF[stuff])).toBe(true);
     for (const stuff of ['jacket', 'trousers', 'suit', 'gloves', 'hat'] as const) expect(stuffs.has(STUFF[stuff])).toBe(false);
-    expect(index.length / 3).toBeLessThan(60_000);
+    expect(index.length / 3).toBeLessThan(70_000);
   });
 
   it('are as detailed as they look large', () => {

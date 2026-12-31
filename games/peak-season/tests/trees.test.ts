@@ -1,11 +1,11 @@
 import type { BufferGeometry } from 'three';
-import { describe, expect, it } from 'vitest';
-import { fir, FORESTS, grove, leaves, spruce, type Tree } from '../src/view/trees';
+import { expect, it } from 'vitest';
+import { fir, FORESTS, grove, spruce, type Tree } from '../src/view/trees';
 
 const triangles = (g: BufferGeometry): number => (g.index ? g.index.count : g.attributes.position.count) / 3;
 const kinds: Tree[] = ['spruce', 'pine', 'larch', 'birch'];
 
-it.each([['near', 1800], ['middle', 350], ['map', 90]] as const)('%s trees stay within %i triangles', (detail, most) => {
+it.each([['near', 2600], ['middle', 350], ['map', 90]] as const)('%s trees stay within %i triangles', (detail, most) => {
   for (const kind of kinds) for (const shape of [0, 1, 2]) expect(triangles(fir(kind, detail, shape))).toBeLessThanOrEqual(most);
 });
 it('keeps the trees as tall and wide as they were', () => {
@@ -58,18 +58,4 @@ it('plants what grows on each mountain', () => {
   expect(grows('arosa')).toContain('larch');
   expect(grows('niseko')).toContain('birch');
   for (const forest of Object.values(FORESTS)) expect(forest.reduce((sum, f) => sum + f.part, 0)).toBeCloseTo(1);
-});
-describe('the picture of the branches', () => {
-  const { data, side } = leaves();
-  const alpha = (cell: number) => {
-    let sum = 0;
-    for (let y = 0; y < side / 2; y++) for (let x = 0; x < side / 2; x++) sum += data[(((cell >> 1) * side) / 2 + y) * side * 4 + ((cell & 1) * (side / 2) + x) * 4 + 3];
-    return sum / 255 / (side / 2) ** 2;
-  };
-  it('has gaps between dense needles, and more of them between bare twigs', () => {
-    expect(alpha(0)).toBeGreaterThan(0.3);
-    expect(alpha(0)).toBeLessThan(0.8);
-    expect(alpha(3)).toBeLessThan(alpha(0));
-    expect(alpha(3)).toBeGreaterThan(0.05);
-  });
 });

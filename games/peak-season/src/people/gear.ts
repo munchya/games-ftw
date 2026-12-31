@@ -140,6 +140,12 @@ export function boot(detail: Detail): THREE.BufferGeometry {
     }, 0x9a9a9a, 'boot'),
     ...(detail === 'map' ? [] : [...buckle(lower, 0.31, 0.055, 1.5), ...(detail === 'middle' ? [] : buckle(lower, 0.45, 0.05, 1.45)), ...buckle(cuff, 0.33, 0.11, 1.75), ...(detail === 'middle' ? [] : buckle(cuff, 0.51, 0.11, 1.75))]),
     strap > 0 && band(cuff, 0.67, 0.13, 2.6, 0.0045, DARK, strap),
+    // The spine at the back keeps racers from leaning too far: a dark plate with a ridge, and the bolts it hangs on.
+    fine && sheet(by(detail, 12, 4, 1, 1), by(detail, 14, 3, 1, 1), (u, v) => {
+      const s = u * 2 - 1;
+      return cuff(mix(0.1, 0.6, v), Math.PI + s * (0.62 - 0.2 * v), Math.abs(s) > 0.99 || v < 0.01 || v > 0.99 ? -0.001 : 0.004 + 0.004 * Math.max(0, 1 - Math.abs(s) * 3.2));
+    }, GRAY),
+    ...(detail === 'you' ? [-1, 1].map(s => sheet(12, 3, (u, v) => cuff(0.2 + Math.cos(u * Math.PI * 2) * 0.034 * (1 - v), Math.PI / 2 * s + Math.sin(u * Math.PI * 2) * 0.17 * (1 - v), 0.006 * Math.min(1, v * 3)), STEEL, 'metal')) : []),
   );
 }
 
@@ -289,9 +295,10 @@ export function bentPole(detail: Detail): THREE.BufferGeometry {
   const { position } = shape.attributes;
   for (let i = 0; i < position.count; i++) {
     const t = Math.min(1, Math.max(0, (-0.1 - position.getY(i)) / 0.95));
-    const out = Math.sin(t * Math.PI) ** 2;
-    position.setX(i, position.getX(i) - out * 0.04);
-    position.setZ(i, position.getZ(i) - out * 0.055);
+    // One long bend, most of it just below the hand.
+    const out = Math.sin(t ** 0.72 * Math.PI) ** 1.3;
+    position.setX(i, position.getX(i) - out * 0.029);
+    position.setZ(i, position.getZ(i) - out * 0.045);
   }
   return shape;
 }

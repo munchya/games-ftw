@@ -127,6 +127,7 @@ finishes a slope.
 - `src/ui`: tools, menus, money window, screens and saving
 - `src/pics`: the photos in the menus, taken in the game itself. Take new ones when a model changes
 - `tools/make-people.mjs`: makes the bodies of all people from MakeHuman's base mesh
+- `tools/make-branches.mjs`: photographs the branches of scanned trees for `src/view/branches.webp`
 - `tools/places.mjs`: where the four maps are
 - `tools/fetch-terrain.mjs`: makes the height files
 - `tools/fetch-map.mjs`: makes the files with forests, rock, lakes, streams, roads and houses
@@ -148,6 +149,8 @@ contributors. The `-land.bin` and `-map.json` files in `src/data/terrain` are ma
 [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). The wildlife areas are made up.
 
 The bodies of the people come from [MakeHuman](http://www.makehumancommunity.org), whose models are in the public domain (CC0).
+
+The needles of spruces and pines come from scanned trees by [Poly Haven](https://polyhaven.com) (`fir_sapling_medium` and `pine_sapling_small`), also CC0.
 
 This game is not connected to the real resorts. Names of ski equipment belong to their owners, who have nothing to do with this
 game; they are written in plain letters, on patterns made up for the game.

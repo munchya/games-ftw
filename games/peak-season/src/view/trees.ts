@@ -16,122 +16,8 @@ export const FORESTS: Record<MountainId, { kind: Tree; part: number }[]> = {
 };
 
 /** Pixels along the picture of the branches, which has four parts. */
-const SIDE = 1024;
-const CELL = SIDE / 2;
+const SIDE = 2048;
 const PART: Record<Tree, number> = { spruce: 0, pine: 1, larch: 2, birch: 3 };
-
-/**
- * One branch of each kind, growing from left to right. Red: how light its needles are. Green: where snow lies on it.
- * Alpha: where there is anything at all.
- */
-export function leaves(): { data: Uint8Array; side: number } {
-  const [light, snow, solid] = [0, 1, 2].map(() => new Float32Array(SIDE * SIDE));
-  light.fill(0.45);
-  const random = seeded(37);
-  let cell = 0;
-  /** A thin line inside the current part. All from 0 to 1, but `wide` in parts of 256. */
-  const line = (into: 'leaf' | 'snow', x0: number, y0: number, x1: number, y1: number, wide: number, bright: number) => {
-    const [left, top] = [(cell & 1) * CELL, (cell >> 1) * CELL];
-    const [ax, ay, bx, by] = [x0 * CELL, y0 * CELL, x1 * CELL, y1 * CELL];
-    const [dx, dy] = [bx - ax, by - ay];
-    const long = dx * dx + dy * dy || 1;
-    const half = (wide * CELL) / 512;
-    // Nothing may reach the edge, or it would show on the part next to it.
-    const clip = (v: number) => Math.min(CELL - 3, Math.max(2, v));
-    for (let y = clip(Math.floor(Math.min(ay, by) - half - 1)); y <= clip(Math.ceil(Math.max(ay, by) + half + 1)); y++) {
-      for (let x = clip(Math.floor(Math.min(ax, bx) - half - 1)); x <= clip(Math.ceil(Math.max(ax, bx) + half + 1)); x++) {
-        const f = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / long));
-        const cover = Math.min(1, Math.max(0, half + 0.5 - Math.hypot(ax + dx * f - x, ay + dy * f - y)));
-        if (cover === 0) continue;
-        const i = (top + y) * SIDE + left + x;
-        if (into === 'snow') snow[i] = Math.max(snow[i], cover * bright);
-        else {
-          light[i] += (bright - light[i]) * cover;
-          snow[i] *= 1 - cover * 0.35;
-        }
-        solid[i] = Math.max(solid[i], cover);
-      }
-    }
-  };
-  /** A twig with needles on both sides, and snow on some of it. */
-  const twig = (x: number, y: number, angle: number, long: number, needles: number, white: number) => {
-    const [cx, cy] = [Math.cos(angle), Math.sin(angle)];
-    line('leaf', x, y, x + cx * long, y + cy * long, 1.6, 0.2);
-    const count = Math.round(long * 200);
-    for (let i = 0; i < count; i++) {
-      const f = i / count;
-      const [nx, ny] = [x + cx * long * f, y + cy * long * f];
-      for (const s of [-1, 1]) {
-        const a = angle + s * (0.6 + random() * 0.6);
-        const l = needles * (0.6 + random() * 0.7) * (1 - f * 0.35);
-        line('leaf', nx, ny, nx + Math.cos(a) * l, ny + Math.sin(a) * l, 0.8, 0.22 + random() * 0.45 + f * 0.33);
-      }
-    }
-    if (random() < white) {
-      const [from, to] = [random() * 0.3, 0.6 + random() * 0.4];
-      // Lumps of different sizes, some of which have fallen off.
-      for (let f = from; f < to; f += 0.012 / long) {
-        if (random() < 0.22) continue;
-        const [px, py] = [x + cx * long * f + (random() - 0.5) * 0.016, y + cy * long * f + (random() - 0.5) * 0.016];
-        line('snow', px, py, px + (random() - 0.5) * 0.02, py + (random() - 0.5) * 0.02, 2 + random() ** 2 * 8, 0.75 + random() * 0.25);
-      }
-    }
-  };
-
-  // Spruce: a flat spray, widest near the trunk.
-  line('leaf', 0, 0.5, 0.95, 0.5, 4, 0.2);
-  for (let i = 0; i < 17; i++) {
-    const f = 0.02 + (i / 17) * 0.93;
-    for (const s of [-1, 1]) {
-      const long = 0.46 * Math.min(1, 0.55 + f * 1.6) * (1 - f) ** 0.62 + 0.05;
-      twig(f, 0.5, s * (0.95 - f * 0.35 + random() * 0.12), long * (0.85 + random() * 0.25), 0.03, 0.62);
-    }
-  }
-  twig(0.8, 0.5, 0, 0.17, 0.03, 0.7);
-  // Pine: tufts of long needles at the ends of a few twigs.
-  cell = 1;
-  line('leaf', 0, 0.5, 0.75, 0.5, 5, 0.25);
-  for (let i = 0; i < 15; i++) {
-    const [f, s] = [0.2 + (i / 15) * 0.6, i % 2 ? 1 : -1];
-    const long = 0.1 + random() * 0.24;
-    const a = s * (0.5 + random() * 0.5);
-    const [x, y] = [Math.min(0.86, f + Math.cos(a) * long), 0.5 + Math.sin(a) * long];
-    line('leaf', f, 0.5, x, y, 2.4, 0.25);
-    for (let n = 0; n < 120; n++) {
-      const turn = a + (random() - 0.5) * 4.4;
-      const l = 0.055 + random() * 0.06;
-      line('leaf', x, y, x + Math.cos(turn) * l, y + Math.sin(turn) * l, 0.75, 0.25 + random() * 0.65);
-    }
-    if (random() < 0.7) for (let n = 0; n < 16; n++) {
-      const [ox, oy] = [x + (random() - 0.5) * 0.11, y + (random() - 0.5) * 0.11];
-      line('snow', ox, oy, ox + (random() - 0.5) * 0.03, oy + (random() - 0.5) * 0.03, 3 + random() * 7, 0.75 + random() * 0.25);
-    }
-  }
-  /** Bare wood that forks again and again. */
-  const fork = (x: number, y: number, angle: number, long: number, wide: number, knots: boolean) => {
-    if (long < 0.028) return;
-    const [ex, ey] = [x + Math.cos(angle) * long, y + Math.sin(angle) * long];
-    line('leaf', x, y, ex, ey, wide, 0.35 + random() * 0.4);
-    if (wide > 1.7 && random() < 0.75) line('snow', x, y - 0.004, ex, ey - 0.004, wide * 0.9, 0.85);
-    if (knots) for (let i = 0; i < 3; i++) line('leaf', x + (ex - x) * random(), y + (ey - y) * random(), x + (ex - x) * random() + 0.004, y + (ey - y) * random(), 2.2, 0.8);
-    fork(ex, ey, angle + (random() - 0.5) * 0.35, long * 0.78, wide * 0.8, knots);
-    fork(ex, ey, angle + (random() < 0.5 ? -1 : 1) * (0.4 + random() * 0.45), long * 0.68, wide * 0.65, knots);
-    if (random() < 0.6) fork((x + ex) / 2, (y + ey) / 2, angle + (random() < 0.5 ? -1 : 1) * (0.5 + random() * 0.4), long * 0.55, wide * 0.55, knots);
-  };
-  // Larch and birch stand without leaves in winter.
-  cell = 2;
-  line('leaf', 0, 0.5, 0.9, 0.5, 3.4, 0.4);
-  for (let i = 0; i < 20; i++) fork(0.04 + (i / 20) * 0.84, 0.5, (i % 2 ? 1 : -1) * (0.75 + random() * 0.4), 0.15 * (1 - (i / 20) * 0.6), 2, true);
-  cell = 3;
-  for (let i = 0; i < 3; i++) fork(0, 0.5, (i - 1) * 0.22, 0.24, 4.2, false);
-  for (let i = 0; i < 9; i++) fork(0.14 + i * 0.07, 0.5 + (random() - 0.5) * 0.16, (i % 2 ? 1 : -1) * (0.3 + random() * 0.4), 0.15, 2.2, false);
-
-  const data = new Uint8Array(SIDE * SIDE * 4);
-  for (let i = 0; i < light.length; i++) data.set([light[i] * 255, snow[i] * 255, 0, solid[i] * 255], i * 4);
-  // The corner is wood without gaps.
-  data.set([128, 0, 0, 255], 0);
-  return { data, side: SIDE };
-}
 
 const BARK: Record<Tree, number> = { spruce: 0x4a392d, pine: 0x7a4c33, larch: 0x5b4636, birch: 0xd5d0c6 };
 /** The color of needles or twigs, deep inside and at the tips. */
@@ -144,10 +30,13 @@ class Builder {
   private readonly color: number[] = [];
   private readonly uv: number[] = [];
 
+  /** `flat` is how much each branch is lit by itself. */
+  constructor(private readonly flat = 0.35) {}
+
   private corner(p: THREE.Vector3, face: THREE.Vector3, c: THREE.Color, u: number, v: number): void {
     this.position.push(p.x, p.y, p.z);
     // Rounded light, as if the whole tree was one soft cone. Single needles would only sparkle.
-    const n = new THREE.Vector3(p.x, 0, p.z).normalize().multiplyScalar(0.8).add(new THREE.Vector3(0, 0.55, 0)).addScaledVector(face, 0.35).normalize();
+    const n = new THREE.Vector3(p.x, 0, p.z).normalize().multiplyScalar(0.8).add(new THREE.Vector3(0, 0.55, 0)).addScaledVector(face, this.flat).normalize();
     this.normal.push(n.x, n.y, n.z);
     this.color.push(c.r, c.g, c.b);
     this.uv.push(u, v);
@@ -215,15 +104,15 @@ const v = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(
 /** A slim spruce with layers of drooping branches. With fewer of them, each one is larger. */
 export function spruce(tiers: number, branches: number, shape = 0): THREE.BufferGeometry {
   const random = seeded(200 + shape * 7);
-  const tree = new Builder();
   const fine = tiers >= 12;
+  const tree = new Builder(fine ? 0.9 : 0.35);
   tree.tube(v(0, -0.02, 0), v(0, 0.36, 0), 0.0085, 0.0015, fine ? 6 : 3, BARK.spruce);
   // Slim, usual, or with a broad skirt.
   const [girth, belly] = [[0.094, 0.85], [0.08, 0.7], [0.108, 1.05]][shape];
   const reach = (f: number) => girth * (1 - f) ** belly + 0.007;
   // Dark between the branches, so that nobody looks through the tree.
   const inside = new THREE.Color(LEAF.spruce[0]).multiplyScalar(0.75);
-  tree.tube(v(0, 0.05, 0), v(0, 0.29, 0), girth * 0.36, 0, fine ? 7 : 4, inside);
+  tree.tube(v(0, 0.05, 0), v(0, 0.29, 0), girth * (fine ? 0.2 : 0.36), 0, fine ? 7 : 4, inside);
   for (let tier = 0; tier < tiers; tier++) {
     const f = tier / tiers;
     const count = Math.max(3, Math.round(branches * (1 - f * 0.4)));
@@ -235,7 +124,7 @@ export function spruce(tiers: number, branches: number, shape = 0): THREE.Buffer
       // Old branches hang, young ones at the top reach for the light.
       const [rise, sag] = [0.05 + f * 0.75, 0.75 - f * 0.45];
       const wide = Math.max(long * (fine ? 0.82 : 1.25), ((Math.PI * 2 * reach(f)) / count) * (fine ? 0.9 : 1.15));
-      tree.branch('spruce', v(0, y, 0), angle, long, wide, s => rise * s - sag * s * s, { steps: tiers > 5 ? 2 : 1, fold: fine ? 0.16 : 0, spin: fine ? 0 : (i % 2 ? 1 : -1) * (0.35 + own * 0.5), dim: 0.85 + own * 0.35 });
+      tree.branch('spruce', v(0, y, 0), angle, long, wide, s => rise * s - sag * s * s, { steps: fine ? 3 : tiers > 5 ? 2 : 1, fold: fine ? 0.12 : 0, spin: (i % 2 ? 1 : -1) * (fine ? own * 0.6 : 0.35 + own * 0.5), dim: 0.7 + own * 0.6 });
     }
   }
   tree.branch('spruce', v(0, 0.37, 0), shape, 0.018, 0.02, s => s * 2.6, { steps: 1 });
@@ -309,7 +198,7 @@ export function fir(kind: Tree, detail: Detail, shape = 0): THREE.BufferGeometry
   if (kind === 'pine') return pine(detail, shape);
   if (kind === 'larch') return larch(detail, shape);
   if (kind === 'birch') return birch(detail, shape);
-  return detail === 'near' ? spruce(21, 11, shape) : detail === 'middle' ? spruce(9, 11, shape) : spruce(5, 8, shape);
+  return detail === 'near' ? spruce(23, 10, shape) : detail === 'middle' ? spruce(9, 11, shape) : spruce(5, 8, shape);
 }
 
 /** A grove for whole woods far away, with `many` trees within 14 m of its middle. `tiers` rows of branches each make a ragged skirt; with only one it is a plain cone. */
@@ -344,22 +233,28 @@ export function grove(kind: Tree, many: number, tiers: number): THREE.BufferGeom
 /** x: a clock in seconds, y: how strong the wind is, 0 to 1. */
 export const breeze = { value: new THREE.Vector2(0, 0.2) };
 
-let picture: THREE.DataTexture | null = null;
-function branchPicture(): THREE.DataTexture {
-  if (picture) return picture;
-  const { data, side } = leaves();
-  picture = new THREE.DataTexture(data, side, side);
-  picture.magFilter = THREE.LinearFilter;
-  picture.minFilter = THREE.LinearMipmapLinearFilter;
-  picture.generateMipmaps = true;
-  picture.anisotropy = 4;
+/**
+ * One branch of each kind, growing from left to right, photographed by tools/make-branches.mjs. Red: how light it is.
+ * Green: where snow lies on it. Blue: how much of it is wood. Alpha: where there is anything at all.
+ */
+const picture = new THREE.Texture();
+picture.magFilter = THREE.LinearFilter;
+picture.minFilter = THREE.LinearMipmapLinearFilter;
+picture.anisotropy = 4;
+picture.flipY = false;
+// Or what is next to a needle would darken it.
+picture.premultiplyAlpha = true;
+export async function loadBranches(): Promise<void> {
+  const image = new Image();
+  image.src = new URL('./branches.webp', import.meta.url).href;
+  await image.decode();
+  picture.image = image;
   picture.needsUpdate = true;
-  return picture;
 }
 
 /** Branches with gaps between them, snow lying on top, and a little movement in the wind. */
 export function foliage(): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, map: branchPicture(), alphaTest: 0.42 });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, map: picture, alphaTest: 0.42 });
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { breeze, near });
     shader.vertexShader = `uniform vec2 breeze;\nuniform vec4 near;\n${shader.vertexShader}`.replace(
@@ -377,10 +272,11 @@ export function foliage(): THREE.MeshStandardMaterial {
         transformed.y += sin(breeze.x * 2.3 + own + position.x * 40.0 + position.z * 31.0) * out_ * 0.035 * breeze.y;
       }`,
     );
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = `float laden = 0.0;\nfloat lump = 1.0;\n${shader.fragmentShader}`
       .replace(
         '#include <map_fragment>',
         `vec4 leaf = texture2D(map, vMapUv);
+        leaf.rgb /= max(leaf.a, 0.02);
         // Far away gaps and needles melt into one. Without this the trees would get thinner.
         float level = 0.5 * log2(max(dot(dFdx(vMapUv), dFdx(vMapUv)), dot(dFdy(vMapUv), dFdy(vMapUv))) * ${(SIDE * SIDE).toFixed(1)} + 1e-6);
         diffuseColor.a = leaf.a * (1.0 + max(level, 0.0) * 0.32);`,
@@ -391,8 +287,11 @@ export function foliage(): THREE.MeshStandardMaterial {
         bool wood = vMapUv.x + vMapUv.y < 0.0001;
         if (wood) diffuseColor.a = 1.0;
         else {
-          diffuseColor.rgb *= 0.35 + leaf.r * 1.45;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.935, 0.98), smoothstep(0.12, 0.6, leaf.g) * mix(0.96, 0.45, smoothstep(0.0, 0.25, vGrain.y - cameraPosition.y)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.13, 0.085), leaf.b * 0.75) * (0.16 + leaf.r * 2.4);
+          laden = smoothstep(0.15, 0.65, leaf.g);
+          lump = 0.62 + leaf.r * 0.5;
+          // Someone skiing sees it lie on top of the branches only, see grain.ts.
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.935, 0.98) * lump, (1.0 - cap.z) * laden * mix(0.88, 0.45, smoothstep(0.0, 0.25, vGrain.y - cameraPosition.y)));
         }`,
       )
       // Both sides of a branch are lit like the tree as a whole.

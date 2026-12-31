@@ -4,6 +4,7 @@ import { Loop } from '../../shared/loop';
 import { BUILDINGS } from './data/buildings';
 import { LIFTS } from './data/lifts';
 import { loadBodies } from './people/bodies';
+import { NORDIC } from './people/gear';
 import { profit } from './sim/business';
 import { along } from './sim/slope';
 import { WEEKS_IN_WINTER } from './data/money';
@@ -64,6 +65,7 @@ import { mark, Solids } from './view/solids';
 import { TrailViews } from './view/trails';
 import { dispose, nightGlow, SCALE } from './view/world';
 import { cap } from './view/grain';
+import { loadBranches } from './view/trees';
 import { finished, Ride, rideWorld, startOf } from './sim/ride';
 import { place, RidePanel } from './ui/ride';
 import { CourseView } from './view/course';
@@ -299,6 +301,7 @@ class Session {
     this.closeUp(true);
     this.trail.closeUp(true);
     this.trail.board = gear === 'board';
+    this.trail.long = skis?.length ?? (gear === 'nordic' ? NORDIC : gear === 'board' ? 1.58 : 1.72);
     this.marks.show(null, null);
     this.use.update(false, 0);
     root.classList.remove('pointing');
@@ -1479,7 +1482,7 @@ function say(text: string): void {
 }
 
 async function open(): Promise<void> {
-  const [place] = await Promise.all([fetchPlace(readMountain(storage)), loadBodies()]);
+  const [place] = await Promise.all([fetchPlace(readMountain(storage)), loadBodies(), loadBranches()]);
   let stage: Stage;
   try {
     stage = createStage(canvas, place.terrain, place.mountain.village, place.mountain.id, readGraphics(storage));

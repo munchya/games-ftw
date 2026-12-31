@@ -240,7 +240,9 @@ const PAINT = `
     float bent = exp(-pow((p.y - knee.y) / .07, 2.)) * hips + exp(-pow((up - 1.) / .16, 2.)) * arm;
     h += close_ * ridge(vec3(p.x * 16., p.y * 46., p.z * 16.) + noise3(p * 12.) * 2.) * (.0004 + .0012 * bent);
     h -= (line(p.y - q.x * .25 + .03, .0012) + line(up - .02, .008) * arm) * .0007;
-    rough = .3 + .06 * worn;
+    // Tightly knitted: it only shines where the light grazes it.
+    if (close_ > 0.) h += close_ * (sin(p.y * 1500.) * sin(atan(p.x, p.z) * 190.) * .00004 + (noise3(p * 90.) - .5) * .00035);
+    rough = .5 + .1 * worn;
   } else if (stuff == ${STUFF.raceGloves}) {
     float cuff = 1. - smoothstep(1.02, 1.025, low), strap = line(low - 1.075, .045);
     diffuseColor.rgb = mix(main_, vec3(.02), max(cuff, strap)); h += strap * .0016;

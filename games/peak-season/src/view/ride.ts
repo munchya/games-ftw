@@ -481,8 +481,8 @@ export class RideView {
 const POINTS = 24_000;
 /** Meters between two points of a track. */
 const STEP = 0.45;
-/** And from the feet back to the tails of the skis. */
-const BEHIND = 0.7;
+/** Meters from the feet back to where the tracks begin, just behind the tails: a bit less than half of a ski is behind the boot. */
+export const behind = (long: number): number => ((0.463 * long * LIFE) / SCALE) + 0.05;
 
 /** The player's own tracks. They stay until new snow covers them or a groomer passes. */
 export class TrailView {
@@ -493,12 +493,16 @@ export class TrailView {
   private readonly marks = new Float32Array(POINTS * 6);
   /** Whether the tracks are those of a snowboard. */
   board = false;
+  /** Meters that the skis are long. */
+  long = 1.72;
   /** How much the last bit was cut with the edge, and with which one. */
   private edge = 0;
   private flip = false;
   private close = false;
   private used = 0;
   private last: { x: number; z: number; at: { x: number; z: number } } | null = null;
+  /** Whether the newest point still moves along with the skis, until it is far enough from the one before. */
+  private loose = false;
   private fresh = 0;
   private covered = 0;
 
@@ -526,24 +530,28 @@ export class TrailView {
   pause(): void {
     if (this.last) this.point(this.last.at, 0, 1, 0, 0);
     this.last = null;
+    this.loose = false;
   }
 
   /** `aside` is how far the skis are from the line of travel, in meters to the left. Where tracks are already, they leave less: `depth` is 0 to 1. */
   draw(ride: Ride, aside = 0, depth = 1): void {
     if (ride.air || ride.fallen > 0) return this.pause();
-    if (this.last && Math.hypot(ride.x - this.last.x, ride.z - this.last.z) < STEP) return;
+    const far = !this.last || Math.hypot(ride.x - this.last.x, ride.z - this.last.z) >= STEP;
+    if (this.loose && this.used > 0) this.used--;
     // Along the way they went, not where the skis point.
     const way = ride.speed > 2 ? Math.atan2(ride.vx, ride.vz) : ride.heading;
     const [fx, fz] = [Math.sin(way), Math.cos(way)];
     const { onSlope, soft } = ride.ground;
     // They begin behind the skis, not below them.
-    const at = { x: ride.x + fz * aside - fx * BEHIND, z: ride.z - fx * aside - fz * BEHIND };
+    const back = behind(this.long);
+    const at = { x: ride.x + fz * aside - fx * back, z: ride.z - fx * aside - fz * back };
     // Which way they turn decides which side of the track is the deep one.
     const edge = Math.min(1, Math.abs(ride.edge) * 1.1 + ride.skid * 0.05);
     this.flip = ride.edge > 0.05 ? true : ride.edge < -0.05 ? false : this.flip;
     this.edge = edge;
     if (!this.last) this.point(at, fx, fz, 0, onSlope);
-    this.last = { x: ride.x, z: ride.z, at };
+    this.last = far ? { x: ride.x, z: ride.z, at } : { ...this.last!, at };
+    this.loose = !far;
     this.point(at, fx, fz, (0.75 + soft * 0.2) * depth, onSlope, 1 + soft * 0.35 + Math.min(0.8, ride.skid * 0.12));
   }
 

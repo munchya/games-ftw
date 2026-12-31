@@ -7,7 +7,7 @@ import { everyone as bodies } from './people';
 
 const file = readFileSync(new URL('../src/people/people.bin', import.meta.url));
 const NAMES: BodyName[] = ['woman', 'man'];
-const DETAILS: [Detail, number][] = [['you', 60_000], ['near', 7_000], ['middle', 2_500], ['map', 900]];
+const DETAILS: [Detail, number][] = [['you', 70_000], ['near', 7_000], ['middle', 2_500], ['map', 900]];
 const triangles = (g: BufferGeometry) => g.index!.count / 3;
 const heights = (body: BodyName, garment: Garment, detail: Detail) => {
   const { position } = bodies.shape(body, garment, detail).attributes;
@@ -15,7 +15,7 @@ const heights = (body: BodyName, garment: Garment, detail: Detail) => {
 };
 
 describe('The bodies of everyone', () => {
-  it('are small enough to download', () => expect(file.length).toBeLessThan(1_600_000));
+  it('are small enough to download', () => expect(file.length).toBeLessThan(2_000_000));
 
   it.each(DETAILS)('leave room for equipment when looked at as %s', (detail, most) => {
     for (const body of NAMES) {

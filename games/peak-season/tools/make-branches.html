@@ -1,0 +1,230 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Branches</title>
+<style>body { background: #456 } canvas { width: 900px }</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+<script type="module">
+// One branch of each kind, growing from left to right, as src/view/trees.ts reads them. Red: how light it is. Green: where snow lies.
+// Blue: how much it is wood instead of needles. Alpha: where there is anything at all.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const CELL = 1024;
+let seed = 37;
+const random = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
+const image = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+const sheet = (w = CELL, h = w) => { const c = new OffscreenCanvas(w, h); return [c, c.getContext('2d', { willReadFrequently: true })]; };
+const smooth = (a, b, v) => { const f = Math.min(1, Math.max(0, (v - a) / (b - a))); return f * f * (3 - 2 * f); };
+
+/** The twigs of the fir's picture without what is around them. Where each one is, and where it grows from, in parts of 800. */
+const TWIGS = [
+  [244, 318, 516, 622, 387, 619], [506, 360, 768, 666, 631, 663], [521, 31, 752, 297, 647, 294], [150, 34, 346, 251, 245, 248],
+  [396, 205, 507, 321, 433, 318], [308, 228, 372, 307, 345, 303], [428, 76, 473, 185, 447, 182],
+];
+async function firTwigs() {
+  const at = '/raw/fir_sapling_medium/textures/fir_sapling_medium_twigs_';
+  const [diff, alpha] = await Promise.all([image(`${at}diff_2k.jpg`), image(`${at}alpha_2k.png`)]);
+  const [c, x] = sheet(2048);
+  x.drawImage(diff, 0, 0, 2048, 2048);
+  const colors = x.getImageData(0, 0, 2048, 2048);
+  x.drawImage(alpha, 0, 0, 2048, 2048);
+  const solid = x.getImageData(0, 0, 2048, 2048);
+  for (let i = 0; i < colors.data.length; i += 4) colors.data[i + 3] = solid.data[i];
+  x.putImageData(colors, 0, 0);
+  const k = 2048 / 800;
+  return TWIGS.map(([l, t, r, b, bx, by]) => ({ c, l: l * k, t: t * k, w: (r - l) * k, h: (b - t) * k, x: (bx - l) * k, y: (by - t) * k }));
+}
+/** The shoots of a young pine from the side: the ends of its branches are tufts just like this. */
+async function pineTwigs() {
+  const { scene } = await new GLTFLoader().loadAsync('/raw/pine_sapling_small/pine_sapling_small.gltf');
+  const alpha = await new THREE.TextureLoader().loadAsync('/raw/pine_sapling_small/textures/pine_sapling_small_twig_alpha_2k.png');
+  alpha.flipY = false;
+  scene.traverse(o => {
+    if (!o.isMesh) return;
+    const twig = o.material.name.includes('twig');
+    o.material = new THREE.MeshBasicMaterial({ map: o.material.map, side: THREE.DoubleSide, ...(twig && { alphaMap: alpha, alphaTest: 0.35 }) });
+  });
+  const SIZE = 1200;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setSize(SIZE, SIZE, false);
+  renderer.setClearColor(0, 0);
+  const tufts = [];
+  for (const name of ['pine_sapling_small_a', 'pine_sapling_small_b', 'pine_sapling_small_c']) {
+    const one = scene.getObjectByName(name);
+    scene.children.forEach(o => (o.visible = o === one));
+    const box = new THREE.Box3().setFromObject(one);
+    const HIGH = 0.3;
+    // The leader stands above everything else.
+    const point = new THREE.Vector3();
+    const middle = new THREE.Vector3();
+    let many = 0;
+    one.traverse(o => { const p = o.geometry?.attributes.position; for (let i = 0; p && i < p.count; i += 7) { point.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); if (point.y > box.max.y - 0.08) { middle.add(point); many++; } } });
+    middle.divideScalar(many);
+    for (const turn of [0, 1.2, 2.4]) {
+      const camera = new THREE.OrthographicCamera(-HIGH / 2, HIGH / 2, HIGH / 2, -HIGH / 2, 0.01, 0.6);
+      const y = box.max.y - HIGH / 2 + 0.01;
+      camera.position.set(middle.x + Math.sin(turn) * 0.3, y, middle.z + Math.cos(turn) * 0.3);
+      camera.lookAt(middle.x, y, middle.z);
+      renderer.render(scene, camera);
+      const [c, x] = sheet(SIZE);
+      x.drawImage(renderer.domElement, 0, 0);
+      tufts.push({ c, l: 0, t: 0, w: SIZE, h: SIZE, x: SIZE / 2, y: SIZE * 0.97 });
+    }
+  }
+  return tufts;
+}
+
+/** Draws one twig so that it grows from a spot (0 to 1) at an angle, `long` parts of the picture. */
+function stamp(x, twig, px, py, angle, long, bright, flip) {
+  const k = (long * CELL) / twig.y;
+  x.save();
+  x.translate(px * CELL, py * CELL);
+  x.rotate(angle + Math.PI / 2);
+  x.scale(k * flip, k);
+  x.filter = `brightness(${bright})`;
+  x.drawImage(twig.c, twig.l, twig.t, twig.w, twig.h, -twig.x, -twig.y, twig.w, twig.h);
+  x.restore();
+}
+const wood = (x, x0, y0, x1, y1, wide, tone) => { x.strokeStyle = tone; x.lineWidth = wide; x.lineCap = 'round'; x.beginPath(); x.moveTo(x0 * CELL, y0 * CELL); x.lineTo(x1 * CELL, y1 * CELL); x.stroke(); };
+
+/** Where snow can lie: along the wood. */
+const bedOn = () => { const [c, x] = sheet(); return { c, along: (x0, y0, x1, y1, wide) => wood(x, x0, y0, x1, y1, wide, '#fff') }; };
+function spruce(twigs) {
+  const [c, x] = sheet();
+  const bed = bedOn();
+  bed.along(0.12, 0.5, 0.93, 0.5, 34);
+  wood(x, 0, 0.5, 0.9, 0.5, 13, '#4b3b2b');
+  // Those below first and darker, so that there is depth between them.
+  for (const [layer, bright] of [[0, 0.55], [1, 1.05]]) {
+    for (let i = 0; i < 9; i++) {
+      const f = 0.03 + ((i + layer * 0.5) / 9) * 0.78;
+      for (const s of [-1, 1]) {
+        const long = (0.44 * Math.min(1, 0.7 + f * 1.4) * (1 - f) ** 0.85 + 0.05) * (0.78 + random() * 0.34);
+        const angle = s * (0.98 - f * 0.35 + (random() - 0.5) * 0.24);
+        const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+        wood(x, f, 0.5, f + cos * long * 0.6, 0.5 + sin * long * 0.6, 5, '#4a3a2a');
+        if (layer && random() < 0.8) for (let k = 0.1 + random() * 0.2; k < 0.95; k += 0.16) if (random() < 0.72) bed.along(f + cos * long * k, 0.5 + sin * long * k, f + cos * long * (k + 0.1), 0.5 + sin * long * (k + 0.1), 14 + random() * 44);
+        // Side branches carry twigs along them, too.
+        const steps = Math.max(1, Math.round(long / 0.12));
+        for (let k = 0; k < steps; k++) {
+          const at = k / steps;
+          const twig = twigs[Math.floor(random() * (layer ? 5 : 4))];
+          stamp(x, twig, f + cos * long * at, 0.5 + sin * long * at, angle + (random() - 0.5) * 0.4 - s * 0.1 * at, Math.min(long * (1 - at) + 0.04, 0.165), bright * (0.85 + at * 0.2 + random() * 0.12), random() < 0.5 ? -1 : 1);
+        }
+      }
+    }
+  }
+  stamp(x, twigs[0], 0.78, 0.5, 0, 0.2, 1.15, 1);
+  return { c, bed: bed.c };
+}
+function pine(twigs) {
+  const [c, x] = sheet();
+  const bed = bedOn();
+  wood(x, 0, 0.5, 0.72, 0.5, 15, '#6a4a34');
+  const ends = Array.from({ length: 13 }, (_, i) => {
+    const [f, s, long] = [0.16 + (i / 13) * 0.56, i % 2 ? 1 : -1, 0.08 + random() * 0.2];
+    const a = s * (0.5 + random() * 0.55);
+    return { f, a, x: f + Math.cos(a) * long, y: 0.5 + Math.sin(a) * long };
+  });
+  ends.push({ f: 0.7, a: 0, x: 0.72, y: 0.5 });
+  for (const e of ends) {
+    wood(x, e.f, 0.5, e.x, e.y, 7, '#6a4a34');
+    bed.along(e.x, e.y, e.x + Math.cos(e.a) * 0.05, e.y + Math.sin(e.a) * 0.05, 50);
+  }
+  for (const bright of [0.66, 1.15]) for (const e of ends) stamp(x, twigs[Math.floor(random() * twigs.length)], e.x - Math.cos(e.a) * 0.06, e.y - Math.sin(e.a) * 0.06, e.a + (random() - 0.5) * 0.7, 0.2 + random() * 0.06, bright * (0.9 + random() * 0.2), random() < 0.5 ? -1 : 1);
+  return { c, bed: bed.c };
+}
+/** Bare wood that forks again and again. */
+function bare(kind) {
+  const [c, x] = sheet();
+  const gray = v => { const n = Math.round(v * 255); return `rgb(${n},${n},${n})`; };
+  const fork = (px, py, angle, long, wide) => {
+    if (long < 0.022) return;
+    const [ex, ey] = [px + Math.cos(angle) * long, py + Math.sin(angle) * long];
+    const light = 0.34 + random() * 0.4;
+    wood(x, px, py, ex, ey, wide * 2, gray(light * 0.6));
+    wood(x, px, py - 0.0005 * wide, ex, ey - 0.0005 * wide, wide * 1.1, gray(light));
+    // Larches have a small knob every few centimeters.
+    if (kind === 'larch') for (let i = 0; i < 4; i++) { const f = random(); x.fillStyle = gray(0.5 + random() * 0.35); x.beginPath(); x.arc((px + (ex - px) * f) * CELL, (py + (ey - py) * f) * CELL, 2.2, 0, 7); x.fill(); }
+    fork(ex, ey, angle + (random() - 0.5) * 0.35, long * 0.78, wide * 0.8);
+    fork(ex, ey, angle + (random() < 0.5 ? -1 : 1) * (0.4 + random() * 0.45), long * 0.68, wide * 0.65);
+    if (random() < 0.6) fork((px + ex) / 2, (py + ey) / 2, angle + (random() < 0.5 ? -1 : 1) * (0.5 + random() * 0.4), long * 0.55, wide * 0.55);
+  };
+  if (kind === 'larch') {
+    wood(x, 0, 0.5, 0.9, 0.5, 9, gray(0.4));
+    for (let i = 0; i < 22; i++) fork(0.04 + (i / 22) * 0.84, 0.5, (i % 2 ? 1 : -1) * (0.75 + random() * 0.4), 0.15 * (1 - (i / 22) * 0.6), 2.2);
+  } else {
+    for (let i = 0; i < 3; i++) fork(0, 0.5, (i - 1) * 0.22, 0.24, 4.6);
+    for (let i = 0; i < 9; i++) fork(0.14 + i * 0.07, 0.5 + (random() - 0.5) * 0.16, (i % 2 ? 1 : -1) * (0.3 + random() * 0.4), 0.15, 2.4);
+  }
+  return { c };
+}
+
+/** Turns a photograph into the four numbers, and lets snow lie where many twigs carry it. */
+function pack({ c, bed }, much, plain) {
+  const x = c.getContext('2d', { willReadFrequently: true });
+  const { data } = x.getImageData(0, 0, CELL, CELL);
+  const blurred = r => { const [, b] = sheet(); b.filter = `blur(${r}px)`; b.drawImage(c, 0, 0); return b.getImageData(0, 0, CELL, CELL).data; };
+  const near = blurred(3);
+  const [, b] = sheet();
+  b.filter = 'blur(9px)';
+  if (bed) b.drawImage(bed, 0, 0);
+  const beds = b.getImageData(0, 0, CELL, CELL).data;
+  /** Lumps of all sizes. */
+  const lumps = (() => {
+    const [, b] = sheet();
+    for (const [step, part] of [[64, 1], [26, 0.5], [9, 0.36]]) {
+      const n = Math.ceil(CELL / step) + 2, [small, s] = sheet(n), d = s.createImageData(n, n);
+      for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = random() * 255; d.data[i + 3] = 255; }
+      s.putImageData(d, 0, 0);
+      b.globalAlpha = part; b.imageSmoothingQuality = 'high';
+      b.drawImage(small, -random() * step, -random() * step, n * step, n * step);
+    }
+    return b.getImageData(0, 0, CELL, CELL).data;
+  })();
+  const out = new ImageData(CELL, CELL);
+  for (let i = 0; i < data.length; i += 4) {
+    const p = (i / 4) % CELL, q = Math.floor(i / 4 / CELL);
+    // Nothing may reach the edge, or it would show on the part next to it.
+    const inside = Math.min(p, 0 + CELL - 1 - p + 0, q, CELL - 1 - q) < (p < 8 ? 0 : 6) || q < 6 || q > CELL - 7 ? 0 : 1;
+    const [r, g, b] = [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255];
+    const lum = r * 0.3 + g * 0.6 + b * 0.1;
+    const load = much * (beds[i + 3] / 255) * smooth(0.05, 0.4, near[i + 3] / 255);
+    // Bright needles are those on top, which stick out of it.
+    const depth = load * (0.25 + (lumps[i] / 255) * 1.15) - (data[i + 3] / 255) * smooth(0.2, 0.5, lum) * 0.3;
+    const snow = smooth(0.34, 0.6, depth);
+    const solid = Math.max(data[i + 3] / 255, snow) * inside;
+    // Snow is lit, too: thick lumps are bright, and where it gets thin it is gray.
+    const light = Math.min(1, plain ? lum : lum * 1.55 + 0.02);
+    out.data[i] = 255 * (light + (0.3 + 0.5 * smooth(0.4, 0.85, depth) - light) * snow);
+    out.data[i + 1] = 255 * snow;
+    out.data[i + 2] = plain ? 0 : 255 * smooth(-0.02, 0.16, (r - g) / Math.max(r, g, 0.05));
+    out.data[i + 3] = 255 * solid;
+  }
+  x.putImageData(out, 0, 0);
+  return c;
+}
+
+const [fir, tuft] = await Promise.all([firTwigs(), pineTwigs()]);
+const all = document.createElement('canvas');
+all.width = all.height = CELL * 2;
+const x = all.getContext('2d');
+[pack(spruce(fir), 0.95), pack(pine(tuft), 0.85), pack(bare('larch'), 0.2, true), pack(bare('birch'), 0.2, true)].forEach((c, i) => x.drawImage(c, (i & 1) * CELL, (i >> 1) * CELL));
+// The corner is wood without gaps.
+x.fillStyle = 'rgb(128,0,0)';
+x.fillRect(0, 0, 4, 4);
+document.body.append(all);
+// The same as it will look, to check it.
+const seen = document.createElement('canvas');
+seen.width = seen.height = CELL * 2;
+const look = x.getImageData(0, 0, CELL * 2, CELL * 2);
+for (let i = 0; i < look.data.length; i += 4) {
+  const [light, snow, brown] = [look.data[i] / 255, look.data[i + 1] / 255, look.data[i + 2] / 255];
+  [[95, 125], [135, 100], [75, 70]].forEach(([leaf, bark], k) => (look.data[i + k] = (leaf + (bark - leaf) * brown) * light * 2 * (1 - snow) + [232, 240, 250][k] * snow));
+}
+seen.getContext('2d').putImageData(look, 0, 0);
+document.body.append(seen);
+const picture = await new Promise(ok => all.toBlob(ok, 'image/webp', 0.86));
+await fetch('/', { method: 'POST', body: picture });
+document.title = 'done';
+</script>

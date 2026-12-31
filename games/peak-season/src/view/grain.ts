@@ -57,7 +57,12 @@ const CAPS = {
     // Someone skiing sees dark woods: wind and sun took the snow, except what lies on top of the branches.
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.78, 0.74), cap.z);
     float lying = mix(smoothstep(0.12, 0.42, vTop + ragged * 0.55) * cap.x * 0.95, smoothstep(0.62, 0.92, vTop + ragged * 0.9) * (0.3 + cap.x * 0.45), cap.z);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), lying);`,
+    vec3 white = vec3(0.93, 0.96, 1.0);
+    #ifdef LADEN
+      lying = mix(lying, laden * smoothstep(0.0, 0.55, vTop + ragged * 0.5) * (0.7 + cap.x * 0.3), cap.z);
+      white *= mix(1.0, lump, cap.z);
+    #endif
+    diffuseColor.rgb = mix(diffuseColor.rgb, white, lying);`,
   stone: `
     float broad = texture2D(grainMap, (vGrain.xz + vGrain.y * 0.7) * 5.0).r - 0.5, ragged = texture2D(grainMap, vGrain.xz * 21.0 + vGrain.y * 9.0).g - 0.5;
     diffuseColor.rgb *= 1.0 + broad * 0.7;
@@ -252,7 +257,7 @@ export function grained<M extends THREE.MeshStandardMaterial | THREE.MeshLambert
     const varying = `varying vec3 vGrain;\n${caps ? 'varying float vTop;\n' : ''}`;
     shader.vertexShader = `${varying}${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${place}\n${top}`);
     const code = (look === 'snow' ? SNOWY : THING).replaceAll('GRAIN_PATCH', patch.toFixed(2)).replaceAll('GRAIN_AMOUNT', amount.toFixed(2));
-    shader.fragmentShader = `${name === 'trail' ? '#define TRAIL\n' : name === 'race' ? '#define RACE\n' : ''}uniform vec4 clouds;\n${look === 'snow' ? 'uniform vec4 near;\nuniform vec4 sunlight;\nfloat snowHeight = 0.0;\nvec2 ribSlant = vec2(0.0);\nfloat glitter = 0.0;\nfloat bareRock = 0.0;\nfloat icy = 0.0;\n' : ''}${caps ? 'uniform vec3 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `${name === 'foliage' ? '#define LADEN\n' : name === 'trail' ? '#define TRAIL\n' : name === 'race' ? '#define RACE\n' : ''}uniform vec4 clouds;\n${look === 'snow' ? 'uniform vec4 near;\nuniform vec4 sunlight;\nfloat snowHeight = 0.0;\nvec2 ribSlant = vec2(0.0);\nfloat glitter = 0.0;\nfloat bareRock = 0.0;\nfloat icy = 0.0;\n' : ''}${caps ? 'uniform vec3 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
       '#include <alphamap_fragment>',
       `{\n vec3 untouched = diffuseColor.rgb;\n${code}\n diffuseColor.rgb = mix(untouched, diffuseColor.rgb, ${where});\n}\n${look === 'snow' ? `{${CLOSE_UP}\n}` : ''}${caps ? `{${CAPS[caps]}\n}` : ''}\n${still || look === 'snow' ? SHADE : ''}\n#include <alphamap_fragment>`,
     );
