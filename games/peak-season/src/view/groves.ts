@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { seeded } from '../../../shared/random';
 import type { Point, Terrain } from '../sim/terrain';
-import { grove, thickWoods, type Tree } from './trees';
+import { portraitMaterial, portraits, type Stand } from './portraits';
+import { OWN, type Tree } from './trees';
 import { SCALE } from './world';
 
 /** Meters between two groves, how far their trees reach, and how many there are in one. */
@@ -10,11 +11,18 @@ const WIDE = 13;
 const MANY = 6;
 /** Meters past the edge of the map that still have woods. */
 const PAST = 900;
-/** Meters along one block of woods, and units to its middle within which its trees have branches. */
-const BLOCK = 640;
-const BRANCHES = 6.5;
+/** Meters along one block of woods. */
+const BLOCK = 900;
 
-const material = thickWoods();
+const material = portraitMaterial(OWN.from, OWN.to);
+/** Trees of a grove, around its middle. */
+const stand = (many: number): Stand[] => {
+  const random = seeded(700 + many);
+  return Array.from({ length: many }, (_, i) => {
+    const [a, out] = [i * 2.4 + random(), many > 1 ? 0.03 + Math.sqrt((i + 0.3) / many) * 0.115 : 0];
+    return { x: Math.cos(a) * out, z: Math.sin(a) * out, size: 0.32 + random() * 0.24 };
+  });
+};
 
 interface Place extends Point {
   turn: number;
@@ -24,13 +32,13 @@ interface Place extends Point {
 
 /**
  * All woods of a mountain as someone skiing sees them from far away. Trees next to them are planted one by one; these are
- * groves of the simplest trees, so that the slopes across the valley are really covered.
+ * groves of pictures, so that the slopes across the valley are really covered.
  */
 export class Groves {
   readonly group = new THREE.Group();
   /** Worked out for the first ride. */
   private spots: Place[] | null = null;
-  private blocks: { mesh: THREE.InstancedMesh; middle: THREE.Vector3; fine: THREE.BufferGeometry; plain: THREE.BufferGeometry }[] = [];
+  private blocks: THREE.InstancedMesh[] = [];
   private readonly shapes = new Map<string, THREE.BufferGeometry>();
 
   constructor(
@@ -92,32 +100,26 @@ export class Groves {
     }
     const shade = new THREE.Color();
     for (const { all, kind, many } of blocks.values()) {
-      const [fine, plain] = [this.shape(kind, many, 4), this.shape(kind, many, 1)];
-      const mesh = new THREE.InstancedMesh(plain, material, all.length);
+      const mesh = new THREE.InstancedMesh(this.shape(kind, many), material, all.length);
       all.forEach((matrix, i) => {
         mesh.setMatrixAt(i, matrix);
-        mesh.setColorAt(i, shade.setHSL(0.25 + Math.sin(i * 3.1) * 0.1, 0.14, 0.86 + Math.sin(i * 5.3) * 0.12));
+        mesh.setColorAt(i, shade.setHSL(0.2 + Math.sin(i * 3.1) * 0.1, 0.16, 0.84 + Math.sin(i * 5.3) * 0.12));
       });
       mesh.computeBoundingSphere();
       // Blocks are small enough to be left out as a whole.
       mesh.userData.whole = true;
-      this.blocks.push({ mesh, middle: mesh.boundingSphere!.center, fine, plain });
+      this.blocks.push(mesh);
       this.group.add(mesh);
     }
   }
 
-  private shape(kind: Tree, many: number, tiers: number): THREE.BufferGeometry {
-    const key = `${kind} ${many} ${tiers}`;
-    return this.shapes.get(key) ?? this.shapes.set(key, grove(kind, many, tiers)).get(key)!;
-  }
-
-  /** Branches only where they can be seen. */
-  showDetail(camera: THREE.Vector3): void {
-    for (const { mesh, middle, fine, plain } of this.blocks) mesh.geometry = camera.distanceTo(middle) < BRANCHES ? fine : plain;
+  private shape(kind: Tree, many: number): THREE.BufferGeometry {
+    const key = `${kind} ${many}`;
+    return this.shapes.get(key) ?? this.shapes.set(key, portraits(kind, stand(many))).get(key)!;
   }
 
   private clear(): void {
-    for (const { mesh } of this.blocks) {
+    for (const mesh of this.blocks) {
       mesh.removeFromParent();
       mesh.dispose();
     }

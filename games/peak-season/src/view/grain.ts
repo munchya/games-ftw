@@ -240,14 +240,14 @@ export function grained<M extends THREE.MeshStandardMaterial | THREE.MeshLambert
     shader.uniforms.clouds = clouds;
     shader.uniforms.cap = cap;
     if (look === 'snow') Object.assign(shader.uniforms, { near, sunlight });
-    const place = still
+    const place = name === 'portrait' ? 'vGrain = transformed;' : still
       ? `vec4 grainAt = vec4(transformed, 1.0);
          #ifdef USE_INSTANCING
            grainAt = instanceMatrix * grainAt;
          #endif
          vGrain = (modelMatrix * grainAt).xyz;`
       : 'vGrain = transformed;';
-    const top = caps
+    const top = name === 'portrait' ? 'vTop = 0.9;' : caps
       ? `mat3 turnTop = mat3(modelMatrix);
          #ifdef USE_INSTANCING
            turnTop = turnTop * mat3(instanceMatrix);
@@ -257,7 +257,7 @@ export function grained<M extends THREE.MeshStandardMaterial | THREE.MeshLambert
     const varying = `varying vec3 vGrain;\n${caps ? 'varying float vTop;\n' : ''}`;
     shader.vertexShader = `${varying}${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${place}\n${top}`);
     const code = (look === 'snow' ? SNOWY : THING).replaceAll('GRAIN_PATCH', patch.toFixed(2)).replaceAll('GRAIN_AMOUNT', amount.toFixed(2));
-    shader.fragmentShader = `${name === 'foliage' ? '#define LADEN\n' : name === 'trail' ? '#define TRAIL\n' : name === 'race' ? '#define RACE\n' : ''}uniform vec4 clouds;\n${look === 'snow' ? 'uniform vec4 near;\nuniform vec4 sunlight;\nfloat snowHeight = 0.0;\nvec2 ribSlant = vec2(0.0);\nfloat glitter = 0.0;\nfloat bareRock = 0.0;\nfloat icy = 0.0;\n' : ''}${caps ? 'uniform vec3 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `${name === 'foliage' || name === 'portrait' ? '#define LADEN\n' : name === 'trail' ? '#define TRAIL\n' : name === 'race' ? '#define RACE\n' : ''}uniform vec4 clouds;\n${look === 'snow' ? 'uniform vec4 near;\nuniform vec4 sunlight;\nfloat snowHeight = 0.0;\nvec2 ribSlant = vec2(0.0);\nfloat glitter = 0.0;\nfloat bareRock = 0.0;\nfloat icy = 0.0;\n' : ''}${caps ? 'uniform vec3 cap;\nvarying float vTop;\n' : ''}${SHARED}\n${shader.fragmentShader}`.replace(
       '#include <alphamap_fragment>',
       `{\n vec3 untouched = diffuseColor.rgb;\n${code}\n diffuseColor.rgb = mix(untouched, diffuseColor.rgb, ${where});\n}\n${look === 'snow' ? `{${CLOSE_UP}\n}` : ''}${caps ? `{${CAPS[caps]}\n}` : ''}\n${still || look === 'snow' ? SHADE : ''}\n#include <alphamap_fragment>`,
     );

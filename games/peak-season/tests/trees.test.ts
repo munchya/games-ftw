@@ -1,6 +1,7 @@
 import type { BufferGeometry } from 'three';
 import { expect, it } from 'vitest';
-import { fir, FORESTS, grove, spruce, type Tree } from '../src/view/trees';
+import { portraits } from '../src/view/portraits';
+import { fir, FORESTS, spruce, type Tree } from '../src/view/trees';
 
 const triangles = (g: BufferGeometry): number => (g.index ? g.index.count : g.attributes.position.count) / 3;
 const kinds: Tree[] = ['spruce', 'pine', 'larch', 'birch'];
@@ -40,14 +41,28 @@ it('covers the dark inside of a spruce with branches, also seen from the side', 
     expect(branches / inside, `${detail} ${shape}`).toBeGreaterThan(7);
   }
 });
-it('makes a forest from groves for far away, whose trees are as tall as the others', () => {
+it('draws far away trees as pictures of two triangles, as tall as the others', () => {
   for (const kind of kinds) {
-    expect(triangles(grove(kind, 6, 1))).toBeLessThanOrEqual(30);
-    expect(triangles(grove(kind, 6, 4))).toBeLessThanOrEqual(200);
-    const g = grove(kind, 6, 4);
-    g.computeBoundingBox();
-    expect(g.boundingBox!.max.y).toBeGreaterThan(0.12);
-    expect(g.boundingBox!.max.y).toBeLessThan(0.25);
+    const g = portraits(kind, [{ x: 0, z: 0, size: 1 }, { x: 0.3, z: 0, size: 0.5 }]);
+    expect(triangles(g)).toBe(4);
+    const { corner } = g.attributes;
+    const tops = Array.from({ length: corner.count }, (_, i) => corner.getY(i));
+    expect(Math.max(...tops.slice(0, 4))).toBeCloseTo(0.456);
+    expect(Math.max(...tops.slice(4))).toBeCloseTo(0.228);
+    // Taller than the tree itself, or its tip would be cut off.
+    for (const shape of [0, 1, 2]) {
+      const tree = fir(kind, 'near', shape);
+      tree.computeBoundingBox();
+      expect(tree.boundingBox!.max.y, `${kind} ${shape}`).toBeLessThan(0.456);
+      expect(Math.max(tree.boundingBox!.max.x, -tree.boundingBox!.min.x), `${kind} ${shape}`).toBeLessThan(0.146);
+    }
+  }
+});
+it('never hides a grove of pictures whose trees can still be seen', () => {
+  const { center, radius } = portraits('spruce', [{ x: 0.3, z: 0, size: 1 }, { x: -0.1, z: 0.2, size: 0.7 }]).boundingSphere!;
+  for (const [x, z, size] of [[0.3, 0, 1], [-0.1, 0.2, 0.7]]) for (const side of [-0.146, 0.146]) for (const y of [-0.03, 0.45]) {
+    expect(Math.hypot(x + side * size - center.x, y * size - center.y, z - center.z)).toBeLessThan(radius);
+    expect(Math.hypot(x - center.x, y * size - center.y, z + side * size - center.z)).toBeLessThan(radius);
   }
 });
 it('still makes a spruce of any size', () => expect(triangles(spruce(3, 4))).toBeLessThan(triangles(spruce(11, 11))));

@@ -12,6 +12,7 @@ import { type Cleared, Clearing } from './clearing';
 import { paintGround } from './paint';
 import { type Stem, Thicket, TRUNK } from './thicket';
 import { Groves } from './groves';
+import { portraitMaterial, portraits } from './portraits';
 import { breeze, fir, foliage, FORESTS } from './trees';
 import { TownView } from './town';
 import { grained } from './grain';
@@ -125,6 +126,7 @@ function boulder(sort: number): THREE.BufferGeometry {
 const stony = grained(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), { name: 'stony', look: 'thing', still: true, amount: 1.5, caps: 'stone' });
 /** Trees, which turn white after snowfall and green when it thaws. */
 const needles = foliage();
+const pictures = portraitMaterial();
 
 /** Meters along one square of forest, and units to its middle within which its trees are detailed. */
 const SQUARE = 700;
@@ -271,8 +273,9 @@ export class MountainView {
       terrain,
       ground,
       needles,
+      pictures,
       p => !this.cleared.has(p),
-      forests.flatMap(({ kind, part }) => [0, 1, 2].map(shape => ({ fine: keep(fir(kind, 'near', shape)), rest: keep(fir(kind, 'middle', shape)), far: keep(fir(kind, 'map', shape)), part: part / 3 }))),
+      forests.flatMap(({ kind, part }) => [0, 1, 2].map(shape => ({ fine: keep(fir(kind, 'near', shape)), rest: keep(fir(kind, 'middle', shape)), far: keep(portraits(kind, [{ x: 0, z: 0, size: 1 }], shape)), shade: keep(fir(kind, 'map', shape)), part: part / 3 }))),
     );
     this.groves = new Groves(terrain, forests, p => (ground.houseNear(p, 12) || ground.roadNear(p, 11) || ground.streamNear(p, 7) ? 0 : forest(p.x, p.z)), land);
     floor.receiveShadow = true;
@@ -528,7 +531,7 @@ export class MountainView {
 
   /** Detailed trees only where they can be seen as such. */
   showDetail(camera: THREE.Vector3): void {
-    if (this.scale !== 1) return this.groves.showDetail(camera);
+    if (this.scale !== 1) return;
     for (const { mesh, middle, looks } of this.woods) mesh.geometry = camera.distanceTo(middle) < DETAILED ? looks.close : looks.far;
   }
 

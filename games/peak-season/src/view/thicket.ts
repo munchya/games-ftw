@@ -7,7 +7,7 @@ import { SCALE } from './world';
 const GAP = 12.5;
 const REACH = 260;
 const FINE = 55;
-/** Beyond this they are as simple as on the map. */
+/** Beyond this they are pictures of trees. */
 const PLAIN = 125;
 /** Meters to move before it is planted again. */
 const AGAIN = 9;
@@ -24,11 +24,12 @@ export interface Stem extends Point {
   luck: number;
 }
 
-/** One sort of tree, as it looks from close by and farther away, and how much of the forest it makes. */
+/** One sort of tree, as it looks from close by and farther away, and how much of the forest it makes. `far` is its picture, and `shade` the shape that casts the shadow of that. */
 export interface Sort {
   fine: THREE.BufferGeometry;
   rest: THREE.BufferGeometry;
   far: THREE.BufferGeometry;
+  shade: THREE.BufferGeometry;
   part: number;
 }
 
@@ -37,27 +38,38 @@ export class Thicket {
   readonly group = new THREE.Group();
   private readonly known = new Map<number, Stem | null>();
   private readonly young = new Map<number, Stem | null>();
-  private readonly sorts: { fine: THREE.InstancedMesh; rest: THREE.InstancedMesh; far: THREE.InstancedMesh; until: number }[];
+  private readonly sorts: { fine: THREE.InstancedMesh; rest: THREE.InstancedMesh; far: THREE.InstancedMesh; shade: THREE.InstancedMesh; until: number }[];
   private at: Point | null = null;
 
   constructor(
     private readonly terrain: Terrain,
     private readonly land: Land,
     material: THREE.Material,
+    pictures: THREE.Material,
     private readonly free: (p: Point) => boolean,
     sorts: Sort[],
   ) {
-    const mesh = (shape: THREE.BufferGeometry) => {
-      const mesh = new THREE.InstancedMesh(shape, material, MOST);
-      mesh.castShadow = mesh.receiveShadow = true;
+    const mesh = (shape: THREE.BufferGeometry, flat = false) => {
+      const mesh = new THREE.InstancedMesh(shape, flat ? pictures : material, MOST);
+      mesh.castShadow = mesh.receiveShadow = !flat;
       mesh.frustumCulled = false;
       mesh.count = 0;
       mesh.setColorAt(0, new THREE.Color(1, 1, 1));
       this.group.add(mesh);
       return mesh;
     };
+    /** Only its shadow is seen. */
+    const unseen = (mesh: THREE.InstancedMesh) => {
+      let count = 0;
+      mesh.onBeforeRender = () => {
+        count = mesh.count;
+        mesh.count = 0;
+      };
+      mesh.onAfterRender = () => void (mesh.count = count);
+      return mesh;
+    };
     let until = 0;
-    this.sorts = sorts.map(({ fine, rest, far, part }) => ({ fine: mesh(fine), rest: mesh(rest), far: mesh(far), until: (until += part) }));
+    this.sorts = sorts.map(({ fine, rest, far, shade, part }) => ({ fine: mesh(fine), rest: mesh(rest), far: mesh(far, true), shade: unseen(mesh(shade)), until: (until += part) }));
     this.group.visible = false;
   }
 
@@ -117,19 +129,20 @@ export class Thicket {
     if (this.at && Math.hypot(at.x - this.at.x, at.z - this.at.z) < AGAIN) return;
     this.at = { x: at.x, z: at.z };
     const { sorts, terrain } = this;
-    for (const { fine, rest, far } of sorts) fine.count = rest.count = far.count = 0;
+    for (const { fine, rest, far, shade } of sorts) fine.count = rest.count = far.count = shade.count = 0;
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
-    const shade = new THREE.Color();
+    const tone = new THREE.Color();
     const plant = ({ x, z, size, turn: angle, luck }: Stem, away: number) => {
       const sort = sorts.find(s => luck < s.until) ?? sorts[0];
-      const mesh = away < FINE ? sort.fine : away < PLAIN ? sort.rest : sort.far;
-      if (mesh.count >= MOST) return;
-      const i = mesh.count++;
       const wide = size * (0.9 + Math.sin(angle * 7) * 0.14);
-      mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE), turn.setFromAxisAngle(up, angle), new THREE.Vector3(wide, size, wide)));
-      mesh.setColorAt(i, shade.setHSL(0.2 + Math.sin(angle * 3) * 0.1, 0.16, 0.86 + Math.sin(angle * 5) * 0.1));
+      for (const mesh of away < FINE ? [sort.fine] : away < PLAIN ? [sort.rest] : [sort.far, sort.shade]) {
+        if (mesh.count >= MOST) return;
+        const i = mesh.count++;
+        mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(x * SCALE, terrain.height(x, z) * SCALE, z * SCALE), turn.setFromAxisAngle(up, angle), new THREE.Vector3(wide, size, wide)));
+        mesh.setColorAt(i, tone.setHSL(0.2 + Math.sin(angle * 3) * 0.1, 0.16, 0.86 + Math.sin(angle * 5) * 0.1));
+      }
     };
     const [col, row, reach] = [Math.floor(at.x / GAP), Math.floor(at.z / GAP), Math.ceil(REACH / GAP)];
     for (let dz = -reach; dz <= reach; dz++) {
@@ -142,7 +155,7 @@ export class Thicket {
       }
     }
     for (const stem of others(at, REACH)) plant(stem, Math.hypot(stem.x - at.x, stem.z - at.z));
-    for (const mesh of sorts.flatMap(s => [s.fine, s.rest, s.far])) {
+    for (const mesh of sorts.flatMap(s => [s.fine, s.rest, s.far, s.shade])) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor!.needsUpdate = true;
     }
@@ -163,10 +176,11 @@ export class Thicket {
   }
 
   dispose(): void {
-    for (const { fine, rest, far } of this.sorts) {
+    for (const { fine, rest, far, shade } of this.sorts) {
       fine.dispose();
       rest.dispose();
       far.dispose();
+      shade.dispose();
     }
   }
 }

@@ -21,7 +21,7 @@ const PART: Record<Tree, number> = { spruce: 0, pine: 1, larch: 2, birch: 3 };
 
 const BARK: Record<Tree, number> = { spruce: 0x4a392d, pine: 0x7a4c33, larch: 0x5b4636, birch: 0xd5d0c6 };
 /** The color of needles or twigs, deep inside and at the tips. */
-const LEAF: Record<Tree, [number, number]> = { spruce: [0x1a3023, 0x4b6748], pine: [0x2a4a30, 0x64854f], larch: [0x5f4a35, 0x93754e], birch: [0x7a6c62, 0xa99c92] };
+export const LEAF: Record<Tree, [number, number]> = { spruce: [0x1a3023, 0x4b6748], pine: [0x2a4a30, 0x64854f], larch: [0x5f4a35, 0x93754e], birch: [0x7a6c62, 0xa99c92] };
 
 /** Collects triangles with everything the shader needs. */
 class Builder {
@@ -201,35 +201,6 @@ export function fir(kind: Tree, detail: Detail, shape = 0): THREE.BufferGeometry
   return detail === 'near' ? spruce(23, 10, shape) : detail === 'middle' ? spruce(9, 11, shape) : spruce(5, 8, shape);
 }
 
-/** A grove for whole woods far away, with `many` trees within 14 m of its middle. `tiers` rows of branches each make a ragged skirt; with only one it is a plain cone. */
-export function grove(kind: Tree, many: number, tiers: number): THREE.BufferGeometry {
-  const random = seeded(700 + many);
-  const tree = new Builder();
-  const [deep, tip] = LEAF[kind].map(c => new THREE.Color(c));
-  const snow = new THREE.Color(0xe4ecf5);
-  const slim = kind === 'larch' || kind === 'birch' ? 0.8 : 1;
-  const wood: [number, number] = [0, 0];
-  const sides = tiers > 1 ? 7 : 4;
-  for (let i = 0; i < many; i++) {
-    const [a, out] = [i * 2.4 + random(), many > 1 ? 0.03 + Math.sqrt((i + 0.3) / many) * 0.115 : 0];
-    const [x, z, size, own] = [Math.cos(a) * out, Math.sin(a) * out, 0.34 + random() * 0.2, random()];
-    const at = (y: number, r: number, turn: number) => v(x + Math.cos(turn) * r * size * slim, y * size, z + Math.sin(turn) * r * size * slim);
-    for (let tier = 0; tier < tiers; tier++) {
-      const f = tier / tiers;
-      const [low, high] = [0.03 + f * 0.36, tiers > 1 ? Math.min(0.41, 0.03 + f * 0.36 + 0.5 / tiers) : 0.41];
-      const wide = 0.1 * (1 - f) ** 0.8 + 0.008;
-      for (let k = 0; k < sides; k++) {
-        // Every other tip hangs lower and reaches farther, so the outline is as ragged as real branches.
-        const tipAt = (n: number) => at(low - (n % 2 ? 0.02 : 0), wide * (n % 2 ? 1.12 : 0.74), ((n % sides) / sides) * Math.PI * 2 + tier * 1.3 + own * 6);
-        const needles = deep.clone().lerp(tip, 0.25 + random() * 0.45);
-        // Snow lies out on the branches; close to the trunk it is dark.
-        const [p, q] = [0, 1].map(() => needles.clone().lerp(snow, tiers > 1 ? random() * 0.5 : 0.2));
-        tree.triangle([at(high, 0, 0), tipAt(k + 1), tipAt(k)], [deep.clone().multiplyScalar(0.8), p, q], [wood, wood, wood]);
-      }
-    }
-  }
-  return tree.build();
-}
 /** x: a clock in seconds, y: how strong the wind is, 0 to 1. */
 export const breeze = { value: new THREE.Vector2(0, 0.2) };
 
@@ -237,24 +208,24 @@ export const breeze = { value: new THREE.Vector2(0, 0.2) };
  * One branch of each kind, growing from left to right, photographed by tools/make-branches.mjs. Red: how light it is.
  * Green: where snow lies on it. Blue: how much of it is wood. Alpha: where there is anything at all.
  */
-const picture = new THREE.Texture();
-picture.magFilter = THREE.LinearFilter;
-picture.minFilter = THREE.LinearMipmapLinearFilter;
-picture.anisotropy = 4;
-picture.flipY = false;
+export const branches = new THREE.Texture();
+branches.magFilter = THREE.LinearFilter;
+branches.minFilter = THREE.LinearMipmapLinearFilter;
+branches.anisotropy = 4;
+branches.flipY = false;
 // Or what is next to a needle would darken it.
-picture.premultiplyAlpha = true;
+branches.premultiplyAlpha = true;
 export async function loadBranches(): Promise<void> {
   const image = new Image();
   image.src = new URL('./branches.webp', import.meta.url).href;
   await image.decode();
-  picture.image = image;
-  picture.needsUpdate = true;
+  branches.image = image;
+  branches.needsUpdate = true;
 }
 
 /** Branches with gaps between them, snow lying on top, and a little movement in the wind. */
 export function foliage(): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, map: picture, alphaTest: 0.42 });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, map: branches, alphaTest: 0.42 });
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { breeze, near });
     shader.vertexShader = `uniform vec2 breeze;\nuniform vec4 near;\n${shader.vertexShader}`.replace(
@@ -302,18 +273,3 @@ export function foliage(): THREE.MeshStandardMaterial {
 
 /** Units around the camera in which every tree is planted by itself, so that whole groves are left out. */
 export const OWN = { from: 2.35, to: 2.55 };
-/** What groves are made of: nothing one could look through, which makes thousands of them cheap. */
-export function thickWoods(): THREE.MeshLambertMaterial {
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, { near });
-    shader.vertexShader = `uniform vec4 near;\n${shader.vertexShader}`.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-      transformed *= smoothstep(${OWN.from.toFixed(2)}, ${OWN.to.toFixed(2)}, distance(instanceMatrix[3].xz, near.xz));`,
-    );
-    // Both sides are lit like the tree as a whole.
-    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
-  };
-  return grained(material, { name: 'grove', look: 'thing', still: true, amount: 0.5, caps: 'tree' });
-}

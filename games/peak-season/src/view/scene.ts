@@ -5,6 +5,7 @@ import { uphill } from '../sim/ways';
 import { hitGround } from './picking';
 import type { MountainId } from '../data/mountains';
 import { cap, near, sunlight as shining } from './grain';
+import { losePortraits, takePortraits } from './portraits';
 import { Heaven } from './heaven';
 import { type Graphics, Pace, SkyLight } from './light';
 import { Picture } from './picture';
@@ -133,6 +134,8 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   const skylight = new SkyLight(renderer);
   canvas.addEventListener('webglcontextrestored', () => {
     skylight.forget();
+    losePortraits();
+    if (riding) takePortraits(renderer);
     renderer.shadowMap.needsUpdate = true;
   });
   let picture: Picture | null = null;
@@ -323,6 +326,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
         camera.near = 0.006;
         heaven.mesh.visible = true;
         begin();
+        takePortraits(renderer);
         shade(CLOSE_SHADOWS, -0.00004, 0.0016, SUN.far);
         keen.visible = true;
         sun.shadow.autoUpdate = keen.shadow.autoUpdate = false;
