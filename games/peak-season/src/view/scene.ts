@@ -6,14 +6,20 @@ import { hitGround } from './picking';
 import type { MountainId } from '../data/mountains';
 import { near, sunlight as shining } from './grain';
 import { Heaven } from './heaven';
-import { type Graphics, Pace, Picture, SkyLight } from './light';
+import { type Graphics, Pace, SkyLight } from './light';
+import { Picture } from './picture';
+import { Sifter } from './sift';
 import { type Daylight, mist } from './sky';
+import './twosuns';
 import { SCALE } from './world';
 
 const HOME_DISTANCE = 30;
 const FIT_ASPECT = 1.6;
-/** Units to each side that have shadows while skiing. */
+/** Units to each side that have shadows while skiing, and those around the skier that have sharp ones. */
 const CLOSE_SHADOWS = 2.6;
+const SHARP_SHADOWS = 0.17;
+/** How far from the sun the shadows of a ride reach, in units. */
+const SUN = { away: 20, far: 40 };
 
 export interface Stage {
   scene: THREE.Scene;
@@ -30,8 +36,8 @@ export interface Stage {
   refreshShadows(): void;
   resize(width: number, height: number): void;
   render(): void;
-  /** Looks from one place to another instead of over the map, until it gets null. `roll` tilts the picture, `wide` is the angle in degrees. */
-  ride(view: { eye: THREE.Vector3; aim: THREE.Vector3; roll: number; wide: number } | null): void;
+  /** Looks from one place to another instead of over the map, until it gets null. `who` is where the skier stands, `roll` tilts the picture, `wide` is the angle in degrees. */
+  ride(view: { eye: THREE.Vector3; aim: THREE.Vector3; roll: number; wide: number; who?: THREE.Vector3 } | null): void;
   /** The ground under a spot on the screen, in pixels from the top left. */
   groundAt(x: number, y: number): Point | null;
   toScreen(p: THREE.Vector3): { x: number; y: number };
@@ -47,6 +53,8 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   // Transparent, so the page's sky shows behind the mountain.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Asking whether they are right takes a while for each of them, and players can't do anything about it.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
@@ -62,7 +70,15 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   sun.shadow.normalBias = 0.05;
   Object.assign(sun.shadow.camera, { left: -54, right: 54, top: 54, bottom: -54, near: 1, far: 170 });
   const sky = new THREE.HemisphereLight(0xd6e8ff, 0x8fa9d6, 1.5);
-  scene.add(sun, sun.target, sky);
+  // The same sun once more: it adds no light, only the sharp shadows around someone on skis.
+  const keen = new THREE.DirectionalLight(0xffffff, 1);
+  keen.castShadow = true;
+  keen.visible = false;
+  keen.shadow.mapSize.set(2048, 2048);
+  keen.shadow.bias = -0.0000025;
+  keen.shadow.normalBias = 0.00022;
+  Object.assign(keen.shadow.camera, { left: -SHARP_SHADOWS, right: SHARP_SHADOWS, top: SHARP_SHADOWS, bottom: -SHARP_SHADOWS, near: 1, far: SUN.far });
+  scene.add(sun, sun.target, keen, keen.target, sky);
   const [sunlight, moonlight] = [new THREE.Color(0xfff3e0), new THREE.Color(0x9db8ff)];
   const [pink, gold] = [new THREE.Color(0xffb09a), new THREE.Color(0xffab52)];
   const [blueSky, pinkSky, goldSky] = [new THREE.Color(0xd6e8ff), new THREE.Color(0xdcd6ff), new THREE.Color(0xcfd6ff)];
@@ -88,11 +104,15 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   /** Phones and tablets get the simple picture unless somebody wants more. */
   const small = window.matchMedia('(pointer: coarse)').matches;
   let simple = false;
+  /** Too slow for the whole picture: the same without what is added to it at the end. */
+  let plain = false;
+  let ready = false;
   let pace = new Pace(1, false);
   let drawn = 0;
   /** From the start, with what the player chose. */
   const begin = () => {
     simple = graphics === 'simple' || (graphics === 'auto' && small);
+    plain = ready = false;
     pace = new Pace(Math.min(sharpest, simple ? 1.25 : 1.5), graphics === 'auto');
     renderer.setPixelRatio(pace.sharp);
     // The first pictures always take longer.
@@ -104,7 +124,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
     const next = pace.step(now - drawn);
     drawn = now;
     if (next === 'fewer pixels') renderer.setPixelRatio(pace.sharp);
-    if (next === 'simple') simple = true;
+    if (next === 'simple') plain = true;
   };
   const skylight = new SkyLight(renderer);
   canvas.addEventListener('webglcontextrestored', () => {
@@ -115,7 +135,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   const heaven = new Heaven();
   heaven.around(id);
   scene.add(heaven.mesh);
-  let riding: { away: THREE.Vector3 } | null = null;
+  let riding: { away: THREE.Vector3; who: THREE.Vector3 } | null = null;
   /** Close up, one sharp shadow map around the skier is worth more than a coarse one of the whole mountain. */
   const shade = (part: number, bias: number, normal: number, far: number) => {
     Object.assign(sun.shadow.camera, { left: -part, right: part, top: part, bottom: -part, far });
@@ -125,14 +145,29 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   };
   const across = new THREE.Vector3();
   const upward = new THREE.Vector3();
-  const shadowsAround = (at: THREE.Vector3) => {
+  const sifter = new Sifter();
+  /** Puts a sun so that its shadows are around a spot. */
+  const above = (light: THREE.DirectionalLight, at: THREE.Vector3, reach: number) => {
     // In whole steps of the shadow map, or its edges would crawl.
     across.set(0, 1, 0).cross(from).normalize();
     upward.copy(from).cross(across);
-    const step = (CLOSE_SHADOWS * 2) / sun.shadow.mapSize.x;
+    const step = (reach * 2) / light.shadow.mapSize.x;
     const snap = (axis: THREE.Vector3) => Math.round(at.dot(axis) / step) * step;
-    sun.target.position.copy(from).multiplyScalar(at.dot(from)).addScaledVector(across, snap(across)).addScaledVector(upward, snap(upward));
-    sun.position.copy(from).multiplyScalar(20).add(sun.target.position);
+    light.target.position.copy(from).multiplyScalar(at.dot(from)).addScaledVector(across, snap(across)).addScaledVector(upward, snap(upward));
+    light.position.copy(from).multiplyScalar(SUN.away).add(light.target.position);
+    light.updateMatrixWorld();
+    light.target.updateMatrixWorld();
+    light.shadow.updateMatrices(light);
+  };
+  let turns = 0;
+  const shadowsAround = (eye: THREE.Vector3, way: THREE.Vector3) => {
+    above(keen, way.clone().multiplyScalar(0.11).add(eye), SHARP_SHADOWS);
+    keen.shadow.needsUpdate = true;
+    // The large ones take longer, and nobody sees that they are only taken every other time.
+    if (turns++ % 2 === 0) {
+      above(sun, way.clone().multiplyScalar(1.5).add(eye), CLOSE_SHADOWS);
+      sun.shadow.needsUpdate = true;
+    }
     renderer.shadowMap.needsUpdate = true;
   };
   const size = { width: 1, height: 1 };
@@ -262,6 +297,9 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
         near.value.w = 0;
         lamps((lit = true));
         renderer.setPixelRatio(sharpest);
+        keen.visible = false;
+        sun.shadow.autoUpdate = true;
+        sifter.rest();
         shade(54, -0.0006, 0.05, 170);
         light();
         controls.enabled = true;
@@ -273,13 +311,17 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       }
       if (!riding) {
         const away = camera.position.clone().sub(controls.target);
-        riding = { away: away.setLength(Math.min(16, Math.max(7, away.length()))) };
+        riding = { away: away.setLength(Math.min(16, Math.max(7, away.length()))), who: new THREE.Vector3() };
         controls.enabled = false;
         camera.near = 0.006;
         heaven.mesh.visible = true;
         begin();
-        shade(CLOSE_SHADOWS, -0.00025, 0.0016, 40);
+        shade(CLOSE_SHADOWS, -0.00004, 0.0016, SUN.far);
+        keen.visible = true;
+        sun.shadow.autoUpdate = keen.shadow.autoUpdate = false;
+        turns = 0;
       }
+      riding.who.copy(view.who ?? view.aim);
       controls.target.copy(view.aim);
       camera.position.copy(view.eye);
       camera.lookAt(view.aim);
@@ -287,7 +329,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       camera.fov = Math.min(105, view.wide * (camera.aspect < 1 ? 1.25 : 1));
       heaven.mesh.position.copy(camera.position);
       near.value.set(camera.position.x, camera.position.y, camera.position.z, near.value.w);
-      shadowsAround(across.copy(view.aim).sub(view.eye).setY(0).setLength(1.5).add(view.eye).clone());
+      shadowsAround(view.eye, view.aim.clone().sub(view.eye).setY(0).normalize());
       camera.updateProjectionMatrix();
     },
     render() {
@@ -296,8 +338,15 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
         keepOnMap();
       } else keepPace();
       camera.updateMatrixWorld();
-      if (!riding || simple) renderer.render(scene, camera);
-      else (picture ??= new Picture(renderer, scene, camera)).render(size.width, size.height, pace.sharp);
+      if (!riding) return renderer.render(scene, camera);
+      const { who } = riding;
+      sifter.with(scene, camera, [keen.shadow.camera, sun.shadow.camera], () => {
+        if (simple) return renderer.render(scene, camera);
+        picture ??= new Picture(renderer, scene, camera);
+        if (!ready) picture.prepare();
+        ready = true;
+        picture.render(size.width, size.height, pace.sharp, { who, plain });
+      });
     },
     get graphics() {
       return graphics;

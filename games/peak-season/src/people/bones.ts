@@ -6,6 +6,8 @@ type Vec = THREE.Vector3;
 const vec = (x = 0, y = 0, z = 0): Vec => new THREE.Vector3(x, y, z);
 /** The body's own bones, then what they have on their feet and in their hands. */
 export const ALL_BONES: readonly string[] = [...BONES, 'bootR', 'bootL', 'skiR', 'skiL', 'poleR', 'poleL', 'board'];
+/** Where the numbers of each bone start. */
+const ROW: Readonly<Record<string, number>> = Object.fromEntries(ALL_BONES.map((name, i) => [name, i * 12]));
 /** How many numbers one person needs: three rows of four for each bone. */
 export const BONE_NUMBERS = ALL_BONES.length * 12;
 
@@ -48,7 +50,7 @@ const WRIST = 0.64;
 export function writeBones(j: Joints, rest: Readonly<Record<string, Vec>>, into: Float32Array, at: number, long = 1): void {
   const put = (name: string, m: THREE.Matrix4) => {
     const { elements: e } = m;
-    const o = at + ALL_BONES.indexOf(name) * 12;
+    const o = at + ROW[name];
     for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) into[o + row * 4 + col] = e[col * 4 + row];
   };
   const back = (y: number) => j.body.clone().multiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, (Math.min(SPINE, y) / SPINE) * CURL * j.curl));

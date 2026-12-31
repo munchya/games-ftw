@@ -30,5 +30,7 @@ export function puffs(radius: number, color: number, opacity: number, count: num
   };
   const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(radius * 2, radius * 2), material, count);
   mesh.frustumCulled = false;
+  // Each has its number, so none may be left out.
+  mesh.userData.whole = true;
   return mesh;
 }

@@ -5,6 +5,7 @@ import { distance, type Point } from '../sim/terrain';
 import { carAt, NEWCOMERS, roomOf, Townlife } from '../sim/townlife';
 import type { Hovered } from '../ui/peek';
 import { CALM, gather, isClose, LAMPS, REAL, type Spot, spotsOf } from './closeup';
+import { near as eye } from './grain';
 import { car, lamp, MEETING, PROPS } from './houses';
 import { cone, glowing, ICE_LOW, rinkFor, iceHeight, type NightlifeView, pool, stallsOf, tilt } from './nightlife';
 import { People } from './people';
@@ -13,6 +14,8 @@ import { snowbank } from './snowbank';
 import { dispose, SCALE, toy } from './world';
 import { mark } from './solids';
 
+/** Units from which nobody of real size can be seen any more. */
+const SEEN = 7;
 const CAR_COLORS = [0xd8392b, 0x2f7de1, 0xf4f4f4, 0x30343f, 0xe2a72e, 0x7a8b99];
 const NAMED: readonly Meeting['what'][] = ['rink', 'stand', 'market', 'snowman', 'tag'];
 
@@ -149,6 +152,8 @@ export class TownlifeView {
       const pose = life.poseOf(local);
       if (!pose) continue;
       this.out.push(pose);
+      // Farther away someone of real size is less than a dot.
+      if (this.close && Math.hypot(pose.x * SCALE - eye.value.x, pose.z * SCALE - eye.value.z) > SEEN) continue;
       people.add(terrain, gather(pose, gathered), local, time, size);
     }
     people.end();

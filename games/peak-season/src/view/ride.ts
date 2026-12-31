@@ -417,7 +417,7 @@ export class RideView {
   }
 
   /** Behind the skier and a bit above, looking where they go: high enough to see the course over their head. */
-  camera(ride: Ride, seconds: number): { eye: THREE.Vector3; aim: THREE.Vector3; roll: number; wide: number } {
+  camera(ride: Ride, seconds: number): { eye: THREE.Vector3; aim: THREE.Vector3; roll: number; wide: number; who: THREE.Vector3 } {
     const { terrain } = this;
     const { speed } = ride;
     const going = speed > 3 && ride.fallen <= 0 ? Math.atan2(ride.vx, ride.vz) : ride.heading;
@@ -447,7 +447,7 @@ export class RideView {
     const tremble = fast * fast * (ride.air ? 0.2 : 1) * 0.0003 * (1 + ride.ground.bumps);
     const shaken = this.aim.clone().add(new THREE.Vector3(Math.sin(ride.time * 41), Math.sin(ride.time * 53 + 1), Math.sin(ride.time * 47 + 2)).multiplyScalar(tremble));
     this.rush(ride, fast);
-    return { eye: this.eye, aim: shaken, roll: ride.edge * Math.min(1, speed / 22) * (0.08 + press * 0.16), wide: this.wide };
+    return { eye: this.eye, aim: shaken, roll: ride.edge * Math.min(1, speed / 22) * (0.08 + press * 0.16), wide: this.wide, who: new THREE.Vector3(ride.x, feet, ride.z).multiplyScalar(SCALE) };
   }
 
   private rush(ride: Ride, fast: number): void {
