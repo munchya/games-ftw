@@ -1,18 +1,28 @@
 import { DIFFICULTY_IDS } from '../data/difficulty';
 import { COLS, MAP_IDS, MAPS, ROWS } from '../data/maps';
-import { DIFFICULTY_HINTS, DIFFICULTY_NAMES } from '../data/names';
+import { DIFFICULTY_HINTS, DIFFICULTY_NAMES, houseRule } from '../data/names';
 import { WAVES } from '../data/waves';
 import type { Game, Saved } from '../sim/game';
 import { ROUTE_NAMES, trackOf } from '../sim/path';
 import type { Difficulty, MapId } from '../sim/types';
+import { STAR_IDS } from '../data/stars';
 import { type Best, loadBest, type Slot, type Store } from './best';
 import { button, el } from './dom';
+import { ALL_STARS, earned, left, loadProgress, starsOf } from './progress';
 import { loadGame } from './save';
 
 export function bestText(best: Best | null): string {
   if (!best) return 'Best: none yet';
   if (best.cleared > WAVES.length) return `Best: ${best.cleared} waves, endless`;
   return `Best: ${best.cleared} of ${WAVES.length} waves, ${best.lives} cake left`;
+}
+
+/** Three stars, filled as far as earned. */
+function starRow(have: number): HTMLElement {
+  const row = el('span', 'stars', ...STAR_IDS.map((_, i) => el('i', i < have ? 'full' : '', '★')));
+  row.setAttribute('role', 'img');
+  row.setAttribute('aria-label', `${have} of ${STAR_IDS.length} stars`);
+  return row;
 }
 
 function svg(tag: string, attributes: Record<string, string | number>): SVGElement {
@@ -47,6 +57,7 @@ export class Menu {
       play(slot: Slot): void;
       carryOn(saved: Saved): void;
       back(): void;
+      pantry(): void;
     },
   ) {
     this.node.setAttribute('aria-label', 'Menu');
@@ -68,18 +79,27 @@ export class Menu {
     this.node.querySelector<HTMLElement>('.primary')?.focus({ preventScroll: true });
   }
 
+  /** After something else changed what it shows. */
+  refresh(): void {
+    this.draw();
+    this.node.querySelector<HTMLElement>('.pantry-button')?.focus({ preventScroll: true });
+  }
+
   close(): void {
     this.node.hidden = true;
   }
 
   private draw(): void {
+    const progress = loadProgress(this.store);
+    const spare = left(progress);
     const maps = MAP_IDS.map(id => {
       const card = button(
         'map-card',
         () => this.choose({ map: id }, `[data-map='${id}']`),
         drawing(id),
-        el('strong', '', MAPS[id].name),
+        el('strong', '', MAPS[id].name, starRow(starsOf(progress, { map: id, difficulty: this.difficulty }).length)),
         el('span', '', MAPS[id].about),
+        el('span', 'rule', houseRule(MAPS[id])),
         el('span', 'record', bestText(loadBest(this.store, { map: id, difficulty: this.difficulty }))),
       );
       card.dataset.map = id;
@@ -106,10 +126,11 @@ export class Menu {
         'menu-card',
         el('h1', '', 'Midnight Kitchen'),
         el('p', '', 'Bugs are after the cake. Place towers and keep them away.'),
+        el('p', 'stars-left', `★ ${earned(progress)} of ${ALL_STARS}`),
         el('div', 'maps', ...maps),
         el('div', 'levels', ...levels),
         el('p', 'hint', DIFFICULTY_HINTS[this.difficulty]),
-        el('div', 'menu-actions', ...first, start),
+        el('div', 'menu-actions', ...first, start, button('pantry-button', () => this.actions.pantry(), spare > 0 ? `Pantry, ★ ${spare} to spend` : 'Pantry')),
         el('p', 'hint', note),
       ),
     );

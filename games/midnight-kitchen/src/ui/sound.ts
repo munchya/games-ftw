@@ -1,5 +1,6 @@
 import type { GameEvent } from '../sim/game';
-import type { MapId, PowerKind, TowerKind } from '../sim/types';
+import { BOSSES } from '../data/enemies';
+import type { MapId, PowerKind, ShooterKind } from '../sim/types';
 import type { Store } from './best';
 import { Music } from './music';
 
@@ -13,7 +14,7 @@ const KEY = 'games-ftw.midnight-kitchen.sound';
 
 /** Most important first. */
 const PRIORITY: GameEvent['type'][] = [
-  'won', 'lost', 'power', 'unlocked', 'leaked', 'waveStarted', 'waveCleared', 'built', 'upgraded', 'sold', 'webbed', 'healed', 'killed', 'shot',
+  'won', 'lost', 'power', 'unlocked', 'leaked', 'waveStarted', 'waveCleared', 'picked', 'built', 'upgraded', 'sold', 'webbed', 'healed', 'killed', 'shot', 'ground',
 ];
 
 /** The events worth hearing in one frame. */
@@ -120,7 +121,7 @@ export class Sound {
       case 'shot':
         return this.shot(event.shot.kind);
       case 'killed':
-        if (event.enemy === 'boss') return this.tune([392, 523, 659, 784], 0.09);
+        if (BOSSES.has(event.enemy)) return this.tune([392, 523, 659, 784], 0.09);
         this.tone({ from: 520, to: 190, seconds: 0.09, gain: 0.22, wave: 'square' });
         return this.hiss(0.05, 0.16, 2400);
       case 'leaked':
@@ -149,7 +150,15 @@ export class Sound {
         return this.tune([587, 880, 1175], 0.06);
       case 'sold':
         return this.tune([880, 660], 0.06);
+      case 'picked':
+        return this.tune([523, 784, 1047], 0.08);
+      case 'ground':
+        this.hiss(0.16, 0.13, 3800);
+        return this.tone({ from: 240, to: 170, seconds: 0.1, gain: 0.08, wave: 'triangle' });
       case 'hit':
+      case 'offered':
+      case 'patch':
+      case 'split':
       case 'landed':
         return;
     }
@@ -166,7 +175,7 @@ export class Sound {
     return this.tone({ from: 1900, to: 2500, seconds: 0.4, gain: 0.07 });
   }
 
-  private shot(kind: TowerKind): void {
+  private shot(kind: ShooterKind): void {
     switch (kind) {
       case 'arrow':
         return this.tone({ from: 900, to: 420, seconds: 0.05, gain: 0.13, wave: 'triangle' });

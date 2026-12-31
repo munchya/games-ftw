@@ -1,10 +1,13 @@
-import type { AimedPower, Difficulty, EnemyKind, PowerKind, TowerKind, Zone } from '../sim/types';
+import { type StarId, TIDY_LIVES } from './stars';
+import type { AimedPower, Difficulty, EnemyKind, MapData, PowerKind, TowerKind, Zone } from '../sim/types';
 
 export const TOWER_NAMES: Record<TowerKind, string> = {
   arrow: 'Toothpick Launcher',
   cannon: 'Popcorn Popper',
   frost: 'Ice Cube Tray',
   sniper: 'Chili Blowgun',
+  mill: 'Pepper Mill',
+  coffee: 'Coffee Pot',
 };
 
 export const ENEMY_NAMES: Record<EnemyKind, string> = {
@@ -16,6 +19,8 @@ export const ENEMY_NAMES: Record<EnemyKind, string> = {
   snail: 'Snail',
   spider: 'Spider',
   boss: 'Rat',
+  queen: 'Queen Ant',
+  raccoon: 'Raccoon',
 };
 
 export const TOWER_HINTS: Record<TowerKind, string> = {
@@ -23,6 +28,8 @@ export const TOWER_HINTS: Record<TowerKind, string> = {
   cannon: 'Hits every bug close to its target.',
   frost: 'Slows bugs down.',
   sniper: 'Reaches far and pierces beetle shells.',
+  mill: 'Hits every bug close to it at once. Weak against beetles.',
+  coffee: 'Towers around it fire faster. The strongest pot counts.',
 };
 
 export const POWER_NAMES: Record<PowerKind, string> = {
@@ -48,6 +55,8 @@ export const ENEMY_COUNTED: Record<EnemyKind, [string, string]> = {
   snail: ['snail', 'snails'],
   spider: ['spider', 'spiders'],
   boss: ['rat', 'rats'],
+  queen: ['queen ant', 'queen ants'],
+  raccoon: ['raccoon', 'raccoons'],
 };
 
 /** What a zone does; its name comes from the map. */
@@ -69,6 +78,8 @@ export const ENEMY_HINTS: Record<EnemyKind, string> = {
   snail: 'Heals the bugs around it. Stop it first.',
   spider: 'Ties up towers for a few seconds.',
   boss: 'Takes a lot, and five bites of cake.',
+  queen: 'Drops ants as she walks. Ice buys time.',
+  raccoon: 'Ice does nothing to it, and it eats ten bites.',
 };
 
 export const DIFFICULTY_NAMES: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
@@ -81,3 +92,12 @@ export const DIFFICULTY_HINTS: Record<Difficulty, string> = {
 
 export const MELTS = 'Ice would melt here.';
 export const TOO_COLD = 'Too cold for chili here.';
+
+export const STAR_NAMES: Record<StarId, string> = { saved: 'Cake saved', tidy: 'Hardly a crumb', rule: 'House rule' };
+
+/** The rule of a map, for after a colon. */
+export const houseRule = ({ rule }: MapData): string => `House rule: ${rule[0].toLowerCase()}${rule.slice(1)}`;
+
+/** What a star is earned by. */
+export const starHint = (id: StarId, { rule }: MapData, difficulty: Difficulty): string =>
+  ({ saved: 'Clear the last wave', tidy: `Have ${TIDY_LIVES[difficulty]} bites of cake left`, rule })[id];

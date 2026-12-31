@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
-import { TOWER_KINDS } from '../src/data/towers';
+import { SHOOTERS } from '../src/data/towers';
 import { playBot, type Style } from './bot';
 
 const SEEDS = [1, 2, 3, 4, 5];
 const PLANS = [4, 8].flatMap(upgradeFrom => [false, true].map(early => ({ upgradeFrom, early })));
 
 /** Every plan on every seed, with the given share of towers on the left. */
-const games = (left: Style['left']) => PLANS.flatMap(plan => SEEDS.map(seed => playBot(TOWER_KINDS, { ...plan, left }, seed)));
+const games = (left: Style['left']) => PLANS.flatMap(plan => SEEDS.map(seed => playBot(SHOOTERS, { ...plan, left }, seed)));
 const wins = (results: ReturnType<typeof games>) => results.filter(r => r.phase === 'won').length;
 
 const none = games('none');
@@ -33,7 +33,7 @@ test('spreading out beats defending only the middle or only the left', () => {
 });
 
 test('powers help as a last defence, but do not win on their own or save every bite', () => {
-  const helped = PLANS.flatMap(plan => SEEDS.map(seed => playBot(TOWER_KINDS, { ...plan, left: 'half', powersFrom: 3 }, seed)));
+  const helped = PLANS.flatMap(plan => SEEDS.map(seed => playBot(SHOOTERS, { ...plan, left: 'half', powersFrom: 3 }, seed)));
   expect(wins(helped)).toBeGreaterThanOrEqual(wins(half));
   expect(helped.every(r => r.lives < 20)).toBe(true);
   expect(playBot([], { upgradeFrom: 8, early: false, powersFrom: 1 }).cleared).toBeLessThan(5);

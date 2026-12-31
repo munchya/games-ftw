@@ -1,5 +1,7 @@
-export type TowerKind = 'arrow' | 'cannon' | 'frost' | 'sniper';
-export type EnemyKind = 'normal' | 'fast' | 'armored' | 'swarm' | 'moth' | 'snail' | 'spider' | 'boss';
+/** Towers that fire shots at one bug. */
+export type ShooterKind = 'arrow' | 'cannon' | 'frost' | 'sniper';
+export type TowerKind = ShooterKind | 'mill' | 'coffee';
+export type EnemyKind = 'normal' | 'fast' | 'armored' | 'swarm' | 'moth' | 'snail' | 'spider' | 'boss' | 'queen' | 'raccoon';
 
 /** The two trails of a map. */
 export type Route = 'top' | 'bottom';
@@ -28,6 +30,8 @@ export interface MapData {
   cake: Point;
   /** Zones as rectangles of whole tiles, both corners included. */
   zones: { zone: Zone; name: string; from: Point; to: Point }[];
+  /** What to do, or not to do, for the third star. */
+  rule: string;
   /** Bug health multiplier that makes up for an easy or a hard layout. */
   health: number;
 }
@@ -48,6 +52,10 @@ export interface TowerLevel {
   splash?: number;
   slow?: { factor: number; duration: number };
   ignoresArmor?: boolean;
+  /** Hits everything in range at once, without a shot. */
+  pulse?: boolean;
+  /** Does not attack; towers in range reload this many times as fast. */
+  boost?: number;
 }
 
 export interface PowerStats {
@@ -80,6 +88,8 @@ export interface EnemyStats {
   heals?: { share: number; radius: number; every: number };
   /** Ties up a tower near it for a while, every so many seconds. */
   webs?: { range: number; seconds: number; every: number };
+  /** Drops such a bug where it walks, every so many seconds. */
+  brood?: { kind: EnemyKind; every: number };
 }
 
 export interface SpawnGroup {

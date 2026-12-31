@@ -1,3 +1,4 @@
+import { RECIPE_EVERY } from './recipes';
 import { RULES } from './rules';
 import type { EnemyKind, SpawnGroup } from '../sim/types';
 
@@ -10,6 +11,8 @@ const INTERVAL: Record<EnemyKind, number> = {
   snail: 2.5,
   spider: 2.5,
   boss: 1,
+  queen: 1,
+  raccoon: 1,
 };
 const GROUP_GAP = 4;
 
@@ -53,10 +56,16 @@ export function waveAt(number: number): SpawnGroup[] {
   if (number <= WAVES.length) return WAVES[number - 1];
   const beyond = number - WAVES.length;
   const model = WAVES[WAVES.length - REPEATED + ((beyond - 1) % REPEATED)];
-  return model.map(g => ({ ...g, count: Math.min(MOST, Math.ceil(g.count * (1 + beyond * ENDLESS_GROWTH))) }));
+  const bugs = model.map(g => ({ ...g, count: Math.min(MOST, Math.ceil(g.count * (1 + beyond * ENDLESS_GROWTH))) }));
+  if (number % 10 === 5) return [...wave([1, 'queen']), ...bugs];
+  // Instead of the rats; with them it would eat a whole cake.
+  if (number % 10 === 0) return [...wave([1, 'raccoon']), ...bugs.filter(g => g.kind !== 'boss')];
+  return bugs;
 }
 
 /** Enemy health multiplier for a wave, counted from 1. */
 export function hpScale(waveNumber: number): number {
-  return RULES.hpGrowth ** (waveNumber - 1);
+  const { hpGrowth, cookingGrowth, endlessGrowth } = RULES;
+  const cooking = Math.min(waveNumber, WAVES.length);
+  return hpGrowth ** (Math.min(waveNumber, RECIPE_EVERY) - 1) * cookingGrowth ** Math.max(0, cooking - RECIPE_EVERY) * endlessGrowth ** (waveNumber - cooking);
 }

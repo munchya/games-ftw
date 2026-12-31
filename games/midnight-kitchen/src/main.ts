@@ -8,6 +8,8 @@ import type { MapId, Point } from './sim/types';
 import type { Slot } from './ui/best';
 import { Menu } from './ui/menu';
 import { Panel } from './ui/panel';
+import { Pantry } from './ui/pantry';
+import { loadProgress, settle } from './ui/progress';
 import { loadGame, storeGame } from './ui/save';
 import { Sound } from './ui/sound';
 import { Effects } from './view/effects';
@@ -20,9 +22,10 @@ const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 
 const storage = () => window.localStorage;
 /** After these there is something new to save, if the game is between two waves. */
-const WORTH_SAVING = ['waveCleared', 'built', 'upgraded', 'sold', 'power'];
+const WORTH_SAVING = ['waveCleared', 'built', 'upgraded', 'sold', 'power', 'picked'];
 
 function start(kitchen: Kitchen): void {
+  settle(storage);
   const world = new World(kitchen.scene);
   const effects = new Effects(kitchen.scene, kitchen.camera, {
     calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -36,7 +39,7 @@ function start(kitchen: Kitchen): void {
     time += STEP;
   });
   const held = () => loop.paused;
-  const newGame = (slot?: Slot) => new Game(Math.floor(Math.random() * 2 ** 32), { ...slot, held });
+  const newGame = (slot?: Slot) => new Game(Math.floor(Math.random() * 2 ** 32), { ...slot, held, stock: loadProgress(storage).stock });
   let game = newGame();
   /** Whether the player has started `game`, or it is only there to look at. */
   let playing = false;
@@ -62,7 +65,8 @@ function start(kitchen: Kitchen): void {
     menu.open(playing && !game.over ? game : null);
   };
 
-  const panel = new Panel(stage, () => game, loop, sel, sound, kitchen.portraits(), {
+  const portraits = kitchen.portraits();
+  const panel = new Panel(stage, () => game, loop, sel, sound, portraits, {
     restart() {
       storeGame(storage, null);
       enter(newGame({ map: game.track.id, difficulty: game.difficulty }));
@@ -71,6 +75,7 @@ function start(kitchen: Kitchen): void {
       if (game.goOn()) save();
     },
     menu: openMenu,
+    pantry: () => pantry.open(() => panel.drawEnding()),
     resetCamera: kitchen.resetCamera,
     toScreen(tile, height) {
       const p = new Vector3(tile.x, height, tile.y).project(kitchen.camera);
@@ -85,7 +90,9 @@ function start(kitchen: Kitchen): void {
       menu.close();
       loop.paused = false;
     },
+    pantry: () => pantry.open(() => menu.refresh()),
   });
+  const pantry = new Pantry(stage, storage, portraits);
 
   /** The game to draw: behind the menu that is the chosen map, unless the player is in a game there. */
   const visible = (): Game => {
@@ -172,7 +179,7 @@ function start(kitchen: Kitchen): void {
     kitchen.setBites(RULES.startLives - view.lives);
     kitchen.render();
     // After rendering, so the bubble follows this frame's camera.
-    panel.covered = menu.isOpen;
+    panel.covered = menu.isOpen || pantry.isOpen;
     stage.classList.toggle('in-menu', menu.isOpen);
     panel.update();
     requestAnimationFrame(frame);

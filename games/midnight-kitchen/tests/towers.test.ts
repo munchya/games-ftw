@@ -1,6 +1,6 @@
 import { Box3, type Mesh, Vector3 } from 'three';
 import { expect, test } from 'vitest';
-import { TOWER_KINDS } from '../src/data/towers';
+import { SHOOTERS, TOWER_KINDS } from '../src/data/towers';
 import { muzzle, towerRig } from '../src/view/towers';
 
 const all = TOWER_KINDS.flatMap(kind => ([0, 1, 2] as const).map(level => ({ kind, level })));
@@ -20,7 +20,7 @@ test.each(all)('$kind at level $level is tall enough to see and leaves room for 
   expect(size.x).toBeLessThan(1.4);
 });
 
-test.each(all)('$kind at level $level fires from its head, not from beside or above it', ({ kind, level }) => {
+test.each(SHOOTERS.flatMap(kind => ([0, 1, 2] as const).map(level => ({ kind, level }))))('$kind at level $level fires from its head, not from beside or above it', ({ kind, level }) => {
   const { height } = muzzle(kind, level);
   expect(height).toBeGreaterThan(0.5);
   expect(height).toBeLessThan(sizeOf(kind, level).y);

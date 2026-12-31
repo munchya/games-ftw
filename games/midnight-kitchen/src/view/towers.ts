@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { TowerKind } from '../sim/types';
+import type { ShooterKind, TowerKind } from '../sim/types';
 import { bake, ball, cached, FORWARD, iceMaterial, material, outline, type Part, solid, tube, type Vec } from './bake';
 
 /*
@@ -47,12 +47,12 @@ const LEATHER = { color: 0x6b3017, rough: 0.75 };
 const CORD = { color: 0xe6cf9c, rough: 0.9 };
 const paint = (color: number, rough = 0.32) => ({ color, rough, grain: 'paint' as const });
 
-const TONES: Record<TowerKind, number> = { arrow: 0xff2410, cannon: 0xffa414, frost: 0x2aa8ff, sniper: 0x9be23c };
+const TONES: Record<TowerKind, number> = { arrow: 0xff2410, cannon: 0xffa414, frost: 0x2aa8ff, sniper: 0x9be23c, mill: 0xd9c2ff, coffee: 0xff8a4a };
 
 /** Deeper than the lights, as paint has to be to look rich. */
-const BANDS: Record<TowerKind, number> = { arrow: 0xc8201a, cannon: 0xe08a0c, frost: 0x1668cc, sniper: 0x4f9a1e };
+const BANDS: Record<TowerKind, number> = { arrow: 0xc8201a, cannon: 0xe08a0c, frost: 0x1668cc, sniper: 0x4f9a1e, mill: 0x5b4a72, coffee: 0x7a4426 };
 
-const PIVOT: Record<TowerKind, number> = { arrow: 0.66, cannon: 0.42, frost: 0.5, sniper: 0.86 };
+const PIVOT: Record<TowerKind, number> = { arrow: 0.66, cannon: 0.42, frost: 0.5, sniper: 0.86, mill: 0.2, coffee: 0.2 };
 
 /** How much larger than drawn everything above the plinth is, by level. */
 const SIZE: Record<TowerKind, [number, number, number]> = {
@@ -60,19 +60,21 @@ const SIZE: Record<TowerKind, [number, number, number]> = {
   cannon: [1.32, 1.32, 1.32],
   frost: [1.36, 1.36, 1.36],
   sniper: [1.42, 1.42, 1.42],
+  mill: [1.3, 1.36, 1.42],
+  coffee: [1.3, 1.36, 1.42],
 };
 /** The heads are drawn for a plinth this high, and stand on one that high. */
 const DRAWN_TOP = 0.2;
 const TOP = 0.32;
 const raised = (kind: TowerKind, level: Level, y: number) => TOP + (y - DRAWN_TOP) * SIZE[kind][level];
 
-export function muzzle(kind: TowerKind, level: Level): Muzzle {
+export function muzzle(kind: ShooterKind, level: Level): Muzzle {
   const { height, reach, sides } = drawnMuzzle(kind, level);
   const size = SIZE[kind][level];
   return { height: raised(kind, level, height), reach: reach * size, sides: sides.map(side => side * size) };
 }
 
-function drawnMuzzle(kind: TowerKind, level: Level): Muzzle {
+function drawnMuzzle(kind: ShooterKind, level: Level): Muzzle {
   switch (kind) {
     case 'arrow':
       return { height: 0.7, reach: 0.72, sides: level === 2 ? [-0.16, 0.16] : [0] };
@@ -502,11 +504,94 @@ function chiliBlowgun(level: Level): Built {
   ];
 }
 
+/** A turned wooden mill whose head spins as it grinds. Everything stands on y = 0. */
+function pepperMill(level: Level): Built {
+  const metal = [STEEL, BRASS, GOLD][level];
+  const wood = [WOOD, DARK_WOOD, paint(0x3b2a52, 0.25)][level];
+  const body = cached(`mill body ${level}`, () =>
+    bake([
+      { geometry: lathe([[0, 0], [0.27, 0], [0.29, 0.04], [0.26, 0.1], [0.19, 0.2], [0.155, 0.32], [0.17, 0.42], [0.215, 0.48], [0.2, 0.53], [0, 0.53]]), ...wood },
+      { geometry: ring(0.285, 0.02), ...metal, at: [0, 0.045, 0], turn: FLAT },
+      { geometry: ring(0.205, 0.018), ...metal, at: [0, 0.51, 0], turn: FLAT },
+      ...(level > 0 ? [{ geometry: ring(0.16, 0.022), ...metal, at: [0, 0.32, 0], turn: FLAT } as Part] : []),
+      // Holes the pepper comes out of.
+      ...around(12, (a): Part => ({ geometry: ball(0.022), color: 0x120c10, rough: 0.9, at: [Math.sin(a) * 0.235, 0.135, Math.cos(a) * 0.235] })),
+      ...(level === 2 ? around(6, (a): Part => ({ geometry: rounded(0.045, 0.2, 0.03, 0.012), ...GOLD, at: [Math.sin(a) * 0.185, 0.22, Math.cos(a) * 0.185], turn: [0, a, 0] })) : []),
+    ]),
+  );
+  const cap = cached(`mill cap ${level}`, () =>
+    bake([
+      { geometry: lathe([[0, 0], [0.19, 0], [0.225, 0.06], [0.2, 0.15], [0.1, 0.22], [0, 0.235]]), ...wood },
+      { geometry: ball(0.06), ...metal, at: [0, 0.27, 0] },
+      // The crank, which shows that it turns.
+      { geometry: rounded(0.32, 0.03, 0.05, 0.012), ...metal, at: [0.14, 0.245, 0] },
+      { geometry: tube(0.018, 0.018, 0.12, 10), ...metal, at: [0.28, 0.3, 0] },
+      { geometry: ball(0.05), ...paint(0xc81616, 0.25), at: [0.28, 0.37, 0] },
+      ...(level === 2 ? around(8, (a): Part => ({ geometry: ball(0.026), ...GOLD, at: [Math.sin(a) * 0.222, 0.06, Math.cos(a) * 0.222] })) : []),
+    ]),
+  );
+  const corns = cached('mill corns', () => bake(around(7, (a, i): Part => ({ geometry: ball(0.035), color: i % 2 ? 0x2a1d1a : 0x4b332a, rough: 0.9, at: [Math.sin(a) * 0.33, 0.03, Math.cos(a) * 0.33] }))));
+  const top = group('gun', solid('cap', cap));
+  let turned = 0;
+  return [
+    [solid('body', body), solid('corns', corns), top],
+    ({ dt, sinceShot }) => {
+      const grind = kick(sinceShot, 0.02, 0.2);
+      turned += dt * 16 * grind;
+      top.rotation.y = turned;
+      top.position.y = 0.53 - 0.045 * grind;
+    },
+  ];
+}
+
+/** An eight-sided stove pot over a glowing ring, with a lid that rattles. */
+function coffeePot(level: Level): Built {
+  const metal = [STEEL, paint(0xb3261e, 0.22), paint(0x2b2436, 0.2)][level];
+  const trim = [DARK, BRASS, GOLD][level];
+  const eight = (profile: [number, number][]) => lathe(profile, 8).toNonIndexed();
+  const body = cached(`coffee body ${level}`, () =>
+    bake([
+      { geometry: eight([[0, 0.07], [0.26, 0.07], [0.27, 0.12], [0.18, 0.34], [0, 0.34]]), ...metal },
+      { geometry: tube(0.19, 0.19, 0.05, 24), ...trim, at: [0, 0.355, 0] },
+      { geometry: eight([[0, 0.38], [0.175, 0.38], [0.25, 0.68], [0, 0.68]]), ...metal },
+      { geometry: ring(0.243, 0.016, 8), ...trim, at: [0, 0.68, 0], turn: [Math.PI / 2, 0, Math.PI / 8] },
+      // Spout in front, handle behind.
+      { geometry: new THREE.ConeGeometry(0.085, 0.2, 4), ...metal, at: [0, 0.62, 0.24], turn: [2.55, 0, 0] },
+      { geometry: rounded(0.06, 0.05, 0.17, 0.02), ...DARK, at: [0, 0.63, -0.29] },
+      { geometry: rounded(0.06, 0.3, 0.05, 0.02), ...DARK, at: [0, 0.5, -0.36], turn: [0.12, 0, 0] },
+      // Feet, so the ring underneath shows.
+      ...around(4, (a): Part => ({ geometry: rounded(0.05, 0.08, 0.05, 0.012), ...trim, at: [Math.sin(a + 0.785) * 0.22, 0.035, Math.cos(a + 0.785) * 0.22] })),
+      ...(level === 2 ? around(8, (a): Part => ({ geometry: ball(0.022), ...GOLD, at: [Math.sin(a) * 0.268, 0.13, Math.cos(a) * 0.268] })) : []),
+    ]),
+  );
+  const lid = solid('lid', cached(`coffee lid ${level}`, () =>
+    bake([
+      { geometry: eight([[0, 0], [0.24, 0], [0.12, 0.075], [0, 0.085]]), ...metal },
+      { geometry: tube(0.02, 0.03, 0.05, 10), ...trim, at: [0, 0.1, 0] },
+      { geometry: ball(0.045), ...trim, at: [0, 0.145, 0] },
+    ]),
+  ));
+  const coil = lamp(cached('coffee coil', () => ring(0.2, 0.025)), 0xff5a14);
+  coil.mesh.rotation.x = Math.PI / 2;
+  coil.mesh.position.y = 0.035;
+  return [
+    [solid('body', body), lid, coil.mesh],
+    ({ time }) => {
+      const boil = Math.max(0, Math.sin(time * 1.7)) ** 3;
+      lid.position.y = 0.69 + Math.abs(Math.sin(time * 23)) * 0.03 * boil;
+      lid.rotation.z = Math.sin(time * 19) * 0.05 * boil;
+      coil.set(1.6 + Math.sin(time * 4) * 0.4 + level * 0.4);
+    },
+  ];
+}
+
 const BUILDERS: Record<TowerKind, (level: Level) => Built> = {
   arrow: toothpickLauncher,
   cannon: popcornPopper,
   frost: iceCubeTray,
   sniper: chiliBlowgun,
+  mill: pepperMill,
+  coffee: coffeePot,
 };
 
 /** A soft dark patch on the ground, so a tower stands out from the surface it is on. */

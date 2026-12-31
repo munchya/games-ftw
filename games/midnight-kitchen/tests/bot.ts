@@ -1,8 +1,11 @@
 import { COLS, ROWS } from '../src/data/maps';
 import { POWER_KINDS, POWERS } from '../src/data/powers';
+import { EMPTY_STOCK, type Stock } from '../src/data/pantry';
+import { type RecipeId } from '../src/data/recipes';
 import { TOWERS } from '../src/data/towers';
 import { Game, type Phase } from '../src/sim/game';
 import { ROUTE_NAMES, type Track } from '../src/sim/path';
+import type { StarId } from '../src/data/stars';
 import type { Difficulty, MapId, Point, TowerKind } from '../src/sim/types';
 
 export interface Style {
@@ -16,6 +19,13 @@ export interface Style {
   powersFrom?: number;
   map?: MapId;
   difficulty?: Difficulty;
+  stock?: Partial<Stock>;
+  /** Never has more towers than this. */
+  maxTowers?: number;
+  /** The recipe it takes whenever it can, or none at all; otherwise the first on offer. */
+  recipe?: RecipeId | 'none';
+  /** Goes on after a win until it loses, or until this wave. */
+  endlessTo?: number;
 }
 
 type Focus = 'middle' | 'left';
@@ -49,7 +59,7 @@ function bestTile(game: Game, kind: TowerKind, focus: Focus): Point | undefined 
 }
 
 /** Spends gold as soon as it can; returns whether it bought something. */
-function buy(game: Game, kinds: TowerKind[], built: number, { upgradeFrom, left = 'none' }: Style): 'built' | 'upgraded' | null {
+function buy(game: Game, kinds: TowerKind[], built: number, { upgradeFrom, left = 'none', maxTowers = Infinity }: Style): 'built' | 'upgraded' | null {
   if (game.towers.length >= upgradeFrom) {
     const options = game.towers
       .map(t => ({ id: t.id, cost: game.upgradeCost(t.id) }))
@@ -57,6 +67,7 @@ function buy(game: Game, kinds: TowerKind[], built: number, { upgradeFrom, left 
       .sort((a, b) => a.cost - b.cost);
     if (options.length > 0) return game.upgrade(options[0].id) ? 'upgraded' : null;
   }
+  if (game.towers.length >= maxTowers) return null;
   const kind = kinds[built % kinds.length];
   if (game.gold < TOWERS[kind][0].cost) return null;
   // In blocks of one rotation, so every kind of tower gets to both places.
@@ -82,10 +93,20 @@ function usePowers(game: Game, from: number): void {
 }
 
 /** A plain, unclever player. */
-export function playBot(kinds: TowerKind[], style: Style = { upgradeFrom: 8, early: false }, seed = 1): { cleared: number; lives: number; phase: Phase } {
-  const game = new Game(seed, { map: style.map, difficulty: style.difficulty });
+export function playBot(kinds: TowerKind[], style: Style = { upgradeFrom: 8, early: false }, seed = 1): { cleared: number; lives: number; phase: Phase; stars: StarId[] } {
+  const game = new Game(seed, { map: style.map, difficulty: style.difficulty, stock: { ...EMPTY_STOCK, ...style.stock } });
   let built = 0;
-  while (!game.over) {
+  let stars: StarId[] = [];
+  for (;;) {
+    if (game.over) {
+      if (game.phase === 'won') stars = game.stars();
+      if (!style.endlessTo || game.cleared >= style.endlessTo || !game.goOn()) break;
+    }
+    if (style.endlessTo && game.cleared >= style.endlessTo) break;
+    if (game.offer) {
+      if (style.recipe === 'none') game.offer = null;
+      else game.pick(style.recipe && game.offer.includes(style.recipe) ? style.recipe : game.offer[0]);
+    }
     for (let bought = kinds.length > 0 ? buy(game, kinds, built, style) : null; bought; bought = buy(game, kinds, built, style)) {
       if (bought === 'built') built++;
     }
@@ -94,5 +115,5 @@ export function playBot(kinds: TowerKind[], style: Style = { upgradeFrom: 8, ear
     game.step();
     game.drainEvents();
   }
-  return { cleared: game.cleared, lives: game.lives, phase: game.phase };
+  return { cleared: game.cleared, lives: game.lives, phase: game.phase, stars };
 }

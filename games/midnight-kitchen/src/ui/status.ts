@@ -49,7 +49,8 @@ export function waveStatus(game: Game): WaveStatus {
       return {
         title: `${left} ${left === 1 ? 'bug' : 'bugs'} left`,
         detail: `${contents(game.wave)}, ${entrance(game)}`,
-        progress: (size - left) / size,
+        // A queen adds ants to a wave as she goes.
+        progress: Math.max(0, (size - left) / size),
       };
     }
     case 'won':

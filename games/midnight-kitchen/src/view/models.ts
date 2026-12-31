@@ -221,6 +221,50 @@ function rat(): EnemyGeometry {
   };
 }
 
+/** An ant twice as large, with a crown and a great pale belly. */
+function queenAnt(): EnemyGeometry {
+  const c = 0x6b1f3a;
+  return {
+    body: bake([
+      { geometry: ball(0.44), color: 0xe8c9a0, at: [0, 0.52, -0.62], scale: [1, 0.92, 1.35], rough: 0.3 },
+      ...[-0.95, -0.62, -0.3].map((z, i): Part => ({ geometry: new THREE.TorusGeometry([0.36, 0.42, 0.34][i], 0.035, 8, 28), color: c, at: [0, 0.52, z], scale: [1, 0.93, 1] })),
+      { geometry: ball(0.24), color: 0x8a2c4c, at: [0, 0.48, 0.02] },
+      { geometry: ball(0.32), color: c, at: [0, 0.58, 0.44] },
+      ...eyes(0.17, 0.7, 0.63, 0.1),
+      ...feelers(c, 0.5, 0.78, 0.5, 0.5),
+      { geometry: tube(0.17, 0.15, 0.09, 20), color: 0xffc23a, metal: 1, rough: 0.2, at: [0, 0.89, 0.38] },
+      ...Array.from({ length: 6 }, (_, i): Part => ({ geometry: new THREE.ConeGeometry(0.05, 0.15, 4), color: 0xffc23a, metal: 1, rough: 0.2, at: [Math.sin((i / 6) * Math.PI * 2) * 0.14, 0.99, 0.38 + Math.cos((i / 6) * Math.PI * 2) * 0.14] })),
+    ]),
+    ...sixLegs(0x3a1020, 0.68, 0.42, 0.24, 0.07),
+  };
+}
+
+/** Grey, with a mask and a ringed tail held up behind. */
+function raccoon(): EnemyGeometry {
+  const fur = 0x7c7f8c;
+  const dark = 0x23222c;
+  const feet = (corners: [number, number][]) =>
+    bake(corners.map(([x, z]) => ({ geometry: ball(0.17), color: dark, at: [x, 0.11, z] as Vec, scale: [0.85, 0.65, 1.4] as Vec })));
+  return {
+    body: bake([
+      { geometry: ball(0.58), color: fur, at: [0, 0.64, -0.3], scale: [1, 0.95, 1.2] },
+      { geometry: ball(0.4), color: 0xc9c6c0, at: [0, 0.5, 0.05], scale: [1, 0.85, 1.05] },
+      { geometry: ball(0.42), color: 0x9a9daa, at: [0, 0.88, 0.45], scale: [1.12, 0.92, 0.95] },
+      ...[-1, 1].flatMap((side): Part[] => [
+        { geometry: ball(0.17), color: dark, at: [side * 0.21, 0.92, 0.73], turn: [0, 0, side * -0.45], scale: [1.35, 0.85, 0.65] },
+        { geometry: ball(0.17), color: fur, at: [side * 0.32, 1.24, 0.38], scale: [1, 1.15, 0.45] },
+        { geometry: ball(0.1), color: 0xe9dcd0, at: [side * 0.32, 1.24, 0.44], scale: [1, 1.15, 0.35] },
+      ]),
+      { geometry: ball(0.2), color: 0xf2eee6, at: [0, 0.77, 0.79], scale: [1, 0.8, 1.15] },
+      { geometry: ball(0.075), color: 0x14131a, at: [0, 0.83, 1.01] },
+      ...eyes(0.19, 0.96, 0.8, 0.075),
+      ...Array.from({ length: 8 }, (_, i): Part => ({ geometry: ball(0.21 - Math.abs(i - 3) * 0.014), color: i % 2 ? dark : fur, at: [0, 0.66 + i * i * 0.012, -0.98 - i * 0.12], scale: [1, 1, 0.75] })),
+    ]),
+    limbsA: feet([[-0.36, 0.32], [0.4, -0.62]]),
+    limbsB: feet([[0.36, 0.32], [-0.4, -0.62]]),
+  };
+}
+
 const ENEMY_BUILDERS: Record<EnemyKind, () => EnemyGeometry> = {
   normal: ant,
   fast: cockroach,
@@ -230,10 +274,12 @@ const ENEMY_BUILDERS: Record<EnemyKind, () => EnemyGeometry> = {
   snail,
   spider,
   boss: rat,
+  queen: queenAnt,
+  raccoon,
 };
 
 /** Height of the health bar above the counter. */
-export const BAR_HEIGHT: Record<EnemyKind, number> = { normal: 0.85, fast: 0.7, armored: 0.95, swarm: 0.95, moth: 1.05, snail: 1.05, spider: 0.95, boss: 1.65 };
+export const BAR_HEIGHT: Record<EnemyKind, number> = { normal: 0.85, fast: 0.7, armored: 0.95, swarm: 0.95, moth: 1.05, snail: 1.05, spider: 0.95, boss: 1.65, queen: 1.5, raccoon: 1.85 };
 
 /** Bugs that fly instead of walk. */
 export const FLIES: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['swarm', 'moth']);
@@ -248,6 +294,8 @@ const CUBE: Record<EnemyKind, [size: number, height: number]> = {
   snail: [1.05, 0.42],
   spider: [1.05, 0.36],
   boss: [1.6, 0.66],
+  queen: [1.7, 0.6],
+  raccoon: [1.8, 0.75],
 };
 
 /** The cube a frozen bug sits in; hidden until then. */

@@ -7,7 +7,7 @@ import { towerRig } from './towers';
 export type Portraits = Record<TowerKind, [string, string, string]>;
 
 const SIZE = 160;
-const BACKDROPS: Record<TowerKind, number> = { arrow: 0x4a2430, cannon: 0x4d3a1c, frost: 0x1c3a5c, sniper: 0x2c4420 };
+const BACKDROPS: Record<TowerKind, number> = { arrow: 0x4a2430, cannon: 0x4d3a1c, frost: 0x1c3a5c, sniper: 0x2c4420, mill: 0x3a3050, coffee: 0x4a2f20 };
 
 /** Photographs the real models. It borrows the game's canvas, so do this before the first frame. */
 export function portraits(renderer: THREE.WebGLRenderer): Portraits {

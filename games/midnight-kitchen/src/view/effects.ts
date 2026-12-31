@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BOSSES } from '../data/enemies';
 import { POWERS } from '../data/powers';
 import type { GameEvent, Shot } from '../sim/game';
 import type { AimedPower, EnemyKind, Point, TowerKind } from '../sim/types';
@@ -53,8 +54,10 @@ const BUG_COLORS: Record<EnemyKind, number> = {
   snail: 0xe06a9c,
   spider: 0x5a4a80,
   boss: 0xb9bdc9,
+  queen: 0xa8385c,
+  raccoon: 0x7c7f8c,
 };
-const TOWER_COLORS: Record<TowerKind, number> = { arrow: 0xff6a4a, cannon: 0xffc23a, frost: 0x6fd0ff, sniper: 0xb4f04a };
+const TOWER_COLORS: Record<TowerKind, number> = { arrow: 0xff6a4a, cannon: 0xffc23a, frost: 0x6fd0ff, sniper: 0xb4f04a, mill: 0xc9a8ff, coffee: 0xff9a4a };
 const CRUMB = 0xffd58a;
 const SPRINKLES = [0xff5fae, 0x5fd4ff, 0xffe14f, 0x8cf06a];
 
@@ -64,6 +67,7 @@ const EMBER = hdr(0xe02404, 0.9);
 const FROST = hdr(0x3aa8ff, 1.9);
 const PALE = hdr(0x9adcff, 1.5);
 const STEAM = new THREE.Color(0.82, 0.84, 0.9);
+const PEPPER = new THREE.Color(0.3, 0.24, 0.22);
 const SMOKE = new THREE.Color(0.2, 0.17, 0.18);
 
 /** Bright at the edge and fading inward, like a wave running out. */
@@ -224,6 +228,15 @@ export class Effects {
         case 'landed':
           this.landShot(event.shot);
           break;
+        case 'ground':
+          this.pepper(event.at, event.radius, event.level);
+          break;
+        case 'patch':
+          this.fire(event.at, event.radius, event.seconds);
+          break;
+        case 'split':
+          this.splinter(event.from, event.at);
+          break;
         case 'killed':
           this.kill(event.at, event.enemy, event.amount);
           break;
@@ -250,7 +263,7 @@ export class Effects {
           break;
         case 'power':
           if (event.power === 'rush') for (const at of event.towers) this.sugarRush(at);
-          else this.power(event.power, event.at);
+          else this.power(event.power, event.at, event.radius);
           break;
       }
     }
@@ -465,6 +478,48 @@ export class Effects {
     return { object, start, arc: 0, land, also };
   }
 
+  /** A cloud of pepper that rolls out to the mill's reach. */
+  private pepper(at: Point, radius: number, level: number): void {
+    const middle = spot(at, 0.35);
+    this.ring(middle, hdr(0xcbb4ff, 0.5 + level * 0.1), radius, 0.35);
+    for (let i = 0; i < 10 + level * 3; i++) {
+      this.glows.add({ at: middle, velocity: scatter(radius * 3.4, 0.7, 0.6), color: PEPPER, size: [0.16, 0.5], life: between(0.3, 0.55), alpha: 0.34, solid: 1, drag: 3 });
+    }
+    this.crumbs.burst(middle, 4 + level * 2, { color: 0x2a1d1a, size: 0.04, power: 0.9, life: 0.4 });
+  }
+
+  /** Butter burning low on the counter. */
+  private fire(at: Point, radius: number, seconds: number): void {
+    const middle = spot(at, 0.1);
+    this.blot(middle, 0xff9a1f, radius, 0.4, seconds);
+    let owed = 0;
+    this.play({
+      object: new THREE.Group(),
+      age: 0,
+      life: seconds,
+      move: (_t, dt) => {
+        for (owed += dt; owed > 0.05; owed -= 0.05) {
+          const a = Math.random() * Math.PI * 2;
+          const out = Math.sqrt(Math.random()) * radius * 0.85;
+          const from = new THREE.Vector3(at.x + Math.cos(a) * out, 0.1, at.y + Math.sin(a) * out);
+          this.glows.add({ at: from, velocity: scatter(0.15, 0.9), color: FIRE, toColor: EMBER, size: [0.24, 0.06], life: between(0.25, 0.5), alpha: 0.6, gravity: -0.05 });
+        }
+      },
+    });
+  }
+
+  /** The half of a toothpick that flies on. */
+  private splinter(from: Point, at: Point): void {
+    const end = spot(at, HIT_HEIGHT);
+    const start = spot(from, HIT_HEIGHT);
+    const length = start.distanceTo(end);
+    if (length < 0.01) return;
+    const line = streak(STREAKS.pick);
+    line.position.copy(end);
+    line.lookAt(end.clone().multiplyScalar(2).sub(start));
+    this.play({ object: line, age: 0, life: 0.12, move: t => line.scale.set(0.1 * (1 - t) + 0.001, 0.1 * (1 - t) + 0.001, length) });
+  }
+
   // ---------- Powers ----------
 
   /** Sprinkles and a pink swirl over one tower. */
@@ -473,14 +528,14 @@ export class Effects {
     for (const color of SPRINKLES) this.crumbs.burst(spot(at, 1), 2, { color, size: 0.06, power: 0.9, life: 0.9 });
   }
 
-  private power(kind: AimedPower, at: Point): void {
+  private power(kind: AimedPower, at: Point, radius: number): void {
     this.startShake();
-    if (kind === 'freeze') this.deepFreeze(at);
-    else this.boilingKettle(at);
+    if (kind === 'freeze') this.deepFreeze(at, radius);
+    else this.boilingKettle(at, radius);
   }
 
-  private deepFreeze(at: Point): void {
-    const { radius, freeze } = POWERS.freeze;
+  private deepFreeze(at: Point, radius: number): void {
+    const { freeze } = POWERS.freeze;
     const middle = spot(at, 0.3);
     this.flash(spot(at, 1.2), 0x5cc4ff, 90, 0.7, radius * 4);
     this.glows.add({ at: middle, color: PALE, size: [1, radius * 3], life: 0.3 });
@@ -503,8 +558,7 @@ export class Effects {
     }
   }
 
-  private boilingKettle(at: Point): void {
-    const { radius } = POWERS.blast;
+  private boilingKettle(at: Point, radius: number): void {
     const middle = spot(at, 0.2);
     this.flash(spot(at, 1), 0xffc890, 90, 0.5, radius * 4);
     this.glows.add({ at: middle, color: hdr(0xfff0d8, 2.6), size: [1, radius * 2.6], life: 0.22 });
@@ -539,7 +593,7 @@ export class Effects {
   // ---------- Everything else ----------
 
   private kill(at: Point, enemy: EnemyKind, amount: number): void {
-    const boss = enemy === 'boss';
+    const boss = BOSSES.has(enemy);
     const from = spot(at, 0.3);
     const burst = { power: boss ? 1.6 : 1, size: 0.08, life: 0.5 };
     this.crumbs.burst(from, boss ? 40 : 6, { ...burst, color: BUG_COLORS[enemy] });

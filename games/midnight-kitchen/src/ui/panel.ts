@@ -1,4 +1,6 @@
-import { MELTS, PAUSED, POWER_HINTS, POWER_NAMES, TOO_COLD, TOWER_HINTS, TOWER_NAMES, ZONE_HINTS } from '../data/names';
+import { PANTRY, SOLD_AS } from '../data/pantry';
+import { STAR_IDS, type StarId } from '../data/stars';
+import { houseRule, MELTS, PAUSED, POWER_HINTS, POWER_NAMES, STAR_NAMES, starHint, TOO_COLD, TOWER_HINTS, TOWER_NAMES, ZONE_HINTS } from '../data/names';
 import { POWER_KINDS, POWERS } from '../data/powers';
 import { RULES } from '../data/rules';
 import { TOWER_KINDS, TOWERS } from '../data/towers';
@@ -12,7 +14,10 @@ import { loadBest, saveBest, type Slot } from './best';
 import { button, type Child, el, setText } from './dom';
 import type { Loop } from '../../../shared/loop';
 import { bestText } from './menu';
+import { starCount } from './pantry';
 import { placePopup } from './popup';
+import { award, left, loadProgress, starsOf } from './progress';
+import { Recipes } from './recipes';
 import type { Sound } from './sound';
 import { newcomers, waveStatus } from './status';
 
@@ -37,7 +42,7 @@ export class Panel {
   private readonly music: HTMLButtonElement;
   private readonly restart: HTMLButtonElement;
   private readonly controls: HTMLElement;
-  private readonly towers: { kind: TowerKind; pick: HTMLButtonElement }[];
+  private readonly towers: { kind: TowerKind; pick: HTMLButtonElement; cost: HTMLElement }[];
   private readonly powers: { kind: PowerKind; use: HTMLButtonElement; note: HTMLElement }[];
   private readonly aiming = el('p', 'aiming');
   private readonly board: HTMLElement;
@@ -46,6 +51,10 @@ export class Panel {
   private readonly popup = el('section', 'popup');
   private readonly pausedNote: HTMLElement;
   private readonly ending = el('div', 'ending');
+  /** What the game that just ended achieved. */
+  private result: { isBest: boolean; fresh: StarId[] } | null = null;
+  private readonly recipes = new Recipes(() => this.game());
+  private readonly rule = el('p', 'house-rule');
   private readonly helpText = el('p');
   private readonly best = el('p', 'hint');
 
@@ -70,6 +79,7 @@ export class Panel {
       /** Goes on after a win. */
       goOn(): void;
       menu(): void;
+      pantry(): void;
       resetCamera(): void;
       /** Where a point `height` above a tile is on screen, in pixels from the stage's corner. */
       toScreen(tile: Point, height: number): Point;
@@ -119,24 +129,28 @@ export class Panel {
       return { kind, use, note };
     });
     this.towers = TOWER_KINDS.map(kind => {
+      const cost = el('span', 'cost');
       const pick = button(
         `tower ${kind}`,
         () => this.chooseTower(kind),
         this.picture(kind, 0),
         el('span', 'name', TOWER_NAMES[kind]),
-        el('span', 'cost', String(TOWERS[kind][0].cost)),
+        cost,
       );
-      pick.title = `${TOWER_NAMES[kind]}. ${TOWER_HINTS[kind]}`;
-      pick.setAttribute('aria-label', `${TOWER_NAMES[kind]}, ${TOWERS[kind][0].cost} crumbs`);
-      return { kind, pick };
+      return { kind, pick, cost };
     });
     this.controls = el('div', 'controls', dockGroup('Towers', 'towers', this.towers.map(t => t.pick)), dockGroup('Super powers', 'powers', this.powers.map(p => p.use)), toolbar);
     this.popup.setAttribute('aria-label', 'Tower');
-    this.top = el('div', 'top', this.board, system);
-    root.append(this.top, this.popup, el('div', 'dock', this.help, this.aiming, this.pausedNote, this.controls), this.ending);
+    this.top = el('div', 'top', this.board, system, el('div', 'extras', this.rule, this.recipes.badges));
+    root.append(this.top, this.popup, el('div', 'dock', this.help, this.aiming, this.pausedNote, this.controls), this.ending, this.recipes.dialog);
 
     document.addEventListener('keydown', event => {
       if (this.covered) return;
+      if (this.recipes.isOpen) {
+        // The game waits for a choice, so the other keys have nothing to do.
+        if (!event.repeat && !event.metaKey && !event.ctrlKey) this.recipes.pick(Number(event.key) - 1);
+        return;
+      }
       if (event.key === 'Escape') this.select(null);
       const power = POWER_KINDS[Number(event.key) - 1];
       if (power && !event.repeat && !event.metaKey && !event.ctrlKey) this.choosePower(power);
@@ -165,7 +179,7 @@ export class Panel {
   /** The next clicks on tiles place it; choosing it again puts it back. */
   private chooseTower(kind: TowerKind): void {
     const game = this.game();
-    if (!game.canChange || game.gold < TOWERS[kind][0].cost) return;
+    if (!game.canChange || !game.owns(kind) || game.gold < TOWERS[kind][0].cost) return;
     const chosen = this.sel.build === kind ? null : kind;
     this.select(null);
     this.sel.build = chosen;
@@ -209,7 +223,7 @@ export class Panel {
 
     const between = game.phase === 'ready' || game.phase === 'countdown';
     const bonus = game.earlyBonus();
-    this.start.disabled = !between || !game.canChange;
+    this.start.disabled = !between || game.offer !== null || !game.canChange;
     setText(this.start, game.over ? 'Game over' : !between ? 'Wave under way' : bonus > 0 ? `Start wave (+${bonus})` : 'Start wave');
     this.pause.disabled = game.over;
     setText(this.pause, this.loop.paused ? 'Resume' : 'Pause');
@@ -222,18 +236,36 @@ export class Panel {
     this.updateHelp(game);
     this.pausedNote.hidden = !this.loop.paused || game.over;
 
+    this.updateRule(game);
+    this.recipes.update();
     this.updateTowers(game);
     this.updatePowers(game);
     this.updatePopup(game);
     this.updateEnding(game);
   }
 
+  /** The third star, while it can still be won or was just lost. */
+  private updateRule(game: Game): void {
+    this.rule.hidden = game.endless || game.over;
+    this.rule.classList.toggle('broken', !game.ruleKept);
+    setText(this.rule, `${game.ruleKept ? '★' : '☆'} ${houseRule(game.track.map)}${game.ruleKept ? '' : ' (broken)'}`);
+  }
+
   private updateTowers(game: Game): void {
     const { build } = this.sel;
     if (build && (!game.canChange || game.gold < TOWERS[build][0].cost)) this.sel.build = null;
     this.root.classList.toggle('placing', this.sel.build !== null);
-    for (const { kind, pick } of this.towers) {
-      pick.disabled = !game.canChange || game.gold < TOWERS[kind][0].cost;
+    for (const { kind, pick, cost } of this.towers) {
+      const owned = game.owns(kind);
+      if (pick.dataset.owned !== String(owned)) {
+        pick.dataset.owned = String(owned);
+        const item = SOLD_AS[kind];
+        const price = owned || !item ? `${TOWERS[kind][0].cost} crumbs` : `in the pantry for ${starCount(PANTRY[item].costs[0])}`;
+        setText(cost, owned || !item ? String(TOWERS[kind][0].cost) : `★ ${PANTRY[item].costs[0]}`);
+        pick.title = `${TOWER_NAMES[kind]}. ${TOWER_HINTS[kind]}${owned ? '' : ` Get it ${price}, then start a new game.`}`;
+        pick.setAttribute('aria-label', `${TOWER_NAMES[kind]}, ${price}`);
+      }
+      pick.disabled = !owned || !game.canChange || game.gold < TOWERS[kind][0].cost;
       pick.setAttribute('aria-pressed', String(this.sel.build === kind));
     }
   }
@@ -268,7 +300,7 @@ export class Panel {
     if (this.sel.build) setText(this.aiming, this.placingHint(this.sel.build));
     if (this.sel.power) setText(this.aiming, `${POWER_HINTS[this.sel.power]} Right-click or Escape cancels.`);
     for (const { kind, use, note } of this.powers) {
-      const { cost, cooldown, unlockAfter } = POWERS[kind];
+      const { unlockAfter } = POWERS[kind];
       const state = game.powerState(kind);
       const left = game.powerCooldown[kind];
       use.disabled = state !== 'ready' || !game.canChange;
@@ -276,8 +308,8 @@ export class Panel {
       const active = kind === 'rush' && game.rushLeft > 0;
       use.classList.toggle('active', active);
       use.setAttribute('aria-pressed', String(this.sel.power === kind));
-      use.style.setProperty('--cooling', String(left / cooldown));
-      setText(note, active ? `${Math.ceil(game.rushLeft)} s to go` : state === 'locked' ? `Clear wave ${unlockAfter}` : state === 'cooling' ? `${Math.ceil(left)} s` : `${cost} crumbs`);
+      use.style.setProperty('--cooling', String(left / game.powerWait(kind)));
+      setText(note, active ? `${Math.ceil(game.rushLeft)} s to go` : state === 'locked' ? `Clear wave ${unlockAfter}` : state === 'cooling' ? `${Math.ceil(left)} s` : `${game.powerCost(kind)} crumbs`);
     }
   }
 
@@ -313,7 +345,7 @@ export class Panel {
   private updatePopup(game: Game): void {
     const { tile } = this.sel;
     const tower = tile ? game.towerAt(tile.x, tile.y) : undefined;
-    const key = game.over ? 'over' : tower ? `tower ${tower.id} ${tower.level}` : tile ? `tile ${tile.x} ${tile.y}` : 'none';
+    const key = game.over ? 'over' : tower ? `tower ${tower.id} ${tower.level} ${game.recipes.length}` : tile ? `tile ${tile.x} ${tile.y}` : 'none';
     if (key !== this.popupKey) {
       this.popupKey = key;
       this.popupChanged = performance.now();
@@ -355,7 +387,7 @@ export class Panel {
   private showShop(at: Point): void {
     const { track } = this.game();
     const hint = el('p', 'hint');
-    const items = TOWER_KINDS.map(kind => {
+    const items = TOWER_KINDS.filter(kind => this.game().owns(kind)).map(kind => {
       const { cost } = TOWERS[kind][0];
       const buy = this.popupButton(
         `shop-item ${kind}`,
@@ -389,9 +421,10 @@ export class Panel {
   }
 
   private showTower(tower: Tower): void {
-    const { track } = this.game();
-    const stats = track.statsAt(tower.kind, tower.level, tower.x, tower.y);
-    const next = tower.level < 2 ? track.statsAt(tower.kind, (tower.level + 1) as 1 | 2, tower.x, tower.y) : null;
+    const game = this.game();
+    const { track } = game;
+    const stats = game.statsOf(tower.kind, tower.level, tower.x, tower.y);
+    const next = tower.level < 2 ? game.statsOf(tower.kind, (tower.level + 1) as 1 | 2, tower.x, tower.y) : null;
     const cost = this.game().upgradeCost(tower.id);
     const upgrade = this.popupButton(
       'primary',
@@ -404,15 +437,20 @@ export class Panel {
       `Sell (+${this.game().sellValue(tower.id)})`,
     );
     const paused = pausedHint();
+    const coffee = el('p', 'zone on-coffee');
     this.popup.replaceChildren(
       this.header(TOWER_NAMES[tower.kind], `Level ${tower.level + 1} of 3`),
       ...zoneNote(track, tower),
+      coffee,
       el('div', 'about', this.picture(tower.kind, tower.level), statTable(stats, next)),
       el('div', 'actions', upgrade, sell),
       paused,
     );
     this.refreshPopup = () => {
       const { canChange, gold } = this.game();
+      const boost = tower.kind === 'coffee' ? 1 : this.game().boostAt(tower.x, tower.y);
+      coffee.hidden = boost === 1;
+      setText(coffee, `Coffee: fires ${Math.round((boost - 1) * 100)}% faster`);
       upgrade.disabled = !canChange || cost === null || gold < cost;
       sell.disabled = !canChange;
       paused.hidden = !this.loop.paused;
@@ -422,22 +460,53 @@ export class Panel {
   private updateEnding(game: Game): void {
     if (this.ending.hidden === !game.over) return;
     this.ending.hidden = !game.over;
+    this.result = null;
     if (!game.over) return;
+    const slot = slotOf(game);
+    // Stars first: they also count old bests, which a new one may replace.
+    const fresh = award(storage, slot, game.stars());
+    this.result = { fresh, isBest: saveBest(storage, slot, { cleared: game.cleared, lives: game.lives }) };
+    this.drawEnding();
+  }
+
+  /** Again after a visit to the pantry, where stars may have been spent. */
+  drawEnding(): void {
+    if (!this.result) return;
+    const game = this.game();
+    const { isBest, fresh } = this.result;
     const { title } = waveStatus(game);
     const won = game.phase === 'won';
-    const isBest = saveBest(storage, slotOf(game), { cleared: game.cleared, lives: game.lives });
+    const progress = loadProgress(storage);
+    const spare = left(progress);
+    const have = starsOf(progress, slotOf(game));
+    const stars = STAR_IDS.map(id =>
+      el(
+        'li',
+        `${have.includes(id) ? 'full' : ''} ${fresh.includes(id) ? 'fresh' : ''}`,
+        el('i', '', have.includes(id) ? '★' : '☆'),
+        el('strong', '', STAR_NAMES[id]),
+        el('span', '', starHint(id, game.track.map, game.difficulty)),
+      ),
+    );
+    const spend = spare > 0 ? ` You have ${spare} to spend.` : '';
     this.ending.replaceChildren(
       el(
         'div',
         'ending-card',
         el('h1', '', title),
         ...(isBest ? [el('p', 'new-best', 'New best!')] : []),
-        el('p', '', game.endless ? `Waves cleared: ${game.cleared}, endless` : `Waves cleared: ${game.cleared} of ${WAVES.length}`),
-        el('p', '', `Cake left: ${game.lives} of ${RULES.startLives}`),
+        el('p', '', `${game.endless ? `Waves cleared: ${game.cleared}, endless` : `Waves cleared: ${game.cleared} of ${WAVES.length}`}. Cake left: ${game.lives} of ${RULES.startLives}.`),
         ...(isBest ? [] : [el('p', 'hint', bestText(loadBest(storage, slotOf(game))))]),
-        ...(won ? [button('primary', () => this.actions.goOn(), 'Keep going, endless')] : []),
-        button(won ? '' : 'primary', () => this.actions.restart(), 'Play again'),
-        button('quiet', () => this.actions.menu(), 'Menu'),
+        el('ul', 'star-list', ...stars),
+        ...(fresh.length > 0 || spare > 0 ? [el('p', 'new-best', `${fresh.length > 0 ? `+${starCount(fresh.length)}.` : ''}${spend}`.trim())] : []),
+        el(
+          'div',
+          'menu-actions',
+          ...(won ? [button('primary', () => this.actions.goOn(), 'Keep going, endless')] : []),
+          button(won ? '' : 'primary', () => this.actions.restart(), 'Play again'),
+          button('', () => this.actions.pantry(), 'Pantry'),
+          button('quiet', () => this.actions.menu(), 'Menu'),
+        ),
       ),
     );
   }
@@ -472,9 +541,10 @@ const short = (value: number) => String(Number(value.toFixed(1)));
 /** Current numbers, with the next level's beside them. */
 function statTable(now: TowerLevel, next: TowerLevel | null): HTMLElement {
   const rows: [string, (l: TowerLevel) => string | null][] = [
-    ['Damage', l => short(l.damage)],
+    ['Speeds towers up by', l => (l.boost ? `${Math.round((l.boost - 1) * 100)}%` : null)],
+    ['Damage', l => (l.boost ? null : short(l.damage))],
     ['Range', l => String(Number(l.range.toFixed(2)))],
-    ['Shots per second', l => (1 / l.cooldown).toFixed(1)],
+    ['Shots per second', l => (l.boost ? null : (1 / l.cooldown).toFixed(1))],
     ['Blast size', l => (l.splash ? String(l.splash) : null)],
     ['Slows by', l => (l.slow ? `${Math.round((1 - l.slow.factor) * 100)}%` : null)],
   ];

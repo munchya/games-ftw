@@ -21,6 +21,7 @@ export const MAPS: Record<MapId, MapData> = {
       { zone: 'stove', name: 'Hot stove', from: { x: 14, y: 3 }, to: { x: 16, y: 5 } },
       { zone: 'water', name: 'Puddle', from: { x: 4, y: 8 }, to: { x: 6, y: 9 } },
     ],
+    rule: 'Never build an Ice Cube Tray',
     health: 1,
   },
   picnic: {
@@ -39,6 +40,7 @@ export const MAPS: Record<MapId, MapData> = {
       { zone: 'sugar', name: 'Spilled sugar', from: { x: 6, y: 6 }, to: { x: 7, y: 7 } },
       { zone: 'water', name: 'Lemonade', from: { x: 8, y: 7 }, to: { x: 9, y: 8 } },
     ],
+    rule: 'Never use a power',
     health: 0.96,
   },
   fridge: {
@@ -56,6 +58,7 @@ export const MAPS: Record<MapId, MapData> = {
       { zone: 'board', name: 'Egg box', from: { x: 8, y: 7 }, to: { x: 9, y: 8 } },
       { zone: 'water', name: 'Spilled milk', from: { x: 4, y: 7 }, to: { x: 5, y: 8 } },
     ],
+    rule: 'Never have more than 12 towers at once',
     health: 0.88,
   },
 };
@@ -66,3 +69,6 @@ export const STOVE_DAMAGE = 1.25;
 export const SUGAR_COOLDOWN = 0.8;
 /** For the ice tower on frost. */
 export const FROST_DAMAGE = 1.5;
+
+/** The most towers at once that keeps the house rule of the fridge. */
+export const FRIDGE_TOWERS = 12;

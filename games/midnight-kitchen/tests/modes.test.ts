@@ -46,6 +46,7 @@ test('after a win the game can go on without end', () => {
   expect(game.goOn()).toBe(true);
   expect(game.goOn()).toBe(false);
   expect(game.save()?.endless).toBe(true);
+  game.pick(game.offer![0]);
   expect(game.startWave()).toBe(true);
   expect(game.wave).toBe(21);
   run(game, 1);

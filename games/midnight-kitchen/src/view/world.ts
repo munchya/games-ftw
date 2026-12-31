@@ -1,6 +1,6 @@
 import * as THREE from 'three';
+import { BOSSES } from '../data/enemies';
 import { COLS, ROWS } from '../data/maps';
-import { POWERS } from '../data/powers';
 import type { Enemy, Game, Tower } from '../sim/game';
 import { ROUTE_NAMES, type Track } from '../sim/path';
 import type { AimedPower, EnemyKind, MapId, Point, Route, TowerKind } from '../sim/types';
@@ -35,7 +35,7 @@ const EMERGE = 0.85;
 /** How far below the counter a bug starts, so it rises out of the goo. */
 const EMERGE_DEPTH = 0.45;
 /** Limb swings per tile walked, small bugs scurry. */
-const STRIDE: Record<EnemyKind, number> = { normal: 16, fast: 18, armored: 13, swarm: 0, moth: 0, snail: 4, spider: 15, boss: 7 };
+const STRIDE: Record<EnemyKind, number> = { normal: 16, fast: 18, armored: 13, swarm: 0, moth: 0, snail: 4, spider: 15, boss: 7, queen: 8, raccoon: 6 };
 /** Wing beats of the fliers, in radians per second. */
 const FLAP: Partial<Record<EnemyKind, number>> = { swarm: 55, moth: 24 };
 
@@ -43,6 +43,8 @@ interface TowerView {
   rig: TowerRig;
   /** Lit while the tower is on a Sugar Rush. */
   sugar: THREE.Mesh;
+  /** Lit while a coffee pot speeds the tower up. */
+  coffee: THREE.Mesh;
   /** Over the tower while a spider has it tied up. */
   web: THREE.Mesh;
   level: number;
@@ -179,9 +181,9 @@ export class World {
       .map(e => ({ left: game.tilesLeft(e), at: game.placeOf(e) }))
       .sort((a, b) => a.left - b.left);
     for (const tower of game.towers) {
-      const reach = game.track.statsAt(tower.kind, tower.level, tower.x, tower.y).range * LOOK_AHEAD;
+      const reach = game.statsOf(tower.kind, tower.level, tower.x, tower.y).range * LOOK_AHEAD;
       const next = places.find(({ at }) => Math.hypot(at.x - tower.x, at.y - tower.y) <= reach);
-      this.poseTower(game, this.towerView(tower), tower, next?.at ?? null, time, dt);
+      this.poseTower(game, this.towerView(tower), tower, tower.kind === 'mill' || tower.kind === 'coffee' ? null : next?.at ?? null, time, dt);
     }
   }
 
@@ -190,9 +192,10 @@ export class World {
     if (old && old.level === tower.level) return old;
     const rig = towerRig(tower.kind, tower.level);
     const sugar = sugarRing();
+    const coffee = coffeeRing();
     const web = webOver();
-    rig.model.add(sugar, web);
-    const view: TowerView = { rig, sugar, web, level: tower.level, yaw: old?.yaw ?? 0, age: 0 };
+    rig.model.add(sugar, coffee, web);
+    const view: TowerView = { rig, sugar, coffee, web, level: tower.level, yaw: old?.yaw ?? 0, age: 0 };
     if (old) {
       this.root.remove(old.rig.model);
       old.rig.dispose();
@@ -204,23 +207,24 @@ export class World {
 
   private poseTower(game: Game, view: TowerView, tower: Tower, next: Point | null, time: number, dt: number): void {
     const { rig } = view;
-    const { cooldown } = game.track.statsAt(tower.kind, tower.level, tower.x, tower.y);
+    const { cooldown } = game.statsOf(tower.kind, tower.level, tower.x, tower.y);
     const webbed = tower.webbedLeft > 0;
     const sinceShot = tower.aim ? Math.max(0, cooldown - tower.cooldown) : Infinity;
     // A shot leaves along the head, so right after one it has to point where it went.
-    const target = sinceShot < 0.05 ? tower.aim : webbed ? null : next;
+    const target = sinceShot < 0.05 && tower.kind !== 'mill' ? tower.aim : webbed ? null : next;
     if (target) {
       const wanted = Math.atan2(target.x - tower.x, target.y - tower.y);
       const turn = Math.atan2(Math.sin(wanted - view.yaw), Math.cos(wanted - view.yaw));
       view.yaw += target === tower.aim ? turn : turn * (1 - Math.exp(-TURN_SPEED * dt));
     }
     rig.head.rotation.y = view.yaw;
-    rig.pose({ time: time + tower.id * 0.7, dt, sinceShot, loaded: Math.min(1, 1 - tower.cooldown / cooldown) });
+    rig.pose({ time: time + tower.id * 0.7, dt, sinceShot, loaded: cooldown > 0 ? Math.min(1, 1 - tower.cooldown / cooldown) : 1 });
 
     view.web.visible = webbed;
     // Tears away over the last moment.
     view.web.scale.set(1.15, 1.5, 1.15).multiplyScalar(Math.min(1, tower.webbedLeft * 4) + 0.001);
 
+    view.coffee.visible = tower.kind !== 'coffee' && game.boostAt(tower.x, tower.y) > 1;
     const { rushLeft } = game;
     const pulse = Math.sin(time * 14 + tower.id);
     view.sugar.visible = rushLeft > 0;
@@ -275,7 +279,7 @@ export class World {
       enemy,
       hp: enemy.hp,
       flash: 0,
-      bar: new HealthBar(enemy.kind === 'boss' ? 1.6 : enemy.kind === 'swarm' ? 0.45 : 0.75),
+      bar: new HealthBar(BOSSES.has(enemy.kind) ? 1.6 : enemy.kind === 'swarm' ? 0.45 : 0.75),
     };
     this.root.add(model, view.bar.group);
     this.enemies.set(enemy.id, view);
@@ -303,7 +307,7 @@ export class World {
     } else {
       const phase = enemy.distance * STRIDE[enemy.kind] + enemy.id;
       const swing = Math.sin(phase);
-      if (enemy.kind === 'boss') {
+      if (enemy.kind === 'boss' || enemy.kind === 'raccoon') {
         limbsA.position.z = swing * 0.16;
         limbsB.position.z = -swing * 0.16;
       } else {
@@ -325,7 +329,7 @@ export class World {
     cube.visible = frozen;
     if (enemy.hp < view.hp) view.flash = FLASH_SECONDS;
     view.hp = enemy.hp;
-    const wanted = view.flash > 0 ? hitMaterial : frozen || enemy.slowFactor < 1 ? icyMaterial : material;
+    const wanted = view.flash > 0 || enemy.burnLeft > 0 ? hitMaterial : frozen || enemy.slowFactor < 1 ? icyMaterial : material;
     view.flash = Math.max(0, view.flash - dt);
     if (parts[0].material !== wanted) for (const p of parts) p.material = wanted;
     bar.set(enemy.hp / enemy.maxHp);
@@ -382,7 +386,7 @@ export class World {
       target.visible = kind === power && aim !== null;
       if (!target.visible) continue;
       target.position.set(aim!.x, 0.13, aim!.y);
-      target.scale.setScalar(POWERS[kind].radius);
+      target.scale.setScalar(game.powerRadius(kind));
     }
     this.marker.visible = tile !== null;
     this.range.visible = false;
@@ -390,9 +394,9 @@ export class World {
     this.marker.position.set(tile.x, 0.08, tile.y);
     const tower = game.towerAt(tile.x, tile.y);
     const stats = tower
-      ? game.track.statsAt(tower.kind, tower.level, tile.x, tile.y)
+      ? game.statsOf(tower.kind, tower.level, tile.x, tile.y)
       : wanted && game.track.canBuild(wanted, tile.x, tile.y)
-        ? game.track.statsAt(wanted, 0, tile.x, tile.y)
+        ? game.statsOf(wanted, 0, tile.x, tile.y)
         : null;
     if (!stats) return;
     this.range.visible = true;
@@ -461,6 +465,17 @@ function sugarRing(): THREE.Mesh {
     cached('sugar look', () => new THREE.MeshBasicMaterial({ color: hdr(0xff4fa8, 2.4) })),
   );
   mesh.name = 'sugar';
+  mesh.visible = false;
+  return mesh;
+}
+
+/** Just inside the pink one, so both can show. */
+function coffeeRing(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    cached('coffee ring', () => new THREE.TorusGeometry(0.5, 0.018, 8, 44).rotateX(Math.PI / 2).translate(0, 0.03, 0)),
+    cached('coffee look', () => new THREE.MeshBasicMaterial({ color: hdr(0xff9a4a, 1.5) })),
+  );
+  mesh.name = 'coffee';
   mesh.visible = false;
   return mesh;
 }

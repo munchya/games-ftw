@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { TOWER_KINDS } from '../src/data/towers';
+import { SHOOTERS } from '../src/data/towers';
 import { Game } from '../src/sim/game';
 import type { TowerKind } from '../src/sim/types';
 import { place, run, volley } from './helpers';
@@ -15,7 +15,7 @@ function withTowers(...kinds: TowerKind[]): Game {
   return game;
 }
 
-test.each(TOWER_KINDS)('%s does nothing to a bug until its shot lands', kind => {
+test.each(SHOOTERS)('%s does nothing to a bug until its shot lands', kind => {
   const game = withTowers(kind);
   const bug = place(game, 'boss', 3);
   game.step();
@@ -32,7 +32,7 @@ test.each(TOWER_KINDS)('%s does nothing to a bug until its shot lands', kind => 
   expect(game.drainEvents().map(e => e.type)).toEqual(['landed', 'hit']);
 });
 
-test.each(TOWER_KINDS)('%s follows even the fastest bug', kind => {
+test.each(SHOOTERS)('%s follows even the fastest bug', kind => {
   const game = withTowers(kind);
   const bug = place(game, 'fast', 3, 1000);
   volley(game);

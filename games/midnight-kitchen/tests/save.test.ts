@@ -63,7 +63,7 @@ test('storing null deletes the save', () => {
 const good = played().save()!;
 const tower = good.towers[0];
 const bad: [string, unknown][] = [
-  ['another version', { ...good, version: 2 }],
+  ['another version', { ...good, version: 3 }],
   ['an unknown map', { ...good, map: 'attic' }],
   ['no cake left', { ...good, lives: 0 }],
   ['too much cake', { ...good, lives: 99 }],
@@ -73,11 +73,25 @@ const bad: [string, unknown][] = [
   ['a level that does not exist', { ...good, towers: [{ ...tower, level: 3 }] }],
   ['gold that is not a number', { ...good, gold: 'lots' }],
   ['no cooldowns', { ...good, powerCooldown: undefined } satisfies Partial<Record<keyof Saved, unknown>>],
+  ['a tower that was never bought', { ...good, towers: [{ ...tower, kind: 'mill' }] }],
+  ['more of an item than there is', { ...good, stock: { ...good.stock, jar: 9 } }],
+  ['no stock', { ...good, stock: undefined }],
+  ['an unknown recipe', { ...good, recipes: ['soup'] }],
+  ['garbled seen recipes', { ...good, seen: ['soup'] }],
+  ['nothing on offer', { ...good, offer: [] }],
   ['something else', 7],
 ];
 
 test.each(bad)('ignores a save with %s', (_name, value) => {
   expect(loadGame(memory(JSON.stringify(value)).store)).toBeNull();
+});
+
+test('a save from before the pantry carries on, without the house rule', () => {
+  const { stock: _s, ruleKept: _r, recipes: _c, offer: _o, seen: _n, ...old } = good;
+  const loaded = loadGame(memory(JSON.stringify({ ...old, version: 1 })).store)!;
+  expect(loaded).toMatchObject({ version: 2, gold: good.gold, towers: good.towers, recipes: [], offer: null, ruleKept: false });
+  const game = Game.restore(loaded);
+  expect(game.startWave()).toBe(true);
 });
 
 test('ignores garbage and survives blocked storage', () => {

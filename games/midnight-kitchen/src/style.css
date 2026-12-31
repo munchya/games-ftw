@@ -717,14 +717,14 @@ p {
 
 .map-card {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto auto 1fr auto auto;
   gap: 0.3rem;
   padding: 0.6rem 0.75rem 0.75rem;
   border-radius: 16px;
   text-align: left;
 }
 
-.map-card span {
+.map-card > span {
   color: #b9c5e6;
   font-size: 0.875rem;
   line-height: 1.35;
@@ -792,6 +792,451 @@ p {
   gap: 0.5rem;
 }
 
+/* Stars, pantry and recipes */
+
+.mill {
+  --tone: #b79bf0;
+}
+
+.coffee {
+  --tone: #d98a52;
+}
+
+.on-coffee {
+  background: #ffe0c4;
+  color: #6b3510;
+}
+
+.stars {
+  float: right;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.stars i,
+.star-list i {
+  color: #55649a;
+  font-style: normal;
+}
+
+.stars i.full,
+.star-list .full i,
+.stars-left {
+  color: #ffc83d;
+}
+
+.stars-left {
+  font-weight: 700;
+}
+
+.stars-left .hint {
+  font-weight: 400;
+}
+
+.pantry .menu-card {
+  background: #0f162c;
+}
+
+.tower[data-owned='false'] .cost {
+  color: #dbe4ff;
+}
+
+.items {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.items li {
+  display: grid;
+  grid-template-columns: 3rem 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #3a4a75;
+  border-radius: 14px;
+  background: #1b2647;
+}
+
+.items li.done {
+  border-color: #ffb52e;
+}
+
+.items li > div {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.items li > div > span {
+  color: #b9c5e6;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.items .portrait,
+.items .icon {
+  width: 3rem;
+  height: 3rem;
+}
+
+.items .icon {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #2f3f70;
+  color: #ffd98a;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.level {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.level i {
+  width: 1.25rem;
+  height: 0.3rem;
+  border-radius: 2px;
+  background: #3a4a75;
+}
+
+.level i.full {
+  background: #ffc83d;
+}
+
+.items .buy {
+  min-width: 4rem;
+  font-weight: 700;
+}
+
+.items .buy:not(:disabled) {
+  border-color: #ffb52e;
+  color: #ffc83d;
+}
+
+.extras {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.house-rule,
+.badges li {
+  padding: 0.2rem 0.6rem;
+  border-radius: 9px;
+  background: rgb(15 22 44 / 0.88);
+  color: #ffd98a;
+  font-size: 0.8125rem;
+}
+
+.house-rule.broken {
+  color: #b9c5e6;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.badges li {
+  color: #fff3df;
+  pointer-events: auto;
+}
+
+.star-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.star-list li {
+  display: grid;
+  grid-template-columns: 1.5rem 8rem 1fr;
+  align-items: baseline;
+}
+
+.star-list i {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.star-list span {
+  color: #b9c5e6;
+  font-size: 0.875rem;
+}
+
+.star-list .fresh strong {
+  color: #ffc83d;
+}
+
+/* Recipe cards dealt onto the counter */
+.choice {
+  align-content: center;
+  gap: 1.75rem;
+  overflow-y: auto;
+  padding: 1.5rem 1rem;
+  background: radial-gradient(circle at 50% 45%, rgb(60 34 20 / 0.62), rgb(8 10 22 / 0.9));
+}
+
+.choice header {
+  display: grid;
+  gap: 0.25rem;
+  text-align: center;
+  text-shadow: 0 2px 10px rgb(0 0 0 / 0.6);
+}
+
+.choice header p:first-child {
+  color: #ffc83d;
+  font-weight: 700;
+}
+
+.choice h1 {
+  font-size: 2.5rem;
+  line-height: 1.1;
+}
+
+.choice .hint {
+  color: #f0dfc8;
+  font-size: 1rem;
+}
+
+.offers {
+  display: flex;
+  justify-content: center;
+  gap: 1.75rem;
+}
+
+.recipe-card {
+  --ink: #3b2416;
+  --tone: #e08a0c;
+  --lean: calc((var(--place) - 1) * 2.5deg);
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto auto 1fr;
+  justify-items: center;
+  width: 15.5rem;
+  min-height: 21rem;
+  padding: 0 1.1rem 2.75rem;
+  border: 0;
+  border-radius: 10px;
+  /* Ruled like an index card, below the drawing. */
+  background: repeating-linear-gradient(transparent 0 1.55rem, rgb(90 140 190 / 0.22) 1.55rem calc(1.55rem + 1px)) 0 13.6rem / 100% 100% no-repeat, #fff6e4;
+  box-shadow: 0 14px 30px rgb(0 0 0 / 0.5);
+  color: var(--ink);
+  transform: rotate(var(--lean)) translateY(calc((var(--place) - 1) * (var(--place) - 1) * 0.6rem));
+  transition: transform 0.18s ease-out, box-shadow 0.18s ease-out;
+  animation: deal 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.15) calc(var(--place) * 70ms) backwards;
+}
+
+.recipe-card:hover:not(:disabled),
+.recipe-card:focus-visible {
+  background-color: #fffaf0;
+  box-shadow: 0 24px 44px rgb(0 0 0 / 0.6), 0 0 0 4px var(--tone);
+  transform: translateY(-0.9rem) scale(1.04);
+}
+
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translateY(12rem) rotate(calc((var(--place) - 1) * 16deg + 8deg));
+  }
+}
+
+.recipe-card .tag {
+  justify-self: stretch;
+  margin: 0 -1.1rem;
+  padding: 0.45rem;
+  border-radius: 10px 10px 0 0;
+  background: var(--tone);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.art svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.recipe-card .art {
+  width: 11rem;
+  margin: 1.1rem 0 0.7rem;
+  transition: transform 0.18s ease-out;
+}
+
+.recipe-card:hover .art {
+  transform: scale(1.07) rotate(-2deg);
+}
+
+.recipe-card strong {
+  font-size: 1.375rem;
+  line-height: 1.3;
+}
+
+.recipe-card .does {
+  margin-top: 0.3rem;
+  font-size: 1rem;
+  line-height: 1.55rem;
+}
+
+.recipe-card kbd {
+  position: absolute;
+  bottom: 0.7rem;
+  display: grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 50%;
+  background: var(--tone);
+  color: #fff;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 800;
+}
+
+/* Dark enough for white words on them. */
+.recipe-card:is(.butter, .tips) {
+  --tone: #a65a00;
+}
+
+.recipe-card:is(.split, .burn) {
+  --tone: #c22e22;
+}
+
+.recipe-card.brittle {
+  --tone: #2470b3;
+}
+
+.recipe-card.kettle {
+  --tone: #1f7785;
+}
+
+.recipe-card:is(.tooth, .slice) {
+  --tone: #bf3377;
+}
+
+.recipe-card:is(.arms, .knives) {
+  --tone: #6a4a8c;
+}
+
+.badges li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.badges .art {
+  width: 1.9rem;
+  padding: 0.1rem 0.2rem;
+  border-radius: 5px;
+  background: #fff6e4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recipe-card,
+  .recipe-card .art {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* One under the other, with the drawing on the left. */
+@media (max-width: 860px) {
+  .choice {
+    gap: 1rem;
+  }
+
+  .choice h1 {
+    font-size: 1.75rem;
+  }
+
+  .offers {
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+
+  .recipe-card {
+    grid-template-columns: 6.5rem 1fr;
+    grid-template-rows: auto auto 1fr;
+    column-gap: 0.9rem;
+    justify-items: start;
+    width: min(23rem, calc(100vw - 2rem));
+    min-height: 0;
+    padding: 0 1rem 0.9rem;
+    background: #fff6e4;
+    text-align: left;
+    transform: none;
+  }
+
+  .recipe-card:hover:not(:disabled),
+  .recipe-card:focus-visible {
+    transform: none;
+  }
+
+  .recipe-card .tag {
+    grid-column: 1 / -1;
+    margin: 0 -1rem;
+    padding: 0.25rem 1rem;
+  }
+
+  .recipe-card .art {
+    grid-row: 2 / 4;
+    align-self: center;
+    width: 100%;
+    margin: 0.8rem 0 0;
+  }
+
+  .recipe-card strong {
+    margin-top: 0.6rem;
+    font-size: 1.125rem;
+  }
+
+  .recipe-card .does {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+  }
+
+  .recipe-card kbd {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .items {
+    grid-template-columns: 1fr;
+  }
+
+  .ending-card {
+    padding: 1.25rem 1rem;
+  }
+
+  .star-list li {
+    grid-template-columns: 1.5rem 1fr;
+  }
+
+  .star-list span {
+    grid-column: 2;
+  }
+}
+
 @media (max-width: 640px) {
   .maps {
     grid-template-columns: 1fr;
@@ -804,7 +1249,7 @@ p {
   }
 
   .map-card svg {
-    grid-row: span 3;
+    grid-row: span 4;
   }
 }
 
@@ -875,5 +1320,26 @@ p {
   .system button.quiet {
     padding: 0.25rem 0.35rem;
     font-size: 0.75rem;
+  }
+}
+
+/* Six towers in one row on a phone. */
+@media (max-width: 520px) {
+  .towers,
+  .powers {
+    gap: 0.2rem;
+  }
+
+  .tower {
+    justify-items: center;
+    width: 3.3rem;
+  }
+
+  .tower .cost {
+    position: static;
+  }
+
+  .power {
+    padding-inline: 0.4rem;
   }
 }
