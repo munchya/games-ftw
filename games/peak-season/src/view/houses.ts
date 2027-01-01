@@ -654,16 +654,17 @@ const stool = (): Geometry => merged(painted(new THREE.CylinderGeometry(0.014, 0
 export const LOW = 0.45;
 /** Ice with a low fence and lights on strings. `x` and `z` are half its size. */
 const rink = (x: number, z: number): Geometry => {
-  const posts = [[-x, -z], [x, -z], [x, z], [-x, z]];
+  // One more in the middle of each long side, so that the strings don't hang too far.
+  const posts = [[-x, -z], [0, -z], [x, -z], [x, z], [0, z], [-x, z]];
   return merged(
     box(x * 2 + 0.02, 0.16, z * 2 + 0.02, 0, -0.077, 0, 0xf3f7fc), box(x * 2, 0.004, z * 2, 0, 0.004, 0, 0xa9d6ee),
     ...[-z, z].map(side => box(x * 2, 0.016, 0.005, 0, 0.012, side, WOOD)), box(0.005, 0.016, z * 2, x, 0.012, 0, WOOD), box(0.005, 0.016, z * 1.3, -x, 0.012, -z * 0.35, WOOD),
     ...posts.map(([px, pz]) => (near ? painted(new THREE.CylinderGeometry(0.001, 0.0014, 0.13, 8).translate(px, 0.065, pz), 0x2a2f3c) : box(0.006, 0.13, 0.006, px, 0.065, pz, 0x2a2f3c))),
     ...posts.flatMap(([px, pz], i) => {
-      const [qx, qz] = posts[(i + 1) % 4];
+      const [qx, qz] = posts[(i + 1) % posts.length];
       const at = (f: number): [number, number, number] => [px + (qx - px) * f, 0.13 - Math.sin(f * Math.PI) * 0.025, pz + (qz - pz) * f];
       // Whoever stands below sees the bulbs and their wire. From above, larger lights have to do.
-      const count = near ? 22 : 9;
+      const count = Math.round(Math.hypot(qx - px, qz - pz) / (near ? 0.0145 : 0.036));
       return Array.from({ length: count }, (_, k) => {
         const [bx, by, bz] = at((k + 0.5) / count);
         if (!near) return [box(0.007, 0.007, 0.007, bx, by - 0.002, bz, GLASS)];

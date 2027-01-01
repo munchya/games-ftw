@@ -3,7 +3,7 @@ import { type MountainId, MOUNTAINS } from '../src/data/mountains';
 import { NIGHT } from '../src/data/weather';
 import { awayFromBox } from '../src/sim/footprint';
 import { Night } from '../src/sim/night';
-import { meetings, planNight, poseAt } from '../src/sim/nightlife';
+import { ICE, iceHeight, meetings, planNight, poseAt } from '../src/sim/nightlife';
 import { STEP } from '../src/sim/resort';
 import { distance } from '../src/sim/terrain';
 import { play, sensible } from './bot';
@@ -19,6 +19,19 @@ test.each(Object.keys(MOUNTAINS) as MountainId[])('people meet in the village of
   for (const p of places.filter(p => p.what !== 'dinner')) {
     expect(resort.land!.houseNear(p.at, 8)).toBeUndefined();
     for (const q of places) if (q !== p && q.what !== 'dinner') expect(distance(p.at, q.at)).toBeGreaterThan(p.what === 'chat' || q.what === 'chat' ? 5 : 20);
+  }
+
+  // The ice is as long as for ice hockey, with nothing standing on it and no ground coming through.
+  const rink = places.find(p => p.what === 'rink')!;
+  const [sin, cos] = [Math.sin(rink.turn), Math.cos(rink.turn)];
+  for (let x = -ICE.x; x <= ICE.x; x += 5) {
+    for (let z = -ICE.z; z <= ICE.z; z += 4) {
+      const p = { x: rink.at.x + x * cos + z * sin, z: rink.at.z - x * sin + z * cos };
+      expect(resort.land!.houseNear(p, 1)).toBeUndefined();
+      expect(resort.land!.roadNear(p, 5)).toBe(false);
+      for (const box of resort.walks.boxes) expect(awayFromBox(box, p)).toBeGreaterThan(0);
+      expect(resort.terrain.height(p.x, p.z)).toBeLessThan(iceHeight(resort.terrain, rink));
+    }
   }
 
   const before = JSON.stringify(resort.save());

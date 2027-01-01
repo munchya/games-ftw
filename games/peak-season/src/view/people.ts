@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Pose } from '../sim/nightlife';
+import { iceHeight, type Pose } from '../sim/nightlife';
 import type { Terrain } from '../sim/terrain';
 import { bodies } from '../people/bodies';
 import { type Look, wrapped } from '../people/looks';
@@ -8,7 +8,7 @@ import { Persons } from '../people/persons';
 import { STRIDE, walk } from '../people/walking';
 import { grained } from './grain';
 import { goAround, isClose } from './closeup';
-import { ICE_LOW, iceHeight } from './nightlife';
+import { ICE_LOW } from './nightlife';
 import { everyNth, sight } from './sight';
 import { box, merged, nightGlow, painted, SCALE } from './world';
 
