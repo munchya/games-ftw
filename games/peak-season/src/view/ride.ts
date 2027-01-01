@@ -225,7 +225,7 @@ export class RideView {
     const way = speed > 1 ? Math.atan2(ride.vx, ride.vz) : heading;
     const drift = Math.atan2(Math.sin(way - heading - this.yaw), Math.cos(way - heading - this.yaw));
     // Skis that brake stand on their upper edges, so the body leans away from where it is going.
-    const carve = (this.carve = this.carver.step({ edge: ride.braking ? -this.side * 0.7 : ride.edge, speed, drift: speed > 1 ? drift : 0, air: ride.air || ride.fallen > 0 || ride.onRail, tucked: ride.tucked, gate: this.gate, cut: ride.cut * Math.min(1, 0.5 + ride.strain) }, seconds));
+    const carve = (this.carve = this.carver.step({ edge: ride.braking ? -this.side * 0.7 : ride.edge, speed, drift: speed > 1 ? drift : 0, air: ride.air || ride.fallen > 0 || ride.onRail, tucked: ride.tucked, gate: this.gate, cut: ride.cut * Math.min(1, 0.5 + ride.load) }, seconds));
     // Edges about to let go: the upper body struggles for balance.
     if (ride.slip > 0) carve.upright += (Math.sin(ride.time * 17) * 0.09 + Math.sin(ride.time * 29) * 0.05) * ride.slip;
     const angle = heading + this.yaw;
@@ -428,7 +428,7 @@ export class RideView {
     const fast = Math.min(1, speed / 38);
     this.wideShot += ((ride.stunt && ride.air ? 1 : 0) - this.wideShot) * (1 - Math.exp(-seconds * 4));
     // A deep turn presses them down and pushes them on: the eye comes closer and a little lower, and the picture gets wider and tips.
-    this.press += (ride.cut * Math.min(1, 0.35 + ride.strain * 1.1) - this.press) * (1 - Math.exp(-seconds * 5));
+    this.press += (ride.cut * Math.min(1, 0.35 + ride.load * 1.1) - this.press) * (1 - Math.exp(-seconds * 5));
     const { press } = this;
     const { back, above, clear, ahead } = standBehind(speed, press, this.wideShot);
     const from = { x: ride.x - fx * back, z: ride.z - fz * back };

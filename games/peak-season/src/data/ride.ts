@@ -9,6 +9,8 @@ export const RIDE = {
   start: 12,
   /** Skating over flat ground: how hard, and up to which speed, on their own and when the player wants to go faster. */
   push: { force: 7, until: 12, faster: 18, gentle: 2 },
+  /** Uphill, pushing gets slower with every bit of climb, and at `steepest` meters for each meter nobody gets ahead by it. Whoever comes to less than `stall` there turns around, this many radians per second. */
+  uphill: { steepest: 0.15, stall: 1.5, turn: 1.8 },
   /** Radians per second at walking pace, and how much less at 30 m/s. */
   turn: { slow: 2.1, fast: 1.15 },
   /** Seconds until the skis are fully on their edges. */
@@ -21,6 +23,8 @@ export const RIDE = {
   drive: { flat: 1.5, deep: 6, out: 2.5 },
   /** What a carved turn does to the edges: they hold a push of `free` (speed times radians per second) forever, and every `more` above it fills the strain by 1 each second. It is gone `rest` seconds after letting go. From `warn` on they slip, and at 1 the skier falls. */
   strain: { free: 18, more: 24, rest: 0.4, warn: 0.6 },
+  /** The same without a race, where a whole turn from one side to the other is never too much. Only holding on at full speed is. */
+  relaxed: { free: 24, more: 60 },
   jump: 6.6,
   /** Legs follow the ground when it falls away, in meters per second. Only an edge from which they would fly higher than a knee throws them off, and this much of it the legs still take. */
   stick: 6.5,

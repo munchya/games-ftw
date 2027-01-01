@@ -63,7 +63,8 @@ The game has its own guide for new players: **New here?** on the start screen, a
   how much energy is left: climbs take more, and gliding gives it back. On a phone, tap left and right in turn, swipe to change tracks, hold **Double pole**, and tap **Sprint**.
   In a race eight rivals start with you: some begin too fast, some follow you and sprint at the end. On a lap without a race there are small challenges, such as passing five skiers.
 - **Carving:** tap ← or → to slide the skis around, hold it on groomed snow to carve: the edges bite, you lean deep and
-  gain speed, the more the deeper the turn. A bar above the speed shows the strain. When it turns red, let go or change sides, or the edges slip and you fall.
+  gain speed, the more the deeper the turn. A bar above the speed shows the strain. When it turns red, let go or change sides, or the edges slip and you fall. In races it fills quickly; when you just ski, a normal turn never fills it.
+- **Uphill** you lose speed, the more the steeper it is. Pushing helps on gentle climbs only; from 15% on your speed carries you up, and when it is used up you turn back down.
 - A small map in the corner turns with you while you ski, so up is always down the slope. A yellow arrow shows the next turn and how far it is, two smaller ones what follows. In a race the map shows the
   line and the next gates; on a free run it is an overview of the slopes around, the lifts, the woods and the village. Leave the slope and the arrow points to the closest one below you. Once you ski on another slope, that is your run.
 - In **Ski & race** you choose your race suit, your helmet and your skis, and see your skier turn around in them.

@@ -13,6 +13,8 @@ export interface Tune {
   edging: number;
   /** Sledges and cross-country skis have no edges to carve with. */
   carves?: boolean;
+  /** Without a race, edges hold for much longer before they slip. */
+  relaxed?: boolean;
   /** Cross-country skis: nothing pushes but the skier, and they hold instead of sliding backwards. */
   own?: boolean;
   /** Meters per second squared, if it is not the one that makes slopes exciting. */

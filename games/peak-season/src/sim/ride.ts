@@ -152,8 +152,12 @@ export class Ride {
   cut = 0;
   /** How close edges that bite are to letting go, 0 to 1. At 1 they do. */
   strain = 0;
+  /** How deep the turn is, 0 to 1. In a race that is the strain; without one the edges hold a deep turn for longer. */
+  load = 0;
   /** Meters per second that this step of a carved turn adds. */
   private drive = 0;
+  /** Came to a stop on the way up, and turns back down. */
+  private stalled = false;
   /** Whether these edges slipped, so nothing comes back from them. */
   private spoiled = false;
   /** Seconds they have been held on the same edge, and which one. */
@@ -292,6 +296,10 @@ export class Ride {
       return;
     }
     this.perform(input, seconds);
+    const climb = gx * Math.sin(this.heading) + gz * Math.cos(this.heading);
+    // How much of a push is left on the way up.
+    const able = clamp(1 - climb / RIDE.uphill.steepest, 0, 1);
+    if (!own && !this.air) this.turnBack(input, climb, able, Math.atan2(-gx, -gz), seconds);
     const quick = this.stunt ? 0 : turning(speed) * this.tune.turn * (this.air ? 0.5 : this.tucked ? 0.7 : 1);
     this.heading -= this.edge * quick * seconds;
 
@@ -309,12 +317,14 @@ export class Ride {
       ahead += (Math.hypot(ahead, aside - held) - Math.abs(ahead)) * RIDE.carve * (ahead < 0 ? -1 : 1);
       aside = held;
       this.skid = Math.abs(aside);
-      if (ahead > 0) ahead += this.drive;
+      if (ahead > 0) ahead += this.drive * able;
       const against = surface.friction * gravity + (this.tucked ? RIDE.drag.tuck : RIDE.drag.up) * this.tune.drag * this.wind * ahead * ahead + (input.brake ? (RIDE.brake * gravity) / RIDE.gravity : 0);
       ahead = Math.sign(ahead) * Math.max(0, Math.abs(ahead) - against * seconds);
       // Pushing gets everyone over flat parts.
       if (own) ahead = Math.max(0, ahead);
-      else if (!input.brake && ahead < (input.tuck ? RIDE.push.faster : RIDE.push.until)) ahead += (this.gentle ? RIDE.push.gentle : RIDE.push.force) * seconds;
+      else if (!input.brake && !this.stalled && ahead < (input.tuck ? RIDE.push.faster : RIDE.push.until) * able) ahead += (this.gentle ? RIDE.push.gentle : RIDE.push.force) * seconds;
+      // The edges hold whoever stands on the way up, so nobody slides down backward.
+      if (!own && climb > 0 && ahead < 0) ahead = Math.min(0, ahead + (RIDE.push.force + gravity * climb) * seconds);
       this.vx = fx * ahead + fz * aside;
       this.vz = fz * ahead - fx * aside;
     } else this.skid = 0;
@@ -322,7 +332,7 @@ export class Ride {
     const [x, z] = [this.x, this.z];
     this.move(seconds, input.jump);
     // Between walls the skis turn to where there is a way out.
-    this.stood = input.brake || (own && !this.lost.touched) || Math.hypot(this.x - x, this.z - z) > seconds * 0.7 ? 0 : this.stood + seconds;
+    this.stood = input.brake || this.stalled || (own && !this.lost.touched) || Math.hypot(this.x - x, this.z - z) > seconds * 0.7 ? 0 : this.stood + seconds;
     if (this.stood > 1.2) {
       this.heading = this.wayOut(gx, gz);
       this.vx = this.vz = this.stood = 0;
@@ -337,6 +347,15 @@ export class Ride {
       this.trouble = { x: this.x, z: this.z, times: RIDE.trapped.times };
       this.rescue();
     }
+  }
+
+  /** Too steep to go on and no speed left: the tips swing back down the hill, unless the player turns them. */
+  private turnBack(input: Input, climb: number, able: number, down: number, seconds: number): void {
+    const { stall, turn } = RIDE.uphill;
+    const off = Math.atan2(Math.sin(down - this.heading), Math.cos(down - this.heading));
+    if (climb > 0 && able < 0.15 && this.speed < stall) this.stalled = true;
+    else if (Math.abs(off) < 0.8 || this.speed > stall * 2) this.stalled = false;
+    if (this.stalled && !input.brake && Math.abs(input.steer) < 0.3) this.heading += clamp(off, -turn * seconds, turn * seconds);
   }
 
   /** Ran into something, or stands in front of it. */
@@ -392,12 +411,17 @@ export class Ride {
     const { free, more, rest } = RIDE.strain;
     const push = speed * turning(speed) * Math.abs(this.edge) * (this.tucked ? 0.7 : 1);
     // Firmly on one edge it adds up; between two turns the legs recover.
-    const before = this.strain;
-    this.strain = clamp(this.strain + seconds * (goal > 0 ? (Math.max(0, push - free) / more) * this.cut : -1 / rest), 0, 1);
+    const before = this.load;
+    const fill = (now: number, hold: { free: number; more: number }) => clamp(now + seconds * (goal > 0 ? (Math.max(0, push - hold.free) / hold.more) * this.cut : -1 / rest), 0, 1);
+    const { relaxed = false } = this.tune;
+    this.strain = fill(this.strain, relaxed ? RIDE.relaxed : { free, more });
+    this.load = relaxed ? Math.min(RIDE.strain.warn, fill(this.load, { free, more })) : this.strain;
     this.spoiled = this.slip > 0 || (this.spoiled && this.strain > 0);
     // The bent skis push forward, the more the deeper they are, and spring back at the end.
     const { flat, deep, out } = RIDE.drive;
-    this.drive = this.spoiled || this.air || input.brake ? 0 : this.cut * (flat + deep * this.strain) * seconds + Math.max(0, before - this.strain) * out;
+    // A turn that is as deep as it gets and goes on brings nothing more, or holding on would beat a tuck.
+    const deeper = relaxed && this.load >= RIDE.strain.warn ? 0 : deep * this.load;
+    this.drive = this.spoiled || this.air || input.brake ? 0 : this.cut * (flat + deeper) * seconds + Math.max(0, before - this.load) * out;
   }
   /** How much the edges slip under too much strain, 0 to 1: the last warning before a fall. */
   get slip(): number {
@@ -623,7 +647,7 @@ export class Ride {
   private tumble(keep: number, reason: Ride['crash']['reason'], toward: number | null = null): void {
     this.crash = { reason, speed: this.speed, toward };
     this.next = this.stunt = this.landed = null;
-    this.twist = this.strain = this.cut = 0;
+    this.twist = this.strain = this.load = this.cut = 0;
     this.onRail = false;
     this.fallen = RIDE.fall;
     this.falls++;

@@ -51,6 +51,61 @@ describe('skiing yourself', () => {
     expect(flat.speed).toBeGreaterThan(2);
   });
 
+  /** Facing up the ramp, far from its edges. */
+  const uphill = (grade: number, more: Partial<RideWorld> = {}) => new Ride(world(ramp(grade), more), { x: 2500, z: 4000 }, { x: 2500, z: 3900 });
+  const pace = (grade: number, tuck: boolean) => go(uphill(grade), 12, { tuck }).speed;
+
+  it.each([false, true])('gets slower the steeper it goes up, also while pushing: %s', tuck => {
+    const speeds = [0, 0.04, 0.08, 0.12].map(grade => pace(grade, tuck));
+    for (let i = 1; i < speeds.length; i++) expect(speeds[i]).toBeLessThan(speeds[i - 1] * 0.85);
+    expect(speeds[3]).toBeLessThan(speeds[0] * 0.3);
+  });
+
+  it.each([0.2, 0.3, 0.5])('only swings up a hill that rises %s, then turns around and goes down', grade => {
+    for (const tuck of [false, true]) {
+      const ride = uphill(grade);
+      const from = ride.y;
+      let highest = from;
+      let back = 0;
+      for (let i = 0; i < 20 * 60; i++) {
+        ride.step({ ...STILL, tuck }, 1 / 60);
+        highest = Math.max(highest, ride.y);
+        back = Math.min(back, ride.vx * Math.sin(ride.heading) + ride.vz * Math.cos(ride.heading));
+      }
+      // All the height comes from the speed they had.
+      expect(highest - from).toBeLessThan(RIDE.start ** 2 / (2 * RIDE.gravity) + 1);
+      expect(ride.y).toBeLessThan(from);
+      expect(back).toBeGreaterThan(-0.5);
+      expect(ride.falls).toBe(0);
+    }
+  });
+
+  it('carries more speed farther up', () => {
+    const height = (speed: number) => {
+      const ride = uphill(0.3);
+      const from = ride.y;
+      ride.shove(speed - ride.speed);
+      let highest = from;
+      for (let i = 0; i < 600; i++) {
+        ride.step(STILL, 1 / 60);
+        highest = Math.max(highest, ride.y);
+      }
+      return highest - from;
+    };
+    expect(height(24)).toBeGreaterThan(height(12) * 2.5);
+  });
+
+  it('can not carve its way up', () => {
+    const ride = uphill(0.25);
+    const from = ride.y;
+    let highest = from;
+    for (let i = 0; i < 20 * 60; i++) {
+      ride.step({ ...STILL, steer: i % 90 < 45 ? 1 : -1 }, 1 / 60);
+      highest = Math.max(highest, ride.y);
+    }
+    expect(highest - from).toBeLessThan(4.5);
+  });
+
   it('jumps and lands again', () => {
     const ride = go(top(world(ramp(0.2))), 5);
     ride.step({ ...STILL, jump: true }, 1 / 60);
@@ -163,6 +218,46 @@ describe('skiing yourself', () => {
       const ride = fast();
       for (let i = 0; i < 14; i++) go(ride, 0.8, { steer: i % 2 ? 1 : -1 });
       expect(ride.falls).toBe(0);
+    });
+
+    describe('without a race', () => {
+      const FREE = { turn: 1, drag: 1, edging: 1, relaxed: true };
+      const free = (grade: number) => go(new Ride(world(ramp(grade)), { x: 2500, z: 500 }, { x: 2500, z: 600 }, FREE), 8);
+      /** Holds a turn at a steady speed. */
+      const held = (speed: number, seconds: number) => {
+        const ride = free(0.3);
+        for (let t = 0; t < seconds; t += 1 / 120) {
+          const now = ride.speed;
+          [ride.vx, ride.vz] = [(ride.vx / now) * speed, (ride.vz / now) * speed];
+          ride.step({ ...STILL, steer: 1 }, 1 / 120);
+        }
+        return ride;
+      };
+      it('a whole turn never makes the edges slip, and only very long ones at full speed end in a fall', () => {
+        for (const speed of [15, 20, 25, 30]) expect(held(speed, 2.6).slip, `${speed}`).toBe(0);
+        expect(held(20, 6).falls).toBe(0);
+        expect(held(40, 5).falls).toBe(1);
+      });
+      it('wide turns can be linked forever, and bring speed without beating a tuck', () => {
+        for (const grade of [0.15, 0.3, 0.45]) {
+          for (const seconds of [0.8, 1.4, 2]) {
+            const mean = (input: (i: number) => Partial<Input>) => {
+              const ride = free(grade);
+              let sum = 0;
+              // From the middle of a turn to the middle of the next.
+              go(ride, seconds / 2, input(1));
+              for (let i = 0; i < 16; i++) {
+                go(ride, seconds, input(i));
+                if (i >= 6) sum += ride.speed / 10;
+              }
+              expect(ride.falls, `${grade} ${seconds}`).toBe(0);
+              return sum;
+            };
+            const [carved, tuck] = [mean(i => ({ steer: i % 2 ? 1 : -1 })), mean(() => ({ tuck: true }))];
+            expect(carved, `${grade} ${seconds}`).toBeLessThan(tuck);
+          }
+        }
+      });
     });
 
     it('needs firm snow, speed, and skis', () => {
@@ -298,7 +393,13 @@ describe('things in the way', () => {
       for (const each of [1 / 30, 1 / 120]) {
         const ride = top(world(ramp(grade), { obstacle: wall }));
         for (let t = 0; t < 40; t += each) {
+          const { x, z } = ride;
           ride.step({ ...STILL, tuck: true, steer: Math.sin(t) * 0.3 }, each);
+          // Whoever is stuck at it for long is put on open snow, which may be behind it. Nobody skis that far in one step.
+          if (Math.hypot(ride.x - x, ride.z - z) > 3.5) {
+            expect(t).toBeGreaterThan(RIDE.trapped.seconds);
+            break;
+          }
           expect(ride.z).toBeLessThanOrEqual(700);
         }
         expect(ride.falls).toBeGreaterThan(0);

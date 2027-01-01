@@ -394,7 +394,7 @@ class Session {
     const world = hill ? { ...fenced, ramp: (p: Point) => Math.max(plain.ramp(p), hill(p)) } : fenced;
     const blocked = (p: Point) => plain.obstacle(p) !== null;
     const [from, toward, at] = course ? [...gridOf(course), course.start] as const : trail ? setOff(slope.path, blocked) : [...startOf(slope, blocked), 0] as const;
-    const ride = new Ride(world, from, toward, skis ?? (trail ? STRIDE.skis : { turn: 1, drag: 1, edging: 1, carves: gear !== 'sledge' }));
+    const ride = new Ride(world, from, toward, skis ?? (trail ? STRIDE.skis : { turn: 1, drag: 1, edging: 1, carves: gear !== 'sledge', relaxed: true }));
     const strider = trail ? new Strider(ride, course?.path ?? slope.path, at) : null;
     view.strider = strider;
     let contest: Contest | null = null;
@@ -1284,7 +1284,7 @@ class Session {
     sound.play(riding ? 0.65 : 1, night.active);
     sound.surround(
       {
-        edges: riding && !riding.ride.air && riding.ride.fallen <= 0 ? Math.min(1, 0.06 + riding.ride.speed * 0.008 + riding.ride.skid * 0.14 + riding.ride.slip * 0.5 + riding.ride.strain * riding.ride.cut * 0.3 + Math.abs(riding.ride.edge) * riding.ride.speed * 0.016) : 0,
+        edges: riding && !riding.ride.air && riding.ride.fallen <= 0 ? Math.min(1, 0.06 + riding.ride.speed * 0.008 + riding.ride.skid * 0.14 + riding.ride.slip * 0.5 + riding.ride.load * riding.ride.cut * 0.3 + Math.abs(riding.ride.edge) * riding.ride.speed * 0.016) : 0,
         rush: riding ? Math.min(1, riding.ride.speed / 38) ** 1.4 : 0,
         wind: 0.12 + this.weather.wind * 0.3 + far / 300,
         skis: Math.min(1, skiing / 5) * close,
