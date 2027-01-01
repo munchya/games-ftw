@@ -201,7 +201,7 @@ export class PatrolView extends CrewView {
       for (const i of [0, 1]) {
         const seat = this.seated(edge.lift as LiftState, done, edge.kind === 'down', lifts, taken);
         if (!seat) return;
-        this.person(seat.root, pair.id * 2 + i, seat.sits ? 'sit' : 'stand', { gear: 'skis', low: 0.05, lean: 0, time, sit: seat.sits ? 1 : 0 });
+        this.person(seat.root, pair.id * 2 + i, seat.sits ? 'sit' : 'stand', { gear: 'skis', low: 0.05, lean: 0, time, ...seat.rest });
         show(seat.root, i);
       }
       return;

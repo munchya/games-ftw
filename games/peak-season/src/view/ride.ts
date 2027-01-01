@@ -158,7 +158,7 @@ export class RideView {
   private way = 0;
   private wide = 62;
   private started = false;
-  private readonly steady = new Steady();
+  private steady = new Steady();
   /** How far the skis point down. */
   private pitch = 0;
   /** How much the snow rises toward their left. */
@@ -311,6 +311,13 @@ export class RideView {
       gear: 'nordic', low: Math.max(this.low, (poles?.wind ?? 0) * 0.25), lean: lean * 0.8, bank: this.bank, time: ride.time, wedge: ride.braking ? Math.min(1, this.low / 0.2) : 0,
       stride: { phase: legs.phase, side: legs.side, much: 1 - this.low }, poling: this.armed < 0.02 ? 0 : this.armed * (1 - this.low), push: { phase: arms.phase, count: both, wind: 0, tips: 0 },
     };
+  }
+
+  /** They come from somewhere else, so nothing goes on from where it was. */
+  anew(): void {
+    this.started = false;
+    this.steady = new Steady();
+    this.carver = new Carver();
   }
 
   /** Nobody skis: only `others` are there, and the player, if a place for them on a lift is given. */

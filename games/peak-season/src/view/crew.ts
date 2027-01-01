@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { closest } from '../sim/network';
+import type { Stance } from '../people/pose';
 import type { LiftState } from '../sim/resort';
 import type { Terrain } from '../sim/terrain';
 import { Crowd, FIGURES, MAP } from './figures';
@@ -60,19 +61,19 @@ export abstract class CrewView {
     return new THREE.Matrix4().compose(new THREE.Vector3(x, this.ground(x, z), z).multiplyScalar(SCALE), new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, roll, 'YXZ')), new THREE.Vector3().setScalar(this.unit));
   }
 
-  /** On a lift, `done` meters from where they got on. Null inside a cabin, or where there is no seat left. */
-  protected seated(lift: LiftState, done: number, down: boolean, lifts: LiftViews, taken: Map<string, number>): { root: THREE.Matrix4; sits: boolean } | null {
+  /** On a lift, `done` meters from where they got on. Null inside a cabin on the map, or where there is no seat left. */
+  protected seated(lift: LiftState, done: number, down: boolean, lifts: LiftViews, taken: Map<string, number>): { root: THREE.Matrix4; sits: boolean; rest: Pick<Stance, 'sit' | 'lost'> } | null {
     const { close } = this;
     const model = lifts.models.get(lift.id);
     const clock = close ? glide(close, lift) : lift.clock;
     let seat = model?.seat(done, down, clock, taken);
     // Where somebody sits already, they take one of the next chairs.
     for (let k = 1; model && seat?.full && lift.type !== 'gondola' && k < 6 && done > k * model.spacing; k++) seat = model.seat(done - k * model.spacing, down, clock, taken);
-    if (!seat || lift.type === 'gondola' || (close && seat.full)) return null;
+    if (!seat || (lift.type === 'gondola' && !close) || (close && seat.full)) return null;
     const at = { x: seat.at.x / SCALE, z: seat.at.z / SCALE };
     const root = close
       ? aboard(seat, this.terrain.height(at.x, at.z), Math.atan2(lift.rise, lift.length))
       : new THREE.Matrix4().compose(seat.at, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, seat.turn, seat.sway, 'YXZ')), new THREE.Vector3().setScalar(MAP * Math.min(this.size, seat.sits ? seat.size : this.size)));
-    return { root, sits: seat.sits };
+    return { root, sits: seat.sits, rest: { sit: seat.sit ?? 0, ...(seat.inside ? { lost: [true, true] } : {}) } };
   }
 }

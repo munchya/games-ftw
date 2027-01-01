@@ -129,6 +129,8 @@ export class RidePanel {
   private readonly fresh = new Set<Action>();
   /** Sitting on a lift, and what the line at the top says instead of the keys. */
   private aboard = false;
+  /** Whether there is a card that nobody has seen yet. */
+  private told = false;
   private readonly skip: HTMLButtonElement;
   private readonly clock = el('div', 'race-clock');
   private readonly watch = el('strong');
@@ -354,7 +356,9 @@ export class RidePanel {
   /** The skier has changed to another slope. The ride goes on. */
   cross(name: string): void {
     this.name = name;
-    this.card.hidden = this.clock.hidden = this.trick.hidden = true;
+    this.card.hidden = this.clock.hidden = this.trick.hidden = this.skip.hidden = this.cue.hidden = true;
+    this.card.classList.remove('aside');
+    this.aboard = this.told = false;
   }
   /** Whether the card with the result covers the picture. */
   get showsCard(): boolean {
@@ -373,14 +377,13 @@ export class RidePanel {
     this.energy.hidden = !nordic;
     this.grip.hidden = nordic;
     this.lesson.node.hidden = !nordic;
-    this.pushed = this.flying = this.aboard = false;
+    this.pushed = this.flying = this.aboard = this.told = false;
     this.fresh.clear();
     this.card.hidden = this.trick.hidden = this.skip.hidden = true;
     this.clock.hidden = this.big.hidden = this.wrong.hidden = true;
     this.card.classList.remove('aside');
     this.node.classList.remove('ceremony');
-    for (const tag of this.tags.values()) tag.remove();
-    this.tags.clear();
+    this.untag();
   }
 
   /** Moves the card out of the way of the podium. */
@@ -410,9 +413,10 @@ export class RidePanel {
   }
 
   /** On the way up. `left` is in meters. */
-  riding(name: string, left: number, stopped: boolean, kmh: number): void {
-    this.aboard = true;
-    this.card.hidden = this.trick.hidden = true;
+  riding(name: string, left: number, stopped: boolean, kmh: number, card = false): void {
+    this.aboard = this.map.node.hidden = true;
+    this.card.hidden = !card;
+    this.trick.hidden = true;
     this.clock.hidden = this.big.hidden = this.wrong.hidden = this.meter.hidden = true;
     this.skip.hidden = false;
     this.node.classList.toggle('touch', this.touch);
@@ -421,6 +425,31 @@ export class RidePanel {
     setText(this.more, `${name}, ${Math.round(left / 10) * 10} m to the top`);
     setText(this.help, stopped ? 'The lift has stopped. You can skip to the top.' : this.touch ? 'Hold a side to look around.' : '← → look around   ↑ faster   Esc stop');
     this.help.hidden = false;
+  }
+
+  /** Takes all names off the picture. */
+  untag(): void {
+    for (const tag of this.tags.values()) tag.remove();
+    this.tags.clear();
+  }
+
+  /** The card waits while there is a lift to ski to. */
+  hold(): void {
+    this.card.hidden = true;
+    this.told = true;
+  }
+  /** What the card says can be read on the way up, or while the skier stands still. */
+  reveal(aside = false): void {
+    if (!this.told) return;
+    this.told = false;
+    this.card.classList.toggle('aside', aside);
+    this.card.hidden = false;
+  }
+  /** A word on what happens by itself. */
+  hint(text: string): void {
+    this.cue.hidden = !text;
+    setText(this.cue, text);
+    this.cue.className = 'ride-cue good';
   }
 
   /** At the top of a lift: which way down? */

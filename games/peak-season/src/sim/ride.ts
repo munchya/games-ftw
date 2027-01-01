@@ -232,6 +232,14 @@ export class Ride {
   /** Which part of the wind reaches them. Less than 1 behind somebody else. */
   wind = 1;
 
+  /** Stands up from a lift, and glides away from it. A new run begins. */
+  from(at: Point, heading: number, speed: number): void {
+    Object.assign(this, { x: at.x, z: at.z, heading, vx: Math.sin(heading) * speed, vz: Math.cos(heading) * speed, vy: 0, edge: 0, cut: 0, strain: 0, load: 0, drive: 0, air: false, fallen: 0, falls: 0, time: 0, top: 0, drop: 0, met: null, stunt: null, landed: null, twist: 0, onRail: false, stalled: false });
+    this.ramp = this.world.ramp(at);
+    this.y = this.world.terrain.height(at.x, at.z) + this.ramp;
+    this.safe = RIDE.safe;
+  }
+
   /** A push forward, in meters per second. */
   shove(by: number): void {
     this.vx += Math.sin(this.heading) * by;

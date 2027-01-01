@@ -99,7 +99,7 @@ export class SchoolView extends CrewView {
         if (!this.away(x, z)) this.person(this.stand(x, z, Math.atan2(b.x - a.x, b.z - a.z), 0, false), lesson, i, teaches, 'stand', { gear: 'skis', low: 0.05, lean: 0, time });
       } else {
         const seat = this.seated(leg.lift as LiftState, done, leg.kind === 'down', lifts, taken);
-        if (seat) this.person(seat.root, lesson, i, teaches, seat.sits ? 'sit' : 'stand', { gear: 'skis', low: 0.05, lean: 0, time, sit: seat.sits ? 1 : 0 });
+        if (seat) this.person(seat.root, lesson, i, teaches, seat.sits ? 'sit' : 'stand', { gear: 'skis', low: 0.05, lean: 0, time, ...seat.rest });
       }
     }
   }

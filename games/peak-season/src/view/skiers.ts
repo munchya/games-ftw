@@ -83,10 +83,11 @@ const PUFF_LIFE = 0.55;
 /** Units to a meter for people close by, who are a little larger than in real life. */
 export const LIFE = SCALE * 1.18;
 /** Puts someone with joints onto a lift: on their seat, or standing in the snow on a tow lift, where `floor` is the height of the ground and `steep` how much it climbs. */
-export const aboard = (seat: { at: THREE.Vector3; turn: number; sway: number; sits: boolean }, floor: number, steep: number): THREE.Matrix4 =>
+export const aboard = (seat: { at: THREE.Vector3; turn: number; sway: number; sits: boolean; sit?: number }, floor: number, steep: number, sit = seat.sit ?? (seat.sits ? 1 : 0)): THREE.Matrix4 =>
   new THREE.Matrix4().compose(
-    seat.sits ? seat.at.clone().setY(seat.at.y - 0.42 * LIFE) : new THREE.Vector3(seat.at.x, (floor + 0.1) * SCALE, seat.at.z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(seat.sits ? 0 : -steep, seat.turn, seat.sway, 'YXZ')),
+    // Somebody who is just getting on is between the two.
+    seat.at.clone().setY((seat.at.y - 0.42 * LIFE) * sit + (floor + 0.1) * SCALE * (1 - sit)),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(-steep * (1 - sit), seat.turn, seat.sway, 'YXZ')),
     new THREE.Vector3().setScalar(LIFE),
   );
 const smoothstep = (v: number): number => {
@@ -258,6 +259,17 @@ export class SkierViews {
         const first = resort.walks.inLine(edge.lift, 1);
         const [fx, fz] = [bottom.x - first.x, bottom.z - first.z];
         angle = Math.atan2(fx, fz);
+        const line = close && lifts.models.get(edge.lift.id)?.real?.line;
+        if (line) {
+          // In real size they stand close together between the ropes, and leave the right side free for the player.
+          const k = inLine.get(guest) ?? 0;
+          const at = line.at(line.size.half + (1 - (k % 3)) * 0.85 - 0.3, -4.6 - Math.floor(k / 3) * 1.9);
+          const way = before ? Math.hypot(at.x - before.x, at.z - before.z) : 0;
+          // Whoever moves up slides there.
+          const part = before && way < 9 && way > 0.01 ? Math.min(1, (elapsed * 1.6) / way) : 1;
+          ({ x, z } = before && part < 1 ? { x: before.x + (at.x - before.x) * part, z: before.z + (at.z - before.z) * part } : at);
+          angle = line.angle;
+        }
       } else if (before && Math.hypot(x - before.x, z - before.z) > 0.05) {
         angle = Math.atan2(x - before.x, z - before.z);
       }
@@ -270,7 +282,7 @@ export class SkierViews {
       } else position.set(x * SCALE, (terrain.height(x, z) + (close ? ABOVE.close + 0.04 : 1.8) + air) * SCALE, z * SCALE);
       this.last.set(guest.id, { x, z, turn: angle });
       // Inside a cabin, a bus or a restaurant.
-      if (guest.doing === 'eating' || guest.bus || riding?.lift.type === 'gondola') continue;
+      if (guest.doing === 'eating' || guest.bus || (riding?.lift.type === 'gondola' && !close)) continue;
       // From close by, nobody sits inside somebody else.
       if (close && seat?.full) continue;
       if (close && (seat || guest.doing === 'queuing') && Math.hypot(position.x / SCALE - close.at.x, position.z / SCALE - close.at.z) < JOINTED) {
@@ -278,7 +290,7 @@ export class SkierViews {
         const place = seat ?? { at: position, turn: angle, sway: 0, sits: false };
         const floor = terrain.height(position.x / SCALE, position.z / SCALE);
         const steep = seat && riding ? Math.atan2(riding.lift.rise, riding.lift.length) : 0;
-        close.riders.add(aboard(place, floor, steep), { gear: board ? 'board' : 'skis', low: 0.05, lean: 0, time: close.clock + guest.lane * 9, sit: seat?.sits ? 1 : 0 }, dress(guest));
+        close.riders.add(aboard(place, floor, steep), { gear: board ? 'board' : 'skis', low: 0.05, lean: 0, time: close.clock + guest.lane * 9, sit: seat?.sit ?? 0, ...(seat?.inside ? { lost: [true, true] } : {}) }, dress(guest));
         if (famous(guest)) this.fame.star(place.at, guest.id, (seat?.sits ? 1.7 : 2.5) * LIFE, 0.25 * LIFE);
         continue;
       }

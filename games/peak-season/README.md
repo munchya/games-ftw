@@ -92,6 +92,8 @@ The game has its own guide for new players: **New here?** on the start screen, a
   ski there yourself, go around the crossed skis. In races nobody gets hurt.
 - Smaller things happen at the edge of a slope, too: a ski slides away, a binding breaks, a beginner is too tired, somebody is lost or much too fast, or a marker comes loose.
   They close nothing and upset nobody. A pair that skis past stops and helps, and skis down slowly with whoever is tired. Without one, guests manage by themselves after a while.
+- Next to you on skis, **lifts** have their real size: chairs swing around the big wheel, safety bars close, and cabins open their doors in the station. Just ski in from the right, and the next
+  chair picks you up. After a run you glide to the closest lift by yourself if you press nothing, and at the top you get off and ski on. Where several slopes begin, signs show the ways.
 - Each **ski school** sends out classes all day: two private lessons, and two groups of kids in yellow-green vests with one instructor ahead and one behind. They walk to the lift, ride up
   and ski down easy slopes as a long snake. Every now and then they stop at the edge, and the instructor explains something. Click a class to hear what, or follow it. They need a
   lift with a green or blue slope.
