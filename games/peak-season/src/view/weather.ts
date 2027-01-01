@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { Sky } from '../data/weather';
 import type { Terrain } from '../sim/terrain';
+import { Flakes } from './flakes';
 import { clouds } from './grain';
 import type { Cannon } from './slopes';
 import { SCALE } from './world';
 
-const FLAKES = 7000;
 const DROPS = 420;
 /** Snow the wind blows off the highest places. */
 const SUMMITS = 14;
@@ -70,10 +70,8 @@ export class WeatherView {
   private shade = 0;
   private readonly wisps: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly peaks: THREE.Vector3[];
-  private readonly flakes: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+  private readonly flakes = new Flakes();
   private readonly spray: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
-  /** Places in a box from 0 to 1, moved to wherever the camera looks. */
-  private readonly places = Float32Array.from({ length: FLAKES * 3 }, () => Math.random());
 
   constructor(terrain: Terrain) {
     const map = dot();
@@ -86,7 +84,7 @@ export class WeatherView {
       this.group.add(mesh);
       return mesh;
     };
-    this.flakes = points(FLAKES, 0.1);
+    this.group.add(this.flakes.mesh);
     this.spray = points(DROPS, 0.12);
     this.peaks = summits(terrain);
     this.wisps = points(this.peaks.length * WISPS, 0.55);
@@ -109,30 +107,7 @@ export class WeatherView {
 
     const bright = glow(dark, false);
     this.blow(time, glow(dark, close));
-    this.flakes.visible = this.falling > 0.02;
-    if (this.flakes.visible) {
-      // Skiing through it, every flake counts; from above only the many.
-      const side = Math.max(close ? 0.9 : 8, camera.position.distanceTo(target) * 1.5);
-      const { places } = this;
-      const position = this.flakes.geometry.attributes.position as THREE.BufferAttribute;
-      const middle = camera.position.clone().lerp(target, 0.45);
-      // Fixed in the world, so the snow doesn't move along with the camera.
-      const wrap = (v: number, center: number) => center + ((((v * side - center) % side) + side * 1.5) % side) - side / 2;
-      const count = Math.floor(FLAKES * Math.min(1, this.falling * 1.1));
-      for (let i = 0; i < count; i++) {
-        const k = i * 3;
-        const speed = 0.05 + places[k + 1] * 0.03;
-        places[k] = (places[k] + (this.wind * 0.06 * seconds * 8) / side + 1) % 1;
-        places[k + 1] = (places[k + 1] - (speed * seconds * 14 * (0.6 + this.falling)) / side + 1) % 1;
-        const sway = Math.sin(time * 1.3 + i) * 0.05;
-        position.setXYZ(i, wrap(places[k], middle.x) + sway, wrap(places[k + 1], middle.y), wrap(places[k + 2], middle.z));
-      }
-      position.needsUpdate = true;
-      this.flakes.geometry.setDrawRange(0, count);
-      this.flakes.material.size = 0.0058 * side;
-      this.flakes.material.opacity = 0.9;
-      this.flakes.material.color.setScalar(bright);
-    }
+    this.flakes.update(camera, target, { falling: this.falling, wind: this.wind, time, seconds, bright, close });
 
     this.spray.visible = blowing && cannons.length > 0;
     if (!this.spray.visible) return;

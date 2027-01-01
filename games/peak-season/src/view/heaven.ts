@@ -7,7 +7,7 @@ import { COVERED } from './snow';
 const FRAGMENT = `
 uniform vec3 sun;
 uniform vec3 haze;
-uniform float dawn, dusk, gray, dark, time;
+uniform float dawn, dusk, gray, dark, time, snowing;
 uniform sampler2D ranges;
 varying vec3 vWay;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -76,9 +76,19 @@ void main() {
   }
   color = mix(haze, color, smoothstep(-0.02, 0.012, way.y));
   // These are colors of a screen; light adds up differently.
-  gl_FragColor = vec4(pow(color, vec3(2.2)) * 1.25, 1.0);
+  vec3 light = pow(color, vec3(2.2)) * 1.25;
+  // Falling snow hides the ranges and the low clouds, in the same color in which the land disappears.
+  float hidden = smoothstep(0.0, 0.7, snowing) * mix(0.35, 1.0, exp(-max(0.0, up - 0.05) * 7.0));
+  #ifndef TONE_MAPPING
+    light = mix(light, pow(haze, vec3(2.2)), hidden);
+  #endif
+  gl_FragColor = vec4(light, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  // Straight to the screen, three.js adds fog to the finished colors.
+  #ifdef TONE_MAPPING
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, hidden);
+  #endif
 }`;
 
 /** The sky for someone standing on the mountain: sun, clouds and far ranges. From above, the page's own sky is enough. */
@@ -87,7 +97,7 @@ export class Heaven {
 
   constructor() {
     const material = new THREE.ShaderMaterial({
-      uniforms: { sun: { value: new THREE.Vector3(0, 1, 0) }, haze: { value: new THREE.Vector3() }, dawn: { value: 0 }, dusk: { value: 0 }, gray: { value: 0 }, dark: { value: 0 }, time: { value: 0 }, ranges: { value: null } },
+      uniforms: { sun: { value: new THREE.Vector3(0, 1, 0) }, haze: { value: new THREE.Vector3() }, dawn: { value: 0 }, dusk: { value: 0 }, gray: { value: 0 }, dark: { value: 0 }, time: { value: 0 }, snowing: { value: 0 }, ranges: { value: null } },
       vertexShader: 'varying vec3 vWay;\nvoid main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: FRAGMENT,
       side: THREE.BackSide,
@@ -109,13 +119,13 @@ export class Heaven {
   }
 
   /** `haze` is the color in which far things disappear. */
-  light(day: Daylight, look: { dark: number; gray: number; time: number }, haze: THREE.Color): void {
+  light(day: Daylight, look: { dark: number; gray: number; time: number; snowing: number }, haze: THREE.Color): void {
     const { uniforms } = this.mesh.material;
     (uniforms.sun.value as THREE.Vector3).copy(day.sun);
     const { r, g, b } = haze.getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
     (uniforms.haze.value as THREE.Vector3).set(r, g, b);
     Object.assign(uniforms.dawn, { value: day.dawn });
     Object.assign(uniforms.dusk, { value: day.dusk });
-    for (const name of ['dark', 'gray', 'time'] as const) uniforms[name].value = look[name];
+    for (const name of ['dark', 'gray', 'time', 'snowing'] as const) uniforms[name].value = look[name];
   }
 }

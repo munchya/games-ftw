@@ -284,7 +284,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       fog.color.copy(haze).lerp(pinkHaze, rosy).lerp(goldHaze, golden).lerp(cloud, gray).lerp(nightHaze, dark);
       // The view closes in, but what is being looked at stays visible.
       const away = camera.position.distanceTo(controls.target);
-      heaven.light({ sun: from, dawn: rosy, dusk: golden }, { dark, gray, time }, fog.color);
+      heaven.light({ sun: from, dawn: rosy, dusk: golden }, { dark, gray, time, snowing: thick }, fog.color);
       scene.environment = skylight.now(heaven, { x: from.x, y: from.y, z: from.z, dawn: rosy, dusk: golden, gray, dark }, ground);
       shining.value.set(from.x, from.y, from.z, (1 - gray) * (1 - thick) * (1 - dark));
       near.value.w = riding ? 1 - dark * 0.35 : 0;
@@ -293,8 +293,9 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       sight.look(camera, riding !== null || renderer.shadowMap.needsUpdate);
       if (riding) {
         if (lit !== dark > 0.02) lamps((lit = dark > 0.02));
-        fog.near = 40 + (0.6 - 40) * thick;
-        fog.far = 300 + (7 - 300) * thick;
+        // Falling snow hides what is far away, while the next 100 m or more stay clear.
+        fog.near = 40 * (0.6 / 40) ** thick;
+        fog.far = 300 * (7 / 300) ** thick;
         return;
       }
       fog.near = 80 + (away * 0.6 - 80) * thick;
