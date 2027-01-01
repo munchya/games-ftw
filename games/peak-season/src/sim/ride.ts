@@ -38,6 +38,8 @@ export interface Obstacle extends Point {
   nz?: number;
   /** Which guest it is. */
   person?: number;
+  /** A net or a cushion, which catches people without hurting them. */
+  soft?: boolean;
 }
 
 /** A jump or a rail, and the unit vector down the slope. */
@@ -492,7 +494,7 @@ export class Ride {
   /** Against something: over it goes when it was fast, and along it when it only was a touch. */
   private bump(hit: Obstacle, seconds: number): void {
     const { speed } = this;
-    this.lost.touched = true;
+    if (!hit.soft) this.lost.touched = true;
     let [nx, nz] = [hit.nx ?? this.x - hit.x, hit.nz ?? this.z - hit.z];
     const long = Math.hypot(nx, nz);
     [nx, nz] = long > 1e-6 ? [nx / long, nz / long] : [-Math.sin(this.heading), -Math.cos(this.heading)];
@@ -503,7 +505,7 @@ export class Ride {
       this.vx = this.vz = 0;
       return;
     }
-    if (hit.person !== undefined ? speed > RIDE.crash : into > (this.safe > 0 ? RIDE.crash * 2.5 : RIDE.crash)) {
+    if (hit.soft ? false : hit.person !== undefined ? speed > RIDE.crash : into > (this.safe > 0 ? RIDE.crash * 2.5 : RIDE.crash)) {
       if (hit.person !== undefined) this.met = hit.person;
       this.tumble(0, hit.person === undefined ? 'thing' : 'person', Math.atan2(-nx, -nz));
       // Thrown back a little, which leaves room to get past it.

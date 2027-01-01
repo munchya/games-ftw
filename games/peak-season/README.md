@@ -91,10 +91,13 @@ The game has its own guide for new players: **New here?** on the start screen, a
 - Click a slope and choose **Slalom** or **Downhill** to race on it. On race day long red nets, banners and a cheering crowd line that slope. The painted line shows the way through the gates; whoever misses
   one is disqualified. Press ↑ (or W, Space, or tap) right at "Go!" for a perfect start: it opens the bar, which starts the clock. Push again
   each time the bar turns yellow. A steady rhythm is fastest; holding ↑ also pushes, but slower, and hammering the key hardly helps. After that, hold ↑ to tuck.
+- Behind the finish of a slope there is room to slow down, with nets along both sides and air cushions in front of the lift. You brake by yourself if you have to, and nets and cushions catch you without a fall.
 - Everything solid stops you: snow guns, nets, poles, lifts, houses, cars and people. A light touch only turns the skis along it. In a snow
   park you can go over the jumps and slide along the boxes and rails, but not through their sides. There are eight ways to fall, from sitting down to a somersault with lost skis, depending on the speed and what was hit. The best times are saved with the resort. When a ski race comes to the resort, it can be joined.
 - **Ski & race** in the toolbar (or K) lists everything you can ski: races, the snow park, cross-country trails, or just a run. There are three levels, the
   village cup, the national race and the World Cup. A medal opens the next level, pays prize money and puts you on the podium.
+  The medals are handed over on level snow in the village. The larger the race, the more fans, flags and photographers come, and the more guests a medal brings:
+  for two weeks after a village cup, three after a national race and five after a World Cup.
 - On a cross-country trail, a card explains the keys the whole time. What helps right now lights up: which side to tap, when to tuck and when to save energy.
 - On slopes your best run comes along as a see-through skier, or a rival does if you have no time yet. At each gate, green or red shows how far
   ahead or behind you are.
@@ -102,8 +105,8 @@ The game has its own guide for new players: **New here?** on the start screen, a
   more, repeating one counts for less, and a fall ends the row. Enough points win bronze, silver or gold with prize money once a winter,
   and gold makes the park famous: more good skiers and snowboarders come until the winter ends. On a phone the buttons change to Backflip and Grab in the air.
 - After a run, take a lift back up and look around, or skip to the top. If several slopes start there, choose one.
-- What you notice on the way down, such as worn snow, can be fixed right on the card at the end. Records and medals bring more guests
-  for two weeks.
+- What you notice on the way down, such as worn snow, can be fixed right on the card at the end. Records bring more guests
+  for two weeks, and medals for up to five.
 - **Resort** has jobs for people in charge. They cost a wage every week and are good at different things.
 - Each winter ends with a look back, next to the winter before.
 - **Challenges** on the start screen are short games with their own goals and stars, saved apart from your resorts.
@@ -139,6 +142,10 @@ for drawing them in `src/sim/trail.ts`, and how it feels to ski one in `src/sim/
 
 Streets the player adds are in `resort.streets`. `resort.layout` is the plan of the old village (`src/sim/layout.ts`) with these added (`src/sim/lanes.ts`), so whatever
 follows the layout follows them, too. Their numbers are in `src/data/street.ts`.
+
+The room behind a finish is planned with the course (`runoutOn` in `src/sim/race.ts`), keeps racers in with `src/sim/runout.ts`, and is drawn by `src/view/runout.ts`. Its numbers are `RUNOUT` in `src/data/race.ts`.
+
+The podium stands on the flattest free place by the village square (`src/sim/ceremony.ts`). Its parts are in `src/view/ceremony.ts`, everybody there and the TV pictures in `src/view/podium.ts`. How many people come to each race is in `GATHERINGS` in `src/data/race.ts`, and how many guests a medal brings in `CHEERS` in `src/data/events.ts`.
 
 ## Credits
 

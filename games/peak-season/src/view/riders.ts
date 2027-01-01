@@ -38,8 +38,12 @@ export class Riders {
   /** `root` puts them into the world; it also turns meters into units. */
   add(root: THREE.Matrix4, stance: Stance, look: Look): Joints {
     const joints = solve(stance);
-    this.persons.add(root, joints, look);
+    this.pose(root, joints, look);
     return joints;
+  }
+  /** Somebody whose joints are known already. */
+  pose(root: THREE.Matrix4, joints: Joints, look: Look): void {
+    this.persons.add(root, joints, look);
   }
   /** A ski that came off, with its binding. */
   ski(root: THREE.Matrix4, look: Look): void {

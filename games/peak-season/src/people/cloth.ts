@@ -197,7 +197,7 @@ const PAINT = `
     // Cloth of gold, for those who want to be seen.
     if (vWho.w < -.5) { metal = LENS * (1. - deep); rough = mix(.3, rough, deep); }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .9, .96), dust * .45); rough = mix(rough, .9, dust);
-    if (!coat) bibbed = folds;
+    if (!coat || vWho.z > -.5) bibbed = folds;
   } else if (stuff == ${STUFF.suit}) {
     // Thin and tight, with darker sides and a name across the back.
     float sides = smoothstep(.62, .66, abs(n.x)) * (1. - arm) * step(q.y, shoulder.y - .1);

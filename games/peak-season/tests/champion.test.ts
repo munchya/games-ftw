@@ -89,6 +89,25 @@ describe('races', () => {
     expect(resort.record()).toBe(false);
     expect(resort.events.draw).toBe(once);
   });
+
+  test('a medal in a larger race brings more guests for longer, and a smaller one afterwards changes nothing', () => {
+    const resort = open();
+    const draws = (['village', 'national', 'world'] as const).map(level => [resort.cheer(level), resort.events.draw]);
+    expect(draws.map(([weeks]) => weeks)).toEqual([2, 3, 5]);
+    expect(draws[1][1]).toBeGreaterThan(draws[0][1]);
+    expect(draws[2][1]).toBeGreaterThan(draws[1][1]);
+    expect(resort.cheer('village')).toBe(0);
+    expect(resort.record()).toBe(false);
+    expect([resort.events.buzz, resort.events.draw]).toEqual([5, draws[2][1]]);
+    const saved = JSON.parse(JSON.stringify(resort.events.save()));
+    const again = open();
+    again.events.restore(saved);
+    expect(again.events.draw).toBe(draws[2][1]);
+    // From before medals counted more.
+    delete saved.loud;
+    again.events.restore(saved);
+    expect(again.events.draw).toBe(draws[0][1]);
+  });
 });
 
 describe('tips after a run', () => {

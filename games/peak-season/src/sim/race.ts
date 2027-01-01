@@ -1,12 +1,12 @@
 import { seeded } from '../../../shared/random';
-import { BRUSH, DISTANCE, FINISH, type LevelName, LEVELS, PACES as FIELD, RACE_KINDS, RACES, type RaceKind, type SlopeRace, START, type TrailRace } from '../data/race';
+import { BRUSH, DISTANCE, FINISH, type LevelName, LEVELS, PACES as FIELD, RACE_KINDS, RACES, type RaceKind, RUNOUT, type SlopeRace, START, type TrailRace } from '../data/race';
 import { closest } from './network';
 import { type Input, Ride, type RideWorld } from './ride';
 import type { SlopeState, TrailState } from './resort';
 import { along, type PathPoint } from './slope';
 import { Start } from './start';
 import { pace as skier, Strider } from './stride';
-import type { Point, Terrain } from './terrain';
+import { distance, type Point, type Terrain } from './terrain';
 import { TRAIL } from '../data/trail';
 import { filmOf, type Track } from './track';
 
@@ -40,6 +40,14 @@ export interface Gate extends Frame {
   finish?: boolean;
 }
 
+/** The closed room behind a finish. */
+export interface Runout {
+  /** Meters along the slope where the nets begin, and where the cushions do. */
+  from: number;
+  end: number;
+  /** Meters from the middle to the net on the left and on the right, at evenly spaced places from `from` to behind the cushions. */
+  sides: { at: number; left: number; right: number }[];
+}
 export interface Course {
   kind: RaceKind;
   path: PathPoint[];
@@ -49,6 +57,8 @@ export interface Course {
   laps?: number;
   /** In the order they are passed; the last one is the finish. */
   gates: Gate[];
+  /** Where racers slow down after it. Trails just go on. */
+  runout?: Runout;
   /** Meters to the right of the middle that the line painted on the snow runs at. */
   line(at: number): number;
 }
@@ -63,6 +73,58 @@ export interface InTheWay extends Point {
   r?: number;
 }
 
+/** The finish of a slope and the room behind it: as far down as possible, but never so that racers end up in a lift. */
+function runoutOn({ path, length, width }: Pick<SlopeState, 'path' | 'length' | 'width'>, kind: SlopeRace, towers: readonly InTheWay[]): { finish: number; runout: Runout } {
+  const { long, parts, climb, least, edge, narrow, clear, before, deep } = RUNOUT;
+  const piece = path[1].at;
+  const most = width / 2 - edge;
+  const last = length - deep - 2;
+  const start = Math.min(40, length / 8);
+  const highest = Math.max(start + (length - start) * least, length - climb - long[kind]);
+  const near = towers.filter(t => closest(path, t).away < width / 2 + (t.r ?? 1) + clear && closest(path, t).at > highest - 60);
+  const known = new Map<number, number>();
+  /** Free meters to one side of the middle. */
+  const free = (at: number, side: 1 | -1): number => {
+    const key = Math.round(at * 10) * side;
+    let room = known.get(key) ?? -2;
+    if (room === -2) {
+      room = -1;
+      while (room < most && near.every(t => distance(spotOn(path, at, side * Math.min(most, room + 1)), t) > (t.r ?? 1) + clear)) room = Math.min(most, room + 1);
+      known.set(key, room);
+    }
+    return room;
+  };
+  const plan = (lowest: number, part: number) => {
+    const finish = Math.floor((lowest - long[kind] * part) / piece) * piece;
+    const end = finish + long[kind] * part;
+    const from = finish - before;
+    const pieces = Math.ceil((end + deep - from) / 4);
+    const sides = Array.from({ length: pieces + 1 }, (_, i) => {
+      const at = from + ((end + deep - from) * i) / pieces;
+      return { at, left: free(at, -1), right: free(at, 1) };
+    });
+    // Nets lead softly around what stands at the side.
+    for (const way of [1, -1]) {
+      for (let i = way > 0 ? 1 : pieces - 1; i >= 0 && i <= pieces; i += way) {
+        sides[i].left = Math.min(sides[i].left, sides[i - way].left + 2);
+        sides[i].right = Math.min(sides[i].right, sides[i - way].right + 2);
+      }
+    }
+    return { finish, runout: { from, end, sides } };
+  };
+  for (const part of parts) {
+    for (let end = last; ; end -= 2) {
+      const one = plan(end, part);
+      if (one.finish < highest) break;
+      if (one.runout.sides.every(s => Math.min(s.left, s.right) >= narrow[kind])) return one;
+    }
+  }
+  // Something stands everywhere. Then the nets go around it as well as they can.
+  const one = plan(last, parts[parts.length - 1]);
+  for (const s of one.runout.sides) [s.left, s.right] = [Math.max(narrow[kind], s.left), Math.max(narrow[kind], s.right)];
+  return one;
+}
+
 /** The same slope always gets the same course. `towers` are what stands in the way. */
 export function courseOn(slope: Pick<SlopeState, 'id' | 'path' | 'length' | 'width'>, kind: SlopeRace, towers: readonly InTheWay[] = []): Course {
   const { path, length, width } = slope;
@@ -71,7 +133,7 @@ export function courseOn(slope: Pick<SlopeState, 'id' | 'path' | 'length' | 'wid
   const between = ([low, high]: [number, number]) => low + (high - low) * random();
   // Whole pieces of the path, so the painted line can use the same ones.
   const piece = path[1].at;
-  const finish = Math.floor((length - 38) / piece) * piece;
+  const { finish, runout } = runoutOn(slope, kind, towers);
   const start = Math.max(Math.ceil(Math.min(40, length / 8) / piece), Math.ceil((finish - most) / piece)) * piece;
   const room = Math.max(1, width / 2 - 4 - wide / 2);
   const gates: Gate[] = [];
@@ -98,15 +160,18 @@ export function courseOn(slope: Pick<SlopeState, 'id' | 'path' | 'length' | 'wid
   }
   const half = FINISH[kind];
   gates.push({ ...frame(path, finish), at: finish, side: 0, color: 'red', poles: [-half, half], from: -half, to: half, finish: true });
+  // The start moves aside like a gate.
+  const grid: Gate = { ...frame(path, start), at: start, side: 0, color: 'red', poles: [0], from: 0, to: 0 };
   const run = (g: Gate) => (g.side ? g.poles[0] + g.side * 1.15 : (g.from + g.to) / 2);
   for (const tower of towers) {
     const { at, away } = closest(path, tower);
-    if (away > width / 2 + (tower.r ?? 6) || at < start || at > finish) continue;
+    // A station also is in the way of a start right below it.
+    if (away > width / 2 + (tower.r ?? 6) || at < start - (tower.r ?? 0) - 4 || at > finish) continue;
     const f = frame(path, at);
     const aside = (tower.x - f.x) * f.rx + (tower.z - f.z) * f.rz;
     const { away: small, reach, tight } = CLEAR[kind];
     const free = tower.r ? tower.r + 3 : small;
-    const near = gates.filter(g => !g.finish && Math.abs(g.at - at) < reach);
+    const near = [grid, ...gates].filter(g => !g.finish && Math.abs(g.at - at) < reach);
     // All of them go to the side with more room.
     const way = aside > 0 ? -1 : 1;
     const short = Math.max(0, ...near.filter(g => Math.abs(g.at - at) < tight).map(g => free - (run(g) - aside) * way));
@@ -120,14 +185,14 @@ export function courseOn(slope: Pick<SlopeState, 'id' | 'path' | 'length' | 'wid
     }
   }
   // Racers pass close to the pole they turn around.
-  const knots = [{ at: start, x: 0 }, ...gates.map(g => ({ at: g.at, x: run(g) }))];
+  const knots = [{ at: start, x: grid.poles[0] }, ...gates.map(g => ({ at: g.at, x: run(g) }))];
   const line = (at: number): number => {
     const i = knots.findIndex(k => k.at > at);
     if (i <= 0) return knots[i < 0 ? knots.length - 1 : 0].x;
     const [a, b] = [knots[i - 1], knots[i]];
     return a.x + (b.x - a.x) * (0.5 - Math.cos(((at - a.at) / (b.at - a.at)) * Math.PI) / 2);
   };
-  return { kind, path, start, finish, gates, line };
+  return { kind, path, start, finish, runout, gates, line };
 }
 
 /** Meters that skiers may glide on after the finish of a trail. */
@@ -164,7 +229,7 @@ const ease = (from: number, to: number, v: number): number => {
 };
 /** How high the snow of the start is piled up at a spot: a level platform, with a steep ramp down to the slope. */
 export function startHill({ path, start, line }: Course, terrain: Terrain): (p: Point) => number {
-  const f = frame(path, start);
+  const f = spotOn(path, start, line(start));
   const toward = spotOn(path, start + 9, line(start + 9));
   const run = Math.hypot(toward.x - f.x, toward.z - f.z);
   const [fx, fz] = [(toward.x - f.x) / run, (toward.z - f.z) / run];

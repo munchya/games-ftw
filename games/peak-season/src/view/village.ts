@@ -184,6 +184,14 @@ export class VillageView {
   get standing(): { at: Point; room: number }[] {
     return this.old.filter(o => o.mesh.visible).map(({ at, room, what }) => ({ at, room: what === 'house' ? CORNER : room }));
   }
+  /** Everything that stands in the village, as large as it is drawn now, in meters. */
+  get shapes(): { at: Point; room: number }[] {
+    return [...this.old.filter(o => o.mesh.visible).map(o => o.mesh), ...this.built.values()].map(({ geometry, scale, position }) => {
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox!;
+      return { at: { x: position.x / SCALE, z: position.z / SCALE }, room: (Math.hypot(Math.max(-min.x, max.x) * scale.x, Math.max(-min.z, max.z) * scale.z)) / SCALE };
+    });
+  }
   get homes(): Point[] {
     return [...(this.resort.land?.houses ?? []), ...this.cottages];
   }

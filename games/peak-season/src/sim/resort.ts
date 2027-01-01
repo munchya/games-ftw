@@ -21,7 +21,7 @@ import { type ChallengeState, judge, mountainFor } from './challenge';
 import { addWeek, KEPT, mended, newSeason, resumeSeason, type Review, review, type Season } from './season';
 import { type Books, Business, emptyBooks, type Item, type Running } from './business';
 import { Events, type SavedEvents } from './events';
-import { BUZZ } from '../data/events';
+import { CHEERS } from '../data/events';
 import { LEVEL_NAMES, type LevelName, LEVELS as RACES, type RaceKind } from '../data/race';
 import { SHOW } from '../data/tricks';
 import type { Best } from './race';
@@ -530,10 +530,17 @@ export class Resort {
     this.season.records++;
     return this.talk();
   }
-  private talk(): boolean {
-    const news = this.events.buzz === 0;
-    if (news) this.reputation(0.01);
-    this.events.buzz = Math.max(this.events.buzz, BUZZ.weeks);
+  /** The player won a medal. Returns for how many weeks more guests come, or 0 if people already talk about something as large. */
+  cheer(level: LevelName): number {
+    return this.talk(CHEERS[level]) ? CHEERS[level].weeks : 0;
+  }
+  private talk({ draw, weeks, reputation } = CHEERS.village): boolean {
+    const { events } = this;
+    const news = events.buzz === 0 || draw > events.loud;
+    if (news) this.reputation(reputation);
+    // Something smaller neither makes the talk louder nor longer than it would be on its own.
+    events.loud = events.buzz === 0 ? draw : Math.max(events.loud, draw);
+    events.buzz = Math.max(events.buzz, weeks);
     return news;
   }
 

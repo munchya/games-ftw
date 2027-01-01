@@ -7,7 +7,7 @@ import { BONE_NUMBERS, writeBones } from '../people/bones';
 import { Persons } from '../people/persons';
 import { STRIDE, walk } from '../people/walking';
 import { grained } from './grain';
-import { isClose } from './closeup';
+import { goAround, isClose } from './closeup';
 import { ICE_LOW, iceHeight } from './nightlife';
 import { everyNth, sight } from './sight';
 import { box, merged, nightGlow, painted, SCALE } from './world';
@@ -107,8 +107,9 @@ export class People {
     this.persons.begin(sight.eye);
   }
 
-  add(terrain: Terrain, pose: Pose, { luck, child, dog: withDog, color, cheer }: Looks, time: number, size: number): void {
+  add(terrain: Terrain, where: Pose, { luck, child, dog: withDog, color, cheer }: Looks, time: number, size: number): void {
     if (this.count++ >= this.most) return;
+    const pose = isClose(size) ? goAround(where) : where;
     const { person, position, turn, euler, scale } = this;
     const { meeting } = pose;
     const beat = time * (1 + luck * 0.5) + luck * 40;

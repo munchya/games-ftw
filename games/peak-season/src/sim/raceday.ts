@@ -72,11 +72,11 @@ export interface Fan extends Point {
   /** 0 to 1, different for everyone. */
   luck: number;
 }
-/** Meters between two groups along the course, how long one is, and how far before and after the finish everybody stands. */
+/** Meters between two groups along the course, how long one is, and how far before and after the finish everybody stands. A room behind the finish has people up to its end. */
 const GROUPS = { every: 210, long: 16, before: 46, after: 14 };
 
 /** People behind the nets: small groups on the way, and many at the finish. */
-export function fansFor(slope: Raced, slopes: readonly Raced[], course: Pick<Course, 'start' | 'finish'>, things: readonly InTheWay[] = []): Fan[] {
+export function fansFor(slope: Raced, slopes: readonly Raced[], course: Pick<Course, 'start' | 'finish' | 'runout'>, things: readonly InTheWay[] = []): Fan[] {
   const random = seeded(slope.id * 7 + 41);
   const fans: Fan[] = [];
   const stand = (from: number, to: number, side: number, apart: number, rows: number) => {
@@ -95,7 +95,7 @@ export function fansFor(slope: Raced, slopes: readonly Raced[], course: Pick<Cou
   };
   for (const side of [-1, 1]) {
     for (let at = course.start + 90 + (side > 0 ? GROUPS.every / 2 : 0); at < course.finish - GROUPS.before - 40; at += GROUPS.every) stand(at, at + GROUPS.long, side, 1.7, 2);
-    stand(course.finish - GROUPS.before, course.finish + GROUPS.after, side, 1.35, 2);
+    stand(course.finish - GROUPS.before, course.runout?.end ?? course.finish + GROUPS.after, side, 1.35, 2);
   }
   return fans;
 }

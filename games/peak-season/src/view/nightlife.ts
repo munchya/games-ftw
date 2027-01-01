@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GUESTS } from '../data/guests';
 import type { Night } from '../sim/night';
-import { ICE, type Meeting, meetings, type Outing, planNight, poseAt } from '../sim/nightlife';
+import { ICE, type Meeting, meetings, type Outing, planNight, poseAt, ROOM } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import type { Point, Terrain } from '../sim/terrain';
 import { gather, isClose, LAMPS, REAL, type Spot, spotsOf } from './closeup';
@@ -153,6 +153,10 @@ export class NightlifeView {
   /** Where no trees should stand. */
   get spots(): Point[] {
     return this.places.map(p => p.at);
+  }
+  /** The same with the room each needs next to someone on skis. Only the ice keeps its size. */
+  get rooms(): { at: Point; room: number }[] {
+    return this.places.map(({ what, at }) => ({ at, room: what === 'rink' ? ROOM.rink * 1.3 : what === 'market' ? ROOM.market * 0.6 : 8 }));
   }
 
   update(night: Night, time: number, size: number, dark: number): void {

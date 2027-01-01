@@ -292,3 +292,11 @@ export function between(a: Vec, b: Vec, first: number, second: number, out: Vec)
   const bend = out.clone().addScaledVector(way, -out.dot(way)).normalize();
   return a.clone().addScaledVector(way, along).addScaledVector(bend, off);
 }
+
+/** Brings a hand to a place, with the elbow where it then has to be. 0 is the right hand, 1 the left one. */
+export function reach(j: Joints, i: number, to: Vec): void {
+  const shoulder = j.shoulders[i];
+  const hand = to.clone().add(within(to, shoulder, ARM + FOREARM));
+  j.hands[i] = hand;
+  j.elbows[i] = between(shoulder, hand, ARM, FOREARM, vec((i ? 1 : -1) * 0.7, -0.8, -0.35).applyQuaternion(j.body));
+}

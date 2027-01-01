@@ -5,6 +5,7 @@ import type { Terrain } from '../sim/terrain';
 import { grained } from './grain';
 import { banner } from './prints';
 import { ABOVE } from './slopes';
+import { RunoutView } from './runout';
 import { StartHouse } from './starthouse';
 import { onGround } from './strips';
 import { ball, bone, box, dispose, merged, SCALE, soft, toy } from './world';
@@ -42,6 +43,8 @@ export class CourseView {
   private readonly poles: Pole[][] = [];
   /** Where racers wait. Trails only have a line on the snow. */
   readonly house: StartHouse | null;
+  /** What is around the room behind the finish, for someone who skis there. */
+  readonly runout: RunoutView | null;
   /** The poles, which bend when a racer hits them. */
   readonly gates: THREE.InstancedMesh[] = [];
   private readonly own: { dispose(): void }[] = [];
@@ -57,6 +60,8 @@ export class CourseView {
     this.arch();
     this.house = this.trail ? null : new StartHouse(terrain, course, close);
     if (this.house) this.group.add(this.house.group);
+    this.runout = close && course.runout ? new RunoutView(terrain, course.path, course.runout) : null;
+    if (this.runout) this.group.add(this.runout.group);
   }
 
   private get trail(): boolean {
@@ -252,6 +257,7 @@ export class CourseView {
 
   end(): void {
     this.house?.end();
+    this.runout?.end();
     dispose(this.group);
     for (const thing of this.own) thing.dispose();
   }

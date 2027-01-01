@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Pose } from '../sim/nightlife';
-import { between, type Joints, onBack, within } from './pose';
+import { between, type Joints, onBack, reach, within } from './pose';
 
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const ACROSS = vec(1, 0, 0);
@@ -153,4 +153,27 @@ export function walk(doing: Pose['doing'], beat: number, meters: number, luck: n
   if (doing === 'walking' || doing === 'running') return moving(doing, meters, luck);
   if (doing === 'skating') return skating(meters, luck);
   return together(doing === 'sitting', beat, luck, cheer);
+}
+
+/** Somebody who takes pictures, on one knee or standing, and where their camera is. Now and then they look at what they got. */
+export function shooting(beat: number, luck: number, kneels: boolean, up: number): { joints: Joints; camera: { at: THREE.Vector3; turn: THREE.Quaternion }; aims: boolean } {
+  const checks = soft(Math.min(1, Math.max(0, (Math.sin(beat * 0.42 + luck * 40) - 0.72) * 6)));
+  const sway = Math.sin(beat * 0.5 + luck * 30);
+  const yaw = sway * 0.05;
+  const hip = kneels ? vec(sway * 0.01, 0.56, -0.08) : vec(sway * 0.03, 0.965, -0.04);
+  const body = turned(UP, yaw).multiply(turned(ACROSS, kneels ? 0.1 : 0.14));
+  const back = { hip, body, curl: 0.16 + checks * 0.12 };
+  const feet = kneels
+    ? [footAt(-0.12, { ahead: -0.63, up: 0, tip: 1.2 }, 0), footAt(0.14, { ahead: 0.31, up: 0, tip: 0 }, 0.12)]
+    : [footAt(-0.15, { ahead: -0.16, up: 0, tip: 0 }, -0.35), footAt(0.13, { ahead: 0.14, up: 0, tip: 0 }, 0.12)];
+  const look = turned(UP, yaw).multiply(turned(ACROSS, mix(-up, 0.62, checks)));
+  const at = onBack(back, 0, 0.665, 0.035).add(vec(0, 0.022, 0.185).applyQuaternion(look)).lerp(onBack(back, 0, 0.3, 0.34), checks);
+  const turn = turned(UP, yaw).multiply(turned(ACROSS, mix(-up, -0.25, checks)));
+  const on = (x: number, y: number, z: number) => vec(x, y, z).applyQuaternion(turn).add(at);
+  // One hand at the button, the other one carries the lens.
+  const hands = [on(-0.095, -0.02, -0.01), on(0.015, -0.07, 0.1)];
+  const joints = put({ ...back, feet, hands, look });
+  // Elbows down and close to the body, which keeps a camera still.
+  hands.forEach((hand, i) => reach(joints, i, hand));
+  return { joints, camera: { at, turn }, aims: checks < 0.1 };
 }

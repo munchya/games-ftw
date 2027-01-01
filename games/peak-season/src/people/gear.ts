@@ -355,7 +355,7 @@ export function nordicPole(detail: Detail): THREE.BufferGeometry {
 }
 
 /** How people get down the mountain or along a trail, or that they walk. */
-export type Kit = 'skis' | 'race' | 'board' | 'nordic' | 'winter';
+export type Kit = 'skis' | 'race' | 'board' | 'nordic' | 'winter' | 'crew';
 /** Something hard that moves with one bone. */
 export interface Gear {
   shape: THREE.BufferGeometry;
@@ -381,7 +381,7 @@ const both = (make: () => THREE.BufferGeometry, bone: string): Gear[] => ['R', '
 });
 /** What people have on their feet and in their hands. */
 export function gearFor(kit: Kit, detail: Detail): Gear[] {
-  if (kit === 'winter') return both(() => winterBoot(detail), 'boot');
+  if (kit === 'winter' || kit === 'crew') return both(() => winterBoot(detail), 'boot');
   if (kit === 'nordic') return [...both(() => nordicBoot(detail), 'boot'), ...both(() => nordicSki(detail), 'ski'), ...both(() => nordicBinding(detail), 'ski'), ...both(() => nordicPole(detail), 'pole')];
   if (kit === 'board') return [...both(() => boardBoot(detail), 'boot'), ...both(() => boardBinding(detail), 'boot'), { shape: board(detail), bone: 'board' }];
   return [...both(() => boot(detail), 'boot'), ...both(() => ski(detail), 'ski'), ...both(() => binding(detail), 'ski'), ...both(() => (kit === 'race' ? bentPole : pole)(detail), 'pole')];

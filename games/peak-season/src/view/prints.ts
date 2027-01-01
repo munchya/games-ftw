@@ -84,8 +84,10 @@ const labels = () =>
   });
 
 /** Numbers racers wear: one row for each, with the front around the seam and the back in the middle. */
-export const BIBS = 6;
+export const BIBS = 7;
 export const NUMBERS = [7, 1, 12, 23, 4, 16];
+/** The row after them is the vest of photographers. */
+export const PRESS = NUMBERS.length;
 const bibs = () =>
   sheet(1024, BIBS * 256, c => {
     NUMBERS.forEach((n, i) => {
@@ -101,6 +103,12 @@ const bibs = () =>
         write(c, 'PEAK SEASON', x, y + 21, 30, 210, '#ffffff', '800');
       }
     });
+    const y = PRESS * 256;
+    c.fillStyle = '#f0661c';
+    c.fillRect(0, y, 1024, 256);
+    c.fillStyle = '#dfe3e8';
+    for (const [at, tall] of [[26, 20], [204, 24]]) c.fillRect(0, y + at, 1024, tall);
+    for (const x of [0, 512, 1024]) write(c, 'PHOTO', x, y + 126, 104, 236, '#ffffff', '900');
   });
 
 /** A material whose picture holds several designs; the `design` of each copy says which one it shows. */
@@ -168,3 +176,139 @@ export function clockFace(): { map: THREE.CanvasTexture; write(text: string, go:
     },
   };
 }
+
+const NAVY = '#0d2149';
+/** Dark blue with large facets, as on the walls behind winners. */
+function facets(c: CanvasRenderingContext2D, width: number, height: number): void {
+  const shade = c.createLinearGradient(0, 0, width, height);
+  for (const [at, color] of [[0, '#16408c'], [0.5, NAVY], [1, '#123274']] as const) shade.addColorStop(at, color);
+  c.fillStyle = shade;
+  c.fillRect(0, 0, width, height);
+  for (let i = 0; i < 9; i++) {
+    c.fillStyle = i % 2 ? '#2f6fd01f' : '#05102c38';
+    c.beginPath();
+    const x = (i / 8) * width;
+    for (const [dx, y] of [[-0.16, 1], [0.05, i % 3 ? 0.3 : 0], [0.18, 1]]) c.lineTo(x + dx * width, y * height);
+    c.fill();
+  }
+}
+/** Three peaks. */
+function peaks(c: CanvasRenderingContext2D, x: number, y: number, wide: number, color: string): void {
+  c.fillStyle = color;
+  c.beginPath();
+  for (const [dx, dy] of [[-0.5, 0], [-0.22, -0.34], [-0.12, -0.22], [0.06, -0.56], [0.24, -0.26], [0.32, -0.34], [0.5, 0]]) c.lineTo(x + dx * wide, y + dy * wide);
+  c.fill();
+}
+
+/** The wall behind the winners: the name of the race, and below it rows of white panels with the names of ski makers. */
+export const sponsorWall = (title: string, place: string): THREE.Texture =>
+  sheet(2048, 840, c => {
+    facets(c, 2048, 840);
+    const makers: readonly (readonly [string, string])[] = [['ATOMIC', '#d8161f'], ['HEAD', '#15161b'], ['ROSSIGNOL', '#c8102e'], ['SALOMON', '#15161b'], ['FISCHER', '#15161b'], ['VÖLKL', '#d9601a'], ['STÖCKLI', '#c5161d'], ['NORDICA', '#15161b']];
+    write(c, `${title} · ${place}`.toUpperCase(), 1024, 66, 84, 1500, '#ffffff', '900');
+    for (const x of [130, 1918]) peaks(c, x, 96, 130, '#ffffff');
+    const [columns, rows, wide, tall] = [9, 6, 228, 120];
+    let next = 0;
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const [x, y] = [column * wide + 10, 122 + row * tall];
+        c.fillStyle = '#f5f7fa';
+        c.fillRect(x, y, wide - 20, tall - 18);
+        const [middle, high] = [x + wide / 2 - 10, y + tall / 2 - 7];
+        if ((row + column) % 2) {
+          peaks(c, x + 36, high + 17, 50, '#1a4aa6');
+          write(c, 'PEAK SEASON', middle + 26, high - 13, 27, 128, '#123274', '900');
+          write(c, place.toUpperCase(), middle + 26, high + 17, 20, 128, '#3f5f96', '700');
+        } else {
+          const [name, color] = makers[next++ % makers.length];
+          write(c, name, middle, high, 46, 176, color);
+        }
+      }
+    }
+  });
+
+/** The front of a step of the podium. */
+export const stepFront = (place: number, metal: string, wide: number, tall: number): THREE.Texture =>
+  sheet(512, Math.round((512 * tall) / wide), c => {
+    const { height } = c.canvas;
+    facets(c, 512, height);
+    peaks(c, 150, height, 420, '#3b7be02e');
+    peaks(c, 400, height, 360, '#3b7be03d');
+    c.fillStyle = metal;
+    c.fillRect(0, 0, 512, 12);
+    write(c, `${place}`, 256, height / 2 + 12, height * 0.84, 200, '#ffffff', '900');
+  });
+
+/** A cloth with names along a fence. */
+export const fenceCloth = (names: readonly string[], ground: string): THREE.Texture =>
+  sheet(1024, 192, c => {
+    c.fillStyle = ground;
+    c.fillRect(0, 0, 1024, 192);
+    names.forEach((name, i) => write(c, name, ((i + 0.5) / names.length) * 1024, 100, 104, (1024 / names.length) * 0.84, '#ffffff'));
+  });
+
+/** National flags, in simple shapes. */
+export const flag = (nation: string): THREE.Texture =>
+  sheet(300, 200, c => {
+    const fill = (color: string, x = 0, y = 0, w = 300, h = 200) => {
+      c.fillStyle = color;
+      c.fillRect(x, y, w, h);
+    };
+    const across = (...colors: string[]) => colors.forEach((color, i) => fill(color, 0, (i * 200) / colors.length, 300, 200 / colors.length + 1));
+    const upright = (...colors: string[]) => colors.forEach((color, i) => fill(color, (i * 300) / colors.length, 0, 300 / colors.length + 1));
+    const shield = (x: number, y: number, size: number, color: string, rim: string) => {
+      c.fillStyle = color;
+      c.strokeStyle = rim;
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(x - size, y - size);
+      c.lineTo(x + size, y - size);
+      c.quadraticCurveTo(x + size, y + size * 0.8, x, y + size * 1.3);
+      c.quadraticCurveTo(x - size, y + size * 0.8, x - size, y - size);
+      c.fill();
+      c.stroke();
+    };
+    switch (nation) {
+      case 'SUI':
+        fill('#d52b1e');
+        fill('#ffffff', 130, 40, 40, 120);
+        fill('#ffffff', 90, 80, 120, 40);
+        break;
+      case 'AUT': across('#c8102e', '#ffffff', '#c8102e'); break;
+      case 'FRA': upright('#0055a4', '#ffffff', '#ef4135'); break;
+      case 'ITA': upright('#008c45', '#f4f9ff', '#cd212a'); break;
+      case 'JPN':
+        fill('#ffffff');
+        c.fillStyle = '#bc002d';
+        c.beginPath();
+        c.arc(150, 100, 60, 0, Math.PI * 2);
+        c.fill();
+        break;
+      case 'NOR':
+        fill('#ba0c2f');
+        for (const [color, wide] of [['#ffffff', 50], ['#00205b', 25]] as const) {
+          fill(color, 107 - wide / 2, 0, wide);
+          fill(color, 0, 100 - wide / 2, 300, wide);
+        }
+        break;
+      case 'SRB':
+        across('#c6363c', '#0c4076', '#ffffff');
+        shield(108, 92, 32, '#c6363c', '#edb92e');
+        fill('#ffffff', 103, 66, 10, 56);
+        fill('#ffffff', 84, 84, 48, 10);
+        break;
+      case 'SLO':
+        across('#ffffff', '#005da4', '#ed1c24');
+        shield(76, 62, 26, '#005da4', '#ed1c24');
+        peaks(c, 76, 76, 42, '#ffffff');
+        break;
+      case 'USA':
+        across(...Array.from({ length: 13 }, (_, i) => (i % 2 ? '#ffffff' : '#b22234')));
+        fill('#3c3b6e', 0, 0, 120, 108);
+        for (let row = 0; row < 9; row++) for (let k = 0; k < (row % 2 ? 5 : 6); k++) fill('#ffffff', 8 + k * 20 + (row % 2 ? 10 : 0), 8 + row * 11, 5, 5);
+        break;
+      default:
+        fill('#123274');
+        peaks(c, 150, 140, 170, '#ffffff');
+    }
+  });

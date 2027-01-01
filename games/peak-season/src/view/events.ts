@@ -131,16 +131,19 @@ export class EventView {
       }
     }
     const slope = kind === 'race' ? raceSlope(resort) : undefined;
-    if (slope && !(skier?.racing && skier.slope === slope.id)) {
-      const course = courseOn(slope, raceKind(resort), this.towers());
+    const course = slope && courseOn(slope, raceKind(resort), this.towers());
+    if (slope && course && !(skier?.racing && skier.slope === slope.id)) {
       const view = new CourseView(resort.terrain, course, skier !== null);
       this.things.add(view.group);
       this.race = { slope: slope.id, course, view };
     }
-    if (slope) {
-      const { path, length } = slope;
+    if (slope && course?.runout) {
+      const { path } = slope;
+      // Along the last gates and the room behind the finish.
+      const from = course.finish - 30;
+      const apart = (course.runout.end - from) / 20;
       for (let i = 0; i < 80; i++) {
-        const at = length - 95 + Math.floor(i / 4) * 4.5;
+        const at = from + Math.floor(i / 4) * apart;
         const p = frame(path, at);
         const side = (i % 2 ? 1 : -1) * (slope.width / 2 + 5 + (i % 4 > 1 ? 4 : 0));
         this.fans.push({ x: p.x + p.rx * side, z: p.z + p.rz * side, face: Math.atan2(-p.rx * side, -p.rz * side) });

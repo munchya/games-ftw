@@ -39,6 +39,8 @@ export interface Look extends Clothes {
   nordic?: boolean;
   /** In a tight race suit, which `putOn` paints. A `style` of 10 covers the helmet in small mirrors. */
   race?: boolean;
+  /** In a ski jacket, a hat and winter boots, without skis. */
+  crew?: boolean;
   /** The player, who has the most detail. */
   you?: boolean;
 }

@@ -12,8 +12,17 @@ const ALONG = 1.6;
 /** How far the snow reaches out for each meter it is high, at least, and at most. */
 const WIDE = { each: 1.1, least: 0.8, most: 8 };
 
-/** The way around the ice, with round corners farther out: where it begins and which way is out. */
-function edge(): { x: number; z: number; outX: number; outZ: number }[] {
+/** The way around something: where its edge is and which way is out. */
+type Rim = { x: number; z: number; outX: number; outZ: number }[];
+export function circle(radius: number): Rim {
+  const count = Math.round((radius * Math.PI * 2) / ALONG);
+  return Array.from({ length: count }, (_, i) => {
+    const [x, z] = [Math.cos((i / count) * Math.PI * 2), Math.sin((i / count) * Math.PI * 2)];
+    return { x: x * radius, z: z * radius, outX: x, outZ: z };
+  });
+}
+/** The same for the ice, with round corners farther out. */
+function edge(): Rim {
   const [w, d] = [ICE.x + EDGE, ICE.z + EDGE];
   const corners = [[w, -d], [w, d], [-w, d], [-w, -d]];
   return corners.flatMap(([x, z], i) => {
@@ -29,10 +38,10 @@ function edge(): { x: number; z: number; outX: number; outZ: number }[] {
 }
 
 /** The snow pushed up around the ice, from its edge at this height down to the ground. In meters, in rows around the ice. */
-export function bankAround(terrain: Terrain, { at, turn }: Pick<Meeting, 'at' | 'turn'>, top: number): (Point & { y: number })[][] {
+export function bankAround(terrain: Terrain, { at, turn }: Pick<Meeting, 'at' | 'turn'>, top: number, rim = edge()): (Point & { y: number })[][] {
   const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
   const place = (x: number, z: number): Point => ({ x: at.x + x * cos + z * sin, z: at.z - x * sin + z * cos });
-  const around = edge().map(({ x, z, outX, outZ }, i) => {
+  const around = rim.map(({ x, z, outX, outZ }, i) => {
     const from = place(x, z);
     const high = Math.max(0, top - terrain.height(from.x, from.z));
     const wide = Math.min(WIDE.most, Math.max(WIDE.least, high * WIDE.each)) * (1 + Math.sin(i * 1.9) * 0.06);
@@ -51,8 +60,8 @@ export function bankAround(terrain: Terrain, { at, turn }: Pick<Meeting, 'at' | 
 }
 
 /** The same as a model that stands where it belongs already. */
-export function snowbank(terrain: Terrain, place: Pick<Meeting, 'at' | 'turn'>, top: number): THREE.BufferGeometry {
-  const rows = bankAround(terrain, place, top);
+export function snowbank(terrain: Terrain, place: Pick<Meeting, 'at' | 'turn'>, top: number, rim?: Rim): THREE.BufferGeometry {
+  const rows = bankAround(terrain, place, top, rim);
   const count = rows[0].length;
   const index: number[] = [];
   for (let k = 0; k < DOWN; k++) {

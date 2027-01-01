@@ -11,6 +11,7 @@ import { STRIDE, TRAIL } from '../data/trail';
 import { strideAt } from '../people/legs';
 import type { LiftViews } from './lifts';
 import { dress, Fame, famous, outfit } from './fame';
+import { goAround } from './closeup';
 import { chestOf, nordic, type Riders, type Stance } from './riders';
 import { carveAt } from '../people/carving';
 import { ABOVE } from './slopes';
@@ -246,6 +247,7 @@ export class SkierViews {
         angle = Math.atan2(x - before.x, z - before.z);
       }
       const riding = guest.doing === 'riding' && edge && edge.kind !== 'ski' ? edge : null;
+      if (close && !riding) ({ x, z } = goAround({ x, z }));
       const seat = riding && lifts.models.get(riding.lift.id)?.seat(done, riding.kind === 'down', close ? glide(close, riding.lift as LiftState) : (riding.lift as LiftState).clock, taken);
       if (seat) {
         position.copy(seat.at);

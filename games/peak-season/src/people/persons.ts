@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type Bodies, type BodyName, type Detail, type Garment, NORDIC_WEAR, RACE_WEAR, SKI_WEAR, WINTER_WEAR } from './bodies';
+import { type Bodies, type BodyName, type Detail, CREW_WEAR, type Garment, NORDIC_WEAR, RACE_WEAR, SKI_WEAR, WINTER_WEAR } from './bodies';
 import { ALL_BONES, writeBones } from './bones';
 import { clothes, LOOK_AT, onBodies, STUFF, type Stuff, TEXELS } from './cloth';
 import { gearFor, type Kit, NORDIC, SKI } from './gear';
@@ -26,7 +26,7 @@ export interface Dressed {
 export function dress(bodies: Bodies, body: BodyName, kit: Kit, detail: Detail): Dressed {
   const winter = kit === 'winter';
   const fast = kit === 'nordic';
-  const wear = (winter ? WINTER_WEAR : fast ? NORDIC_WEAR : kit === 'race' ? RACE_WEAR : SKI_WEAR).map(garment => ({ garment, shape: bodies.shape(body, garment, detail) }));
+  const wear = (winter ? WINTER_WEAR : fast ? NORDIC_WEAR : kit === 'crew' ? CREW_WEAR : kit === 'race' ? RACE_WEAR : SKI_WEAR).map(garment => ({ garment, shape: bodies.shape(body, garment, detail) }));
   const gear = gearFor(kit, detail);
   const corners = [...wear, ...gear].reduce((sum, { shape }) => sum + shape.attributes.position.count, 0);
   const all: Dressed = { position: new Float32Array(corners * 3), normal: new Float32Array(corners * 3), skinIndex: new Uint8Array(corners * 4), skinWeight: new Uint8Array(corners * 4), paint: new Uint8Array(corners * 4), index: new Uint16Array() };
@@ -212,7 +212,7 @@ export class Persons {
       if (joints || bones) this.drawn.push(look.id);
       if (!look.you) this.known.set(look.id, detail);
       this.write(row, root, joints, look, bones);
-      const part = this.part(look.body, this.winter ? 'winter' : look.nordic ? 'nordic' : joints?.board ? 'board' : look.race ? 'race' : 'skis', detail);
+      const part = this.part(look.body, this.winter ? 'winter' : look.crew ? 'crew' : look.nordic ? 'nordic' : joints?.board ? 'board' : look.race ? 'race' : 'skis', detail);
       part.person.setX(part.count++, row);
     });
     for (const { mesh, under, person, count } of this.parts.values()) {

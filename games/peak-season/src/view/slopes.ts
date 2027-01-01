@@ -128,7 +128,7 @@ const scraped = () => {
 };
 
 /** A safety net: orange mesh between two bands. */
-const net = () => {
+export const net = (): THREE.Texture => {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const c = canvas.getContext('2d')!;

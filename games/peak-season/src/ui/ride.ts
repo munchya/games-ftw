@@ -378,6 +378,7 @@ export class RidePanel {
     this.card.hidden = this.trick.hidden = this.skip.hidden = true;
     this.clock.hidden = this.big.hidden = this.wrong.hidden = true;
     this.card.classList.remove('aside');
+    this.node.classList.remove('ceremony');
     for (const tag of this.tags.values()) tag.remove();
     this.tags.clear();
   }
@@ -385,6 +386,14 @@ export class RidePanel {
   /** Moves the card out of the way of the podium. */
   stepAside(): void {
     this.card.classList.add('aside');
+  }
+
+  /** To the ceremony: white for a moment while the picture changes, and then without speed and clock. */
+  cut(): void {
+    this.node.classList.add('ceremony');
+    const veil = el('div', 'ride-cut');
+    veil.addEventListener('animationend', () => veil.remove());
+    this.node.prepend(veil);
   }
 
   /** The name of a ghost, at a spot on the screen, or null while it can't be seen. */

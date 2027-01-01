@@ -51,10 +51,10 @@ function sparkle(): THREE.BufferGeometry {
 }
 
 /** The camera of a photographer, with a long lens and a flash, on its strap around the neck. In meters, facing +z. */
-const camera = (): THREE.BufferGeometry => merged(
+export const camera = (strap = true): THREE.BufferGeometry => merged(
   soft(0.15, 0.1, 0.07, 0, 0, 0, 0x15171c, 0.35), soft(0.07, 0.045, 0.06, 0, 0.065, 0, 0x15171c, 0.4), box(0.05, 0.028, 0.006, 0, 0.068, 0.03, 0xe9edf2), box(0.045, 0.012, 0.02, -0.045, 0.054, 0, 0xb4bcc9),
   bone([0, -0.004, 0.03], [0, -0.004, 0.1], 0.04, 0.036, 0x1d2027, 16), bone([0, -0.004, 0.1], [0, -0.004, 0.17], 0.043, 0.047, 0xdedcd2, 16), bone([0, -0.004, 0.168], [0, -0.004, 0.172], 0.04, 0.04, 0x1a2c4a, 16),
-  ...[-1, 1].map(x => bone([x * 0.074, 0.03, 0], [x * 0.09, 0.3, -0.05], 0.006, 0.006, 0xc4242c, 5)),
+  ...(strap ? [-1, 1] : []).map(x => bone([x * 0.074, 0.03, 0], [x * 0.09, 0.3, -0.05], 0.006, 0.006, 0xc4242c, 5)),
 );
 
 /** What makes celebrities easy to find: a golden star over them, and the flashes of cameras around them. */

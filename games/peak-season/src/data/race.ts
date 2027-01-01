@@ -98,12 +98,57 @@ export const START = {
 };
 /** Meters from the middle to the poles at the finish. */
 export const FINISH: Record<RaceKind, number> = { slalom: 5.5, downhill: 8, sprint: TRAIL.width / 2, distance: TRAIL.width / 2 };
+/** Behind the finish of a slope: room to slow down, with nets along both sides and air cushions across its end. */
+export const RUNOUT = {
+  /** Meters from the finish to the cushions, if nothing stands there. */
+  long: { slalom: 70, downhill: 100 } as Record<SlopeRace, number>,
+  /** Where there is less room it may be shorter: these parts of it are tried one after the other. */
+  parts: [1, 0.8, 0.6, 0.45],
+  /** Meters that the finish may move up for it, and the part of the race that has to be left. */
+  climb: 260,
+  least: 0.6,
+  /** Meters from the edge of the slope to the nets, from the middle to them at least, and from them to whatever stands outside. */
+  edge: 2,
+  narrow: { slalom: 7, downhill: 9.5 } as Record<SlopeRace, number>,
+  clear: 2,
+  /** The nets begin this far before the finish. */
+  before: 10,
+  /** How deep and high the cushions are, and how far someone sinks into them. */
+  deep: 2.4,
+  high: 1.9,
+  sink: 1.4,
+  /** Friction of the loose snow there, and of a cushion. */
+  snow: 0.2,
+  cushion: 7,
+  /** Meters before the cushions where racers want to stand, and how hard they brake for it, in meters per second squared. */
+  stop: 7,
+  brake: 10.5,
+};
 /** Meters from the feet to a pole that the body still brushes. */
 export const BRUSH = 0.95;
 
 /** Who the player races against. */
 export type LevelName = 'village' | 'national' | 'world';
 export const LEVEL_NAMES: LevelName[] = ['village', 'national', 'world'];
+/** Who comes to see the medals. `rows` of `each` people stand behind the fence on both sides, `behind` rows of them behind the photographers, and one of so many waves a `flag`. */
+export interface Gathering {
+  rows: number;
+  each: number;
+  behind: number;
+  flag: number;
+  kneeling: number;
+  standing: number;
+  officials: number;
+  television: boolean;
+  papers: number;
+  /** Meters from the middle of the place to its edge. */
+  room: number;
+}
+export const GATHERINGS: Record<LevelName, Gathering> = {
+  village: { rows: 1, each: 5, behind: 0, flag: 0, kneeling: 2, standing: 1, officials: 1, television: false, papers: 140, room: 9.5 },
+  national: { rows: 2, each: 8, behind: 0, flag: 8, kneeling: 5, standing: 2, officials: 2, television: true, papers: 420, room: 9.5 },
+  world: { rows: 4, each: 8, behind: 3, flag: 4, kneeling: 6, standing: 6, officials: 2, television: true, papers: 700, room: 11 },
+};
 export interface RaceLevel {
   name: string;
   hint: string;

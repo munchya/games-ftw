@@ -39,3 +39,16 @@ export function gather<P extends Point>(p: P, spots: readonly Spot[]): P {
   }
   return p;
 }
+
+/** A place nobody may walk through for now: the ceremony in the village. `past` is how far around it people make way. */
+export const closedOff: { value: (Spot & { past: number }) | null } = { value: null };
+/** Leads everyone around that place. Nobody jumps: the closer to its middle their way went, the closer to its edge they pass. */
+export function goAround<P extends Point>(p: P): P {
+  const { value } = closedOff;
+  if (!value) return p;
+  const { at, reach, past } = value;
+  const away = distance(p, at);
+  if (away >= reach + past) return p;
+  const part = (reach + (away / (reach + past)) * past) / Math.max(0.01, away);
+  return { ...p, x: at.x + (away < 0.01 ? reach : (p.x - at.x) * part), z: at.z + (p.z - at.z) * part };
+}

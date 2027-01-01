@@ -17,6 +17,7 @@ export interface SavedEvents {
   fame: number;
   fireworks: number | null;
   buzz?: number;
+  loud?: number;
 }
 
 /** Something that has to be ready when an event begins. */
@@ -42,6 +43,8 @@ export class Events {
   fireworks: number | null = null;
   /** Weeks in which people talk about something the player did on skis. */
   buzz = 0;
+  /** How many times as many guests come because of it. */
+  loud = BUZZ.draw;
 
   constructor(private readonly resort: Resort) {}
 
@@ -51,7 +54,7 @@ export class Events {
   }
 
   get draw(): number {
-    return (this.fame > 0 ? FAME : 1) * (this.buzz > 0 ? BUZZ.draw : 1);
+    return (this.fame > 0 ? FAME : 1) * (this.buzz > 0 ? this.loud : 1);
   }
 
   private size(): number {
@@ -118,6 +121,7 @@ export class Events {
     const { weeks, week } = resort.business;
     this.fame = Math.max(0, this.fame - 1);
     this.buzz = Math.max(0, this.buzz - 1);
+    if (this.buzz === 0) this.loud = BUZZ.draw;
     if (this.next?.ready) this.finish(this.next, this.next.ready);
     if (this.next && this.next.week <= weeks) {
       if (this.next.accepted) {
@@ -155,15 +159,16 @@ export class Events {
   }
 
   save(): SavedEvents {
-    return { next: this.next && { ...this.next, ready: this.next.ready && [...this.next.ready] }, fame: this.fame, fireworks: this.fireworks, buzz: this.buzz };
+    return { next: this.next && { ...this.next, ready: this.next.ready && [...this.next.ready] }, fame: this.fame, fireworks: this.fireworks, buzz: this.buzz, loud: this.loud };
   }
 
-  restore({ next, fame, fireworks, buzz }: SavedEvents): void {
+  restore({ next, fame, fireworks, buzz, loud }: SavedEvents): void {
     if (next && (!EVENTS[next.kind] || !Number.isFinite(next.week))) throw new Error('Broken event in the save');
     this.next = next ? { ...next } : null;
     this.fame = Number.isFinite(fame) ? fame : 0;
     this.fireworks = fireworks ?? null;
     this.buzz = Number.isFinite(buzz) ? buzz! : 0;
+    this.loud = this.buzz > 0 && Number.isFinite(loud) ? loud! : BUZZ.draw;
   }
 }
 

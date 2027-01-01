@@ -12,6 +12,8 @@ export const NORDIC_WEAR: readonly Garment[] = ['suitTop', 'suitLegs', 'gloves',
 /** For the player in a race: the same suit with a helmet. */
 export const RACE_WEAR: readonly Garment[] = ['suitTop', 'suitLegs', 'gloves', 'face', 'helmet', 'goggles'];
 /** What every corner of a body hangs on. */
+/** A ski jacket with a hat, for whoever works on the snow without skis. */
+export const CREW_WEAR: readonly Garment[] = ['jacket', 'trousers', 'gloves', 'face', 'hat', 'collar'];
 export const BONES: readonly string[] = info.bones;
 
 type Rest = Readonly<Record<string, THREE.Vector3>>;

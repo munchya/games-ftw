@@ -38,8 +38,8 @@ export interface Stage {
   refreshShadows(): void;
   resize(width: number, height: number): void;
   render(): void;
-  /** Looks from one place to another instead of over the map, until it gets null. `who` is where the skier stands, `roll` tilts the picture, `wide` is the angle in degrees. */
-  ride(view: { eye: THREE.Vector3; aim: THREE.Vector3; roll: number; wide: number; who?: THREE.Vector3 } | null): void;
+  /** Looks from one place to another instead of over the map, until it gets null. `who` is where the skier stands, `roll` tilts the picture, `wide` is the angle in degrees, and `fill` makes shade that many times brighter, like the lamps of television. */
+  ride(view: { eye: THREE.Vector3; aim: THREE.Vector3; roll: number; wide: number; who?: THREE.Vector3; fill?: number } | null): void;
   /** The ground under a spot on the screen, in pixels from the top left. */
   groundAt(x: number, y: number): Point | null;
   toScreen(p: THREE.Vector3): { x: number; y: number };
@@ -153,7 +153,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   const heaven = new Heaven();
   heaven.around(id);
   scene.add(heaven.mesh);
-  let riding: { away: THREE.Vector3; who: THREE.Vector3 } | null = null;
+  let riding: { away: THREE.Vector3; who: THREE.Vector3; fill: number } | null = null;
   /** Close up, one sharp shadow map around the skier is worth more than a coarse one of the whole mountain. */
   const shade = (part: number, bias: number, normal: number, far: number) => {
     Object.assign(sun.shadow.camera, { left: -part, right: part, top: part, bottom: -part, far });
@@ -279,7 +279,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       // On the map colors mean something, so they stay as clear as they are painted.
       renderer.toneMapping = riding ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
       renderer.toneMappingExposure = riding ? 0.62 : 1;
-      scene.environmentIntensity = riding ? 0.8 - clear * 0.2 : 0.22;
+      scene.environmentIntensity = riding ? (0.8 - clear * 0.2) * riding.fill : 0.22;
       const fog = scene.fog as THREE.Fog;
       fog.color.copy(haze).lerp(pinkHaze, rosy).lerp(goldHaze, golden).lerp(cloud, gray).lerp(nightHaze, dark);
       // The view closes in, but what is being looked at stays visible.
@@ -336,7 +336,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       }
       if (!riding) {
         const away = camera.position.clone().sub(controls.target);
-        riding = { away: away.setLength(Math.min(16, Math.max(7, away.length()))), who: new THREE.Vector3() };
+        riding = { away: away.setLength(Math.min(16, Math.max(7, away.length()))), who: new THREE.Vector3(), fill: 1 };
         controls.enabled = false;
         camera.near = 0.006;
         heaven.mesh.visible = true;
@@ -348,6 +348,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
         turns = 0;
       }
       riding.who.copy(view.who ?? view.aim);
+      riding.fill = view.fill ?? 1;
       controls.target.copy(view.aim);
       camera.position.copy(view.eye);
       camera.lookAt(view.aim);

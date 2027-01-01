@@ -121,6 +121,11 @@ export class TownlifeView {
     return this.life?.open.map(m => m.at) ?? [];
   }
 
+  /** The same with the room each needs next to someone on skis. Only the ice keeps its size. */
+  get rooms(): { at: Point; room: number }[] {
+    return (this.life?.open ?? []).map(m => ({ at: m.at, room: roomOf(m) * (m.what === 'rink' ? 1.3 : 0.6) }));
+  }
+
   /** Locals who are out. */
   get outside(): number {
     return this.out.length;

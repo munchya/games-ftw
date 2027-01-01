@@ -2392,6 +2392,24 @@ details dd {
   max-width: min(34rem, calc(100% - 2rem));
 }
 
+/* From the slope to the ceremony in the village. */
+.ride.ceremony :is(.ride-speed, .race-clock) {
+  display: none;
+}
+
+.ride-cut {
+  position: absolute;
+  inset: 0;
+  background: #f4f8fc;
+  pointer-events: none;
+  animation: ride-cut 0.9s ease-out forwards;
+}
+
+@keyframes ride-cut {
+  20% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 /* Next to the podium, not in front of it. */
 .ride-card.aside {
   right: 22px;

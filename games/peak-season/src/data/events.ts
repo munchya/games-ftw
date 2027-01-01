@@ -1,3 +1,4 @@
+import type { LevelName } from './race';
 export type EventKind = 'concert' | 'race' | 'tv';
 
 export interface EventSpec {
@@ -20,8 +21,14 @@ export const EVENTS: Record<EventKind, EventSpec> = {
 export const EVENT_KINDS = Object.keys(EVENTS) as EventKind[];
 /** How much more guests come while the resort is famous. */
 export const FAME = 1.2;
-/** The player's own records and medals bring this many more guests, for some weeks. */
+/** The player's own records bring this many more guests, for some weeks. */
 export const BUZZ = { draw: 1.08, weeks: 2 };
+/** So do medals: the larger the race, the more people hear about it. `reputation` is what the resort gains at once. */
+export const CHEERS: Record<LevelName, { draw: number; weeks: number; reputation: number }> = {
+  village: { ...BUZZ, reputation: 0.01 },
+  national: { draw: 1.12, weeks: 3, reputation: 0.02 },
+  world: { draw: 1.2, weeks: 5, reputation: 0.04 },
+};
 /** Each winter makes the events larger, up to twice as large. */
 export const GROWS = { each: 0.25, most: 2 };
 export const RACE = { length: 600, condition: 0.6 };

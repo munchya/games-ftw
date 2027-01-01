@@ -68,7 +68,7 @@ export class StartHouse {
 
   /** `close` is for someone who starts there; otherwise it is made to be seen from above. */
   constructor(terrain: Terrain, course: Course, close: boolean) {
-    const from = spotOn(course.path, course.start, 0);
+    const from = spotOn(course.path, course.start, course.line(course.start));
     const to = spotOn(course.path, course.start + 9, course.line(course.start + 9));
     const facing = Math.atan2(to.x - from.x, to.z - from.z);
     const [fx, fz] = [Math.sin(facing), Math.cos(facing)];
