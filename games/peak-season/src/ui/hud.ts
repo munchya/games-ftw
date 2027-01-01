@@ -855,7 +855,7 @@ export class Hud {
       const on = pair.edge && (pair.edge.kind === 'ski' ? resort.slopes : resort.lifts).find(o => o.id === (pair.edge!.kind === 'ski' ? pair.edge!.slope.id : pair.edge!.lift.id));
       title = 'Ski patrol';
       pic = 'patrol';
-      facts.push(['Now', onPatrol(pair, call)], ...(on ? [['Where', on.name] as [string, string]] : []), ['Free pairs', `${patrol.free.length} of ${patrol.pairs.length}`]);
+      facts.push(['Now', onPatrol(pair, call, patrol.favorOf(pair))], ...(on ? [['Where', on.name] as [string, string]] : []), ['Free pairs', `${patrol.free.length} of ${patrol.pairs.length}`]);
       if (!call && pair.doing === 'skiing' && pair.speed > 0) facts.push(['Speed', `${Math.round(pair.speed * 3.6)} km/h`]);
       note = call ? 'They close only the spot around the accident. Everyone else skis past it.' : 'They ski all day, and help wherever somebody gets hurt. Each station brings two more pairs.';
       this.followButton.hidden = false;

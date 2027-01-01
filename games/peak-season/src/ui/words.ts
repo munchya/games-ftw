@@ -1,6 +1,6 @@
 import { boards, CROWD } from '../data/guests';
 import { fits } from '../sim/crowding';
-import type { Accident, Pair } from '../sim/patrol';
+import type { Accident, Favor, Pair } from '../sim/patrol';
 import type { Guest } from '../sim/resort';
 import type { Work } from '../sim/land';
 
@@ -34,6 +34,7 @@ export function doing(guest: Guest): string {
   const { doing: what, bus, edge, exit } = guest;
   if (bus) return 'on the ski bus';
   if (guest.hurt) return { waiting: 'hurt, waiting for ski patrol', helped: 'hurt, ski patrol is there', sled: 'on the sled of ski patrol' }[guest.hurt];
+  if (guest.stopped) return { ski: 'without a ski, it slid away', binding: 'stuck with a broken binding', tired: 'taking a break, very tired', way: 'looking for the way', fast: 'talking to ski patrol', pole: 'skiing' }[guest.stopped];
   const use = edge?.kind === 'ski' ? edge.slope.use : undefined;
   if (what === 'skiing' && guest.fallen) return 'getting up after a fall';
   if (what === 'touring') return 'walking up on skis';
@@ -46,8 +47,9 @@ export function doing(guest: Guest): string {
 }
 
 /** What a pair of ski patrol does now. */
-export function onPatrol({ doing, rest }: Pair, call: Accident | undefined): string {
+export function onPatrol({ doing, rest }: Pair, call: Accident | undefined, favor?: Favor): string {
   if (call) return { waiting: 'on the way to an accident', helped: 'helping somebody', sled: 'bringing somebody down' }[call.state];
+  if (favor) return favor.along ? 'skiing down with somebody tired' : { ski: 'bringing back a lost ski', binding: 'fixing a binding', tired: 'cheering up somebody tired', way: 'showing somebody the way', fast: 'talking to a fast skier', pole: 'putting up a loose marker' }[favor.kind];
   if (rest > 0) return 'looking around';
   return { in: 'inside', walking: 'on the way to the next lift or slope', riding: 'on the lift', skiing: 'on patrol', helping: 'helping somebody' }[doing];
 }

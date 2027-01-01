@@ -1,5 +1,5 @@
-import { ACCIDENT, CLOSURE, PATROL } from '../data/patrol';
-import { CROWD, GUESTS, MOOD } from '../data/guests';
+import { ACCIDENT, CLOSURE, FAVOR, type FavorKind, FAVORS, PATROL } from '../data/patrol';
+import { boards, CROWD, GUESTS, MOOD } from '../data/guests';
 import { LIFTS } from '../data/lifts';
 import { NIGHT } from '../data/weather';
 import { fullness } from './crowding';
@@ -27,6 +27,19 @@ export interface Accident {
   pair: number | null;
 }
 
+/** Somebody at the edge of a slope who could use a hand, or a marker that has come loose. */
+export interface Favor extends Spot {
+  kind: FavorKind;
+  guest: number | null;
+  slope: number;
+  waited: number;
+  helped: number;
+  /** The pair that has stopped for it. */
+  pair: number | null;
+  /** They ski down together. */
+  along: boolean;
+}
+
 /** Two patrollers, who go everywhere together. */
 export interface Pair {
   id: number;
@@ -49,29 +62,35 @@ export interface Pair {
   next: number;
   /** When they were last on each slope, by its id. */
   seen: Map<number, number>;
+  /** Where they last stopped for somebody. */
+  left: Left | null;
 }
 
 /** Where a slope is closed on one side. */
 export type Closure = Pick<Accident, 'at' | 'side'>;
+/** The same for anything on a slope; at the `edge` it is hardly in the way. */
+export type Spot = Closure & { edge?: boolean };
+/** A spot on a slope from which somebody skied on. */
+export type Left = Spot & { slope: number };
 
 const smooth = (v: number): number => {
   const f = Math.min(1, Math.max(0, v));
   return f * f * (3 - 2 * f);
 };
-/** How far from the middle of a slope somebody hurt lies. */
-export const asideOf = ({ side }: Closure, width: number): number => (side * width) / 4;
+/** How far from the middle of a slope such a spot is. */
+export const asideOf = ({ side, edge }: Spot, width: number): number => side * (edge ? width / 2 - FAVOR.edge : width / 4);
 /** How much skiers have to be out of the way `past` meters after an accident, 0 to 1. */
 const near = (past: number): number => smooth((past + CLOSURE.before) / (CLOSURE.before - CLOSURE.above - 2)) * (1 - smooth((past - CLOSURE.below) / (CLOSURE.after - CLOSURE.below)));
 
 /** Where someone skis who wanted to be `side` meters from the middle: everybody squeezes past on the open side, in the same order. */
-export function keepClear(closures: readonly Closure[], at: number, side: number, width: number): number {
+export function keepClear(closures: readonly Spot[], at: number, side: number, width: number): number {
   for (const c of closures) {
     const much = near(at - c.at);
     if (much === 0) continue;
     const half = Math.max(width / 2, Math.abs(side));
     // Seen so that the closed side is the positive one.
     const own = side * c.side;
-    const open = width / 4 - CLOSURE.room;
+    const open = Math.abs(asideOf(c, width)) - (c.edge ? FAVOR.room : CLOSURE.room);
     side += (-half + ((own + half) * (open + half)) / (2 * half) - own) * c.side * much;
   }
   return side;
@@ -83,13 +102,18 @@ const NONE: readonly Closure[] = [];
 export class Patrol {
   readonly pairs: Pair[] = [];
   readonly accidents: Accident[] = [];
+  readonly favors: Favor[] = [];
+  /** Markers that were put up again. */
+  readonly poles: Left[] = [];
+  /** Guests who have just skied on from the edge, by their id. */
+  readonly gone = new Map<number, Left>();
   /** The slope the player has a race on. */
   racing: number | null = null;
   private told = -Infinity;
   private nextId = 1;
 
   /** `random` is their own dice, so nothing else changes. */
-  constructor(private readonly resort: Resort, private readonly random: () => number) {}
+  constructor(private readonly resort: Resort, private readonly random: () => number, private readonly luck: () => number) {}
 
   /** Pairs at work today. */
   get size(): number {
@@ -107,6 +131,106 @@ export class Patrol {
   /** Where others have to ski around somebody on a slope. */
   closuresOn(slope: number): readonly Closure[] {
     return this.accidents.length === 0 ? NONE : this.accidents.filter(a => a.slope === slope && a.state !== 'sled');
+  }
+
+  /** Everything others ski around on a slope, also what closes nothing. */
+  spotsOn(slope: number): readonly Spot[] {
+    const closures = this.closuresOn(slope);
+    return this.favors.length === 0 ? closures : [...closures, ...this.favors.filter(f => f.slope === slope && !f.along)];
+  }
+  favorOf(pair: Pair): Favor | undefined {
+    return this.favors.find(f => f.pair === pair.id);
+  }
+  favorFor(guest: number): Favor | undefined {
+    return this.favors.find(f => f.guest === guest);
+  }
+  /** What a free pair on its way down will stop for next. */
+  nextFavor(pair: Pair): Favor | undefined {
+    const { edge } = pair;
+    if (edge?.kind !== 'ski' || pair.doing !== 'skiing' || this.resort.closing || this.callOf(pair)) return undefined;
+    const from = edge.start + pair.done - 1;
+    return this.favors.filter(f => f.pair === null && f.slope === edge.slope.id && f.at >= from && f.at < edge.end).sort((a, b) => a.at - b.at)[0];
+  }
+
+  /** Whether someone who skied `meters` more has to stop at the edge because of something small. */
+  stops(guest: Guest, slope: SlopeState, at: number, meters: number): boolean {
+    const { resort, favors, accidents } = this;
+    const luck = this.luck();
+    const chance = (meters / 1000) * FAVOR.perKm;
+    if (slope.use !== 'ski' || luck >= chance * FAVOR.seen || resort.closing || this.racing === slope.id || favors.length > Math.min(FAVOR.most, this.pairs.length)) return false;
+    if (at < ACCIDENT.ends || at > slope.length - ACCIDENT.ends || [...favors, ...accidents].some(o => o.slope === slope.id && Math.abs(o.at - at) < FAVOR.apart)) return false;
+    const [least, most] = FAVOR.ahead;
+    const seen = this.free.some(p => p.doing === 'skiing' && p.edge?.kind === 'ski' && p.edge.slope.id === slope.id && p.edge.end > at && at - p.edge.start - p.done > least && at - p.edge.start - p.done < most && !this.favorOf(p));
+    if (!seen && luck >= chance) return false;
+    const kinds: FavorKind[] = ['binding', 'way', ...(boards(guest) ? [] : ['ski' as const]), ...(guest.kind === 'beginner' ? ['tired' as const, 'tired' as const] : []), ...(guest.kind === 'expert' && seen ? ['fast' as const, 'fast' as const] : [])];
+    this.ask(guest, slope, at, kinds[Math.floor(this.luck() * kinds.length)]);
+    return true;
+  }
+
+  /** A guest stops at the edge and needs a hand. */
+  ask(guest: Guest, slope: SlopeState, at: number, kind: FavorKind, side = this.luck() < 0.5 ? -1 : 1): void {
+    guest.stopped = kind;
+    guest.fallen = undefined;
+    guest.speed = 0;
+    guest.thought = FAVORS[kind].ask;
+    this.gone.delete(guest.id);
+    this.favors.push({ kind, guest: guest.id, slope: slope.id, at, side, edge: true, waited: 0, helped: 0, pair: null, along: false });
+  }
+
+  private attend(favor: Favor, seconds: number): void {
+    const guest = this.resort.guests.find(g => g.id === favor.guest);
+    const pair = this.pairs.find(p => p.id === favor.pair);
+    if (favor.guest !== null && !guest) return this.leaveAt(favor);
+    if (!pair) {
+      favor.waited += seconds;
+      // Whoever sees ski patrol come waits for them.
+      const coming = this.pairs.some(p => this.nextFavor(p) === favor);
+      if (favor.waited > FAVOR.alone * (coming ? 2 : 1) || this.resort.closing) this.leaveAt(favor);
+      return;
+    }
+    // A real accident goes first.
+    if (this.callOf(pair) || this.resort.closing) return this.leaveAt(favor);
+    if (favor.along) {
+      const { edge, done } = pair;
+      if (!guest || edge?.kind !== 'ski' || edge.slope.id !== favor.slope || pair.doing !== 'skiing') return this.leaveAt(favor, true);
+      guest.done = Math.max(guest.done, done - PATROL.behind / 2);
+      guest.at = along(edge.slope.path, edge.start + guest.done);
+      guest.speed = pair.speed;
+      if (edge.end - edge.start - done < 50) this.leaveAt(favor, true);
+      return;
+    }
+    favor.helped += seconds;
+    if (favor.helped < FAVORS[favor.kind].seconds) return;
+    if (favor.kind !== 'tired' || guest?.edge !== pair.edge) return this.leaveAt(favor, true);
+    favor.along = true;
+    pair.rest = 0;
+  }
+
+  /** Everybody skis on. */
+  private leaveAt(favor: Favor, helped = false): void {
+    const i = this.favors.indexOf(favor);
+    if (i >= 0) this.favors.splice(i, 1);
+    const { slope, at, side, kind, along: together } = favor;
+    const left = { slope, at, side, edge: true };
+    const pair = this.pairs.find(p => p.id === favor.pair);
+    if (pair) {
+      pair.rest = 0;
+      if (!together) pair.left = left;
+    }
+    if (kind === 'pole') {
+      this.poles.push(left);
+      if (this.poles.length > FAVOR.poles) this.poles.shift();
+    }
+    const guest = this.resort.guests.find(g => g.id === favor.guest);
+    if (!guest) return;
+    guest.stopped = undefined;
+    if (!together) this.gone.set(guest.id, left);
+    if (!helped) guest.thought = 'It’s fine, on we go.';
+    else if (kind === 'fast') guest.thought = FAVORS.fast.thanks;
+    else {
+      guest.mood = Math.min(1, guest.mood + FAVOR.mood);
+      this.resort.note(guest, FAVORS[kind].thanks, 1);
+    }
   }
 
   /** Whether someone who skied `meters` more, and is now `at` meters down a slope, got hurt. */
@@ -136,6 +260,7 @@ export class Patrol {
   /** The player races on this slope, so nobody lies there any more. Null is the end of the race. */
   race(slope: number | null): void {
     this.racing = slope;
+    for (const f of this.favors.filter(o => o.slope === slope)) this.leaveAt(f);
     for (const a of this.accidents.filter(o => o.slope === slope && o.state !== 'sled')) this.end(a, true);
   }
 
@@ -143,10 +268,15 @@ export class Patrol {
     const { resort } = this;
     while (this.pairs.length < this.size) {
       const k = this.pairs.length;
-      this.pairs.push({ id: this.nextId++, doing: 'in', at: { ...resort.village }, edge: null, place: resort.network.village, done: 0, speed: 0, rest: k * PATROL.rest, stop: 0, car: false, way: null, next: 1, seen: new Map() });
+      this.pairs.push({ id: this.nextId++, doing: 'in', at: { ...resort.village }, edge: null, place: resort.network.village, done: 0, speed: 0, rest: k * PATROL.rest, stop: 0, car: false, way: null, next: 1, seen: new Map(), left: null });
     }
     for (let i = this.pairs.length - 1; i >= 0 && this.pairs.length > this.size; i--) if (!this.callOf(this.pairs[i])) this.pairs.splice(i, 1);
     for (const accident of [...this.accidents]) this.tend(accident, seconds);
+    for (const favor of [...this.favors]) this.attend(favor, seconds);
+    for (const [id, { slope, at }] of this.gone) {
+      const edge = resort.guests.find(g => g.id === id)?.edge;
+      if (edge?.kind !== 'ski' || edge.slope.id !== slope || (resort.guests.find(g => g.id === id)!.done + edge.start) > at + 70) this.gone.delete(id);
+    }
     for (const pair of this.pairs) this.move(pair, seconds);
   }
 
@@ -157,7 +287,8 @@ export class Patrol {
     if (accident.state === 'waiting') {
       const before = accident.waited;
       accident.waited += seconds;
-      const { heard, patience, enough } = ACCIDENT;
+      const { heard, patience } = ACCIDENT;
+      const enough = resort.closing ? ACCIDENT.evening : ACCIDENT.enough;
       if (accident.pair === null && accident.waited >= heard.far + (heard.watched - heard.far) * resort.patrolled) this.send(accident);
       if (before < patience && accident.waited >= patience) {
         resort.upset(guest, 0, 'I’m lying here, and nobody comes to help.', { kind: 'accident' });
@@ -339,18 +470,29 @@ export class Patrol {
       const { speed } = PATROL;
       const from = edge.start + pair.done;
       const target = call?.state === 'waiting' && this.leadsTo(edge, call) && call.at >= from - 2 ? call.at : null;
-      const wanted = call ? (call.state === 'sled' ? speed.sled : speed.call) : speed.patrol;
-      const most = Math.min(wanted, 2.5 + ((target ?? slope.length) - from) * 0.12);
+      const favor = this.nextFavor(pair);
+      const tired = this.favorOf(pair)?.along;
+      const wanted = tired ? FAVOR.along : call ? (call.state === 'sled' ? speed.sled : speed.call) : speed.patrol;
+      const most = Math.min(wanted, 2.5 + ((target ?? favor?.at ?? slope.length) - from) * 0.12);
       pair.speed = Math.max(1.5, pair.speed + Math.min(3 * real, Math.max(-6 * real, most - pair.speed)));
       pair.done += pair.speed * real * (closing ? NIGHT.hurry.ski : 1);
       pair.seen.set(slope.id, resort.time);
-      const at = Math.min(target ?? edge.end, edge.start + pair.done);
+      const at = Math.min(target ?? favor?.at ?? edge.end, edge.start + pair.done);
       pair.done = at - edge.start;
       pair.at = along(slope.path, at);
       if (at === target) this.help(pair, call!);
-      else if (at > pair.stop && at < edge.end - 60 && !closing) {
+      else if (favor && at === favor.at) {
+        favor.pair = pair.id;
+        pair.rest = FAVORS[favor.kind].seconds + 1;
+        pair.speed = 0;
         pair.stop = at + this.pause();
-        if (call) return this.follow(pair, call);
+      } else if (at > pair.stop && at < edge.end - 60 && !closing) {
+        pair.stop = at + this.pause();
+        if (call || favor || tired) return this.follow(pair, call);
+        if (slope.use === 'ski' && this.racing !== slope.id && this.luck() < FAVOR.pole && ![...this.poles, ...this.accidents, ...this.favors].some(o => o.slope === slope.id && Math.abs(o.at - at - 40) < 80) && at + 40 < edge.end - 40) {
+          this.favors.push({ kind: 'pole', guest: null, slope: slope.id, at: at + 40, side: this.luck() < 0.5 ? -1 : 1, edge: true, waited: 0, helped: 0, pair: null, along: false });
+          return;
+        }
         pair.rest = PATROL.look * (0.5 + this.random());
         pair.speed = 0;
       } else if (at >= edge.end) this.arrive(pair, edge.to);
@@ -442,6 +584,8 @@ export class Patrol {
   /** Something was built or removed: everyone goes on with whatever still exists. */
   reconnect(): void {
     const { resort } = this;
+    for (const favor of [...this.favors]) this.leaveAt(favor);
+    for (let i = this.poles.length - 1; i >= 0; i--) if (!resort.slopes.some(s => s.id === this.poles[i].slope)) this.poles.splice(i, 1);
     const { edges, places } = resort.network;
     for (const pair of this.pairs) {
       const old = pair.edge;
@@ -481,6 +625,10 @@ export class Patrol {
   /** Everyone is down, and ski patrol goes in for the night. */
   goIn(): void {
     for (const accident of [...this.accidents]) this.drop(accident);
+    for (const favor of [...this.favors]) this.leaveAt(favor);
+    // The groomers need the whole slope.
+    this.poles.length = 0;
+    this.gone.clear();
     this.pairs.forEach((pair, i) => Object.assign(pair, { doing: 'in', at: { ...this.resort.village }, place: this.resort.network.village, edge: null, way: null, car: false, done: 0, rest: i * PATROL.rest }));
   }
 

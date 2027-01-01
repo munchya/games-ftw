@@ -9,8 +9,8 @@ const run = (resort: Resort, seconds: number) => {
   for (let i = 0; i < seconds / STEP; i++) resort.step();
 };
 
-function open(mode: 'boss' | 'bluebird' = 'boss', money = 1e9): Resort {
-  const resort = new Resort(ramp(0.2), village, 1, mode);
+function open(mode: 'boss' | 'bluebird' = 'boss', money = 1e9, seed = 1): Resort {
+  const resort = new Resort(ramp(0.2), village, seed, mode);
   resort.business.money = money;
   resort.addLift('chair', { x: 2000, z: 2900 }, { x: 2000, z: 1900 });
   resort.addSlope([{ x: 2040, z: 1900 }, { x: 2400, z: 2500 }, { x: 2130, z: 2900 }]);
@@ -85,12 +85,17 @@ test('guests use the restaurant, rental, school and hotel, and that is where the
 });
 
 test('without food and skis guests complain, with them they are happier', () => {
-  const [bare, kind] = [open(), open()];
-  kind.addBuilding('restaurant', { x: 2090, z: 3120 });
-  kind.addBuilding('rental', { x: 2150, z: 3120 });
-  for (const resort of [bare, kind]) run(resort, 900);
-  expect(bare.worries.map(w => w.complaint.kind)).toEqual(expect.arrayContaining(['hungry', 'rental']));
-  expect(kind.stars!).toBeGreaterThan(bare.stars! + 0.2);
+  // A single resort can have a lucky or unlucky day, so there are four of each.
+  let more = 0;
+  for (const seed of [1, 2, 3, 4]) {
+    const [bare, kind] = [open('boss', 1e9, seed), open('boss', 1e9, seed)];
+    kind.addBuilding('restaurant', { x: 2090, z: 3120 });
+    kind.addBuilding('rental', { x: 2150, z: 3120 });
+    for (const resort of [bare, kind]) run(resort, 900);
+    expect(bare.worries.map(w => w.complaint.kind)).toEqual(expect.arrayContaining(['hungry', 'rental']));
+    more += kind.stars! - bare.stars!;
+  }
+  expect(more / 4).toBeGreaterThan(0.2);
 });
 
 test('removing buildings with guests inside strands nobody', () => {

@@ -22,7 +22,7 @@ import { rampAt } from '../sim/ride';
 import { fallPose, type FallKind, pickFall } from './falls';
 import { mark } from './solids';
 import { keepClear } from '../sim/patrol';
-import { PatrolView } from './patrol';
+import { back, PatrolView } from './patrol';
 
 /** How high a jump in the snow park is, and how long, in meters. */
 const JUMP = { high: 9, long: 34 };
@@ -166,7 +166,7 @@ export class SkierViews {
     else if (close?.slope) for (const one of close.company.people) this.together(one, close.slope, one.done, close, size, color, matrix, FRIENDS.slice(0, 1));
 
     for (const guest of guests) {
-      if (guest.hurt) continue;
+      if (guest.hurt || guest.stopped) continue;
       let { x, z } = guest.at;
       let { done } = guest;
       const old = close?.before.guests.get(guest.id);
@@ -206,7 +206,7 @@ export class SkierViews {
         const fade = Math.max(0, Math.min(1, at / 90, (length - at) / 90));
         const phase = (at / long) * Math.PI * 2 + guest.lane * 9;
         const wished = trail ? TRAIL.tracks : (Math.sin(phase) * wide + guest.lane * (sits ? 1.5 : use === 'powder' ? 4 : edge.slope.width / 6)) * fade;
-        const { side, drift } = this.past(edge.slope, at, wished);
+        const { side, drift } = this.past(edge.slope, at, wished, guest.id);
         x -= fz * side;
         z += fx * side;
         // The skis point where the curve goes, turned a bit further as in a real carve.
@@ -290,18 +290,19 @@ export class SkierViews {
       const here = new Set(guests.map(g => g.id));
       for (const id of this.last.keys()) if (!here.has(id)) this.last.delete(id);
     }
-    this.patrol.update(resort, lifts, size, close, taken, this.drawn);
+    this.patrol.update(resort, lifts, size, close, taken, this.drawn, this.last);
     for (const crowd of this.crowds) crowd.end();
     this.fame.end();
     this.updateSpray(elapsed, size);
   }
 
-  /** Around anybody who is hurt on a slope: how far to the side someone skis there, and how much that changes with each meter. */
-  private past(slope: Slope, at: number, side: number): { side: number; drift: number } {
-    const closures = this.resort!.patrol.closuresOn(slope.id);
-    if (closures.length === 0) return { side, drift: 0 };
-    const { width } = slope;
-    return { side: keepClear(closures, at, side, width), drift: (keepClear(closures, at + 2, side, width) - keepClear(closures, at - 2, side, width)) / 4 };
+  /** Around anybody who stands or lies on a slope: how far to the side someone skis there, and how much that changes with each meter. */
+  private past(slope: Slope, at: number, side: number, id: number): { side: number; drift: number } {
+    const { patrol } = this.resort!;
+    const [spots, left, { width }] = [patrol.spotsOn(slope.id), patrol.gone.get(id), slope];
+    if (spots.length === 0 && !left) return { side, drift: 0 };
+    const way = (meters: number) => back(left, slope, meters, keepClear(spots, meters, side, width));
+    return { side: way(at), drift: (way(at + 2) - way(at - 2)) / 4 };
   }
 
   /** A guest and the people they came with, making real turns. */
@@ -336,7 +337,7 @@ export class SkierViews {
         side += ((rail ? -RIDE.rails[0].aside : guest.lane < 0 ? -11 : 11) - side) * there;
         if (rail) up = rampAt({ x: 0, z: 0, dx: 0, dz: 1, rail }, { x: RIDE.rails[0].aside, z: ahead });
       }
-      const clear = this.past(slope, at, side);
+      const clear = this.past(slope, at, side, guest.id);
       side = clear.side;
       const [a, b] = [along(path, at - 9), along(path, at + 9)];
       const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
@@ -346,6 +347,7 @@ export class SkierViews {
       // Nobody crosses a slope while there is a race on it.
       if (close.alone && close.slope && closest(close.slope.path, { x, z }).away < close.slope.width / 2 + 5) continue;
       const away = Math.hypot(x - close.at.x, z - close.at.z);
+      if (i === 0) this.last.set(guest.id, { x, z, turn: this.last.get(guest.id)?.turn ?? 0 });
       const across = Math.cos(phase) * ((wide * Math.PI * 2) / long) * fade + clear.drift;
       let angle = Math.atan2(fx - fz * across, fz + fx * across);
       let lean = -Math.sin(phase) * turns.lean * (board ? 1.1 : 1) * fade;

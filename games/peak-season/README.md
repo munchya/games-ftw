@@ -90,6 +90,8 @@ The game has its own guide for new players: **New here?** on the start screen, a
 - Now and then somebody gets hurt, more often on worn, crowded or difficult slopes. The closest free pair skis there, puts crossed skis into the snow above, helps, and takes the
   guest down on a sled. Only that side of the slope is closed for about 30 m, and everybody else skis past. Quick help costs no good mood, a long wait does. When you
   ski there yourself, go around the crossed skis. In races nobody gets hurt.
+- Smaller things happen at the edge of a slope, too: a ski slides away, a binding breaks, a beginner is too tired, somebody is lost or much too fast, or a marker comes loose.
+  They close nothing and upset nobody. A pair that skis past stops and helps, and skis down slowly with whoever is tired. Without one, guests manage by themselves after a while.
 - With enough new snow and not too much danger, good skiers leave the slopes for untouched powder, and small groups walk up on
   touring skis. An avalanche can catch them, so you can also close the terrain off the slopes.
 - Each winter brings invitations: a New Year's concert, a ski race and a TV visit. Say yes and have everything ready in time to

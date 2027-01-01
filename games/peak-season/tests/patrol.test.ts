@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { ACCIDENT, CLOSURE, PATROL } from '../src/data/patrol';
+import { ACCIDENT, CLOSURE, FAVOR, type FavorKind, PATROL } from '../src/data/patrol';
 import { NIGHT } from '../src/data/weather';
 import { Night } from '../src/sim/night';
 import { asideOf, keepClear } from '../src/sim/patrol';
@@ -10,8 +10,9 @@ import { ramp } from './helpers';
 const village = { x: 2000, z: 3000 };
 const calm = { sky: 'cloudy', left: 1e6, snow: 100, luck: 1 } as const;
 const { perKm } = ACCIDENT;
-beforeEach(() => void (ACCIDENT.perKm = 0));
-afterEach(() => void (ACCIDENT.perKm = perKm));
+const { perKm: perKmSmall } = FAVOR;
+beforeEach(() => void (ACCIDENT.perKm = FAVOR.perKm = 0));
+afterEach(() => void ([ACCIDENT.perKm, FAVOR.perKm] = [perKm, perKmSmall]));
 const run = (resort: Resort, seconds: number, each?: () => void) => {
   for (let i = 0; i < seconds / STEP; i++) {
     resort.step();
@@ -236,6 +237,22 @@ describe('what can go wrong', () => {
     run(resort, 20);
     expect(resort.patrol.pairs.some(p => p.doing !== 'in')).toBe(true);
   });
+
+  test('in the evening nobody waits long for a pair that has to come twice', () => {
+    const resort = open();
+    run(resort, 40);
+    const all = [fall(resort, resort.slopes[0]), fall(resort, resort.slopes[1])];
+    resort.nightDue = true;
+    const night = new Night(resort);
+    let alone = 0;
+    for (let i = 0; i < (NIGHT.closing + 2) / STEP && !night.active; i++) {
+      night.step(STEP);
+      for (const a of resort.patrol.accidents) if (a.pair === null) alone = Math.max(alone, a.waited);
+    }
+    expect(all.every(g => !g.hurt)).toBe(true);
+    expect(alone).toBeLessThanOrEqual(ACCIDENT.evening + 1);
+    expect(resort.guests).toHaveLength(0);
+  });
 });
 
 describe('the closed spot', () => {
@@ -255,5 +272,84 @@ describe('the closed spot', () => {
       expect(keepClear([closure], 300 - CLOSURE.before, 7, width)).toBe(7);
       expect(keepClear([closure], 300 + CLOSURE.after, 7, width)).toBe(7);
     }
+  });
+});
+
+describe('small things', () => {
+  const stop = (resort: Resort, kind: FavorKind): Guest => {
+    const find = () => {
+      for (const pair of resort.patrol.pairs) {
+        if (pair.doing !== 'skiing' || pair.edge?.kind !== 'ski') continue;
+        const { edge, done } = pair;
+        const guest = resort.guests.find(g => g.doing === 'skiing' && !g.stopped && g.edge?.kind === 'ski' && g.edge.slope === edge.slope && g.done > done + 60 && g.done < edge.end - edge.start - 250);
+        if (guest) return { guest, slope: edge.slope as SlopeState };
+      }
+      return null;
+    };
+    until(resort, () => find() !== null, 600);
+    const { guest, slope } = find()!;
+    resort.patrol.ask(guest, slope, (guest.edge as { start: number }).start + guest.done, kind, 1);
+    return guest;
+  };
+
+  test.each(['ski', 'binding', 'way', 'fast', 'tired'] as const)('patrol stops for it (%s), nothing is closed, and the guest skis on', kind => {
+    const resort = open();
+    run(resort, 40);
+    const guest = stop(resort, kind);
+    const { mood } = guest;
+    expect(resort.slopes.flatMap(o => resort.patrol.closuresOn(o.id))).toHaveLength(0);
+    until(resort, () => resort.patrol.favorFor(guest.id)?.pair != null);
+    if (kind === 'tired') until(resort, () => resort.patrol.favorFor(guest.id)?.along === true);
+    const done = guest.done;
+    until(resort, () => !guest.stopped);
+    if (kind === 'tired') expect(guest.done).toBeGreaterThan(done + 50);
+    if (kind !== 'fast') expect(guest.mood).toBeGreaterThan(mood);
+    until(resort, () => guest.doing !== 'skiing');
+    expect(resort.worries.some(w => w.complaint.kind === 'accident')).toBe(false);
+  });
+
+  test('without patrol nearby they get along, and a real accident goes first', () => {
+    const resort = open();
+    run(resort, 40);
+    const guest = stop(resort, 'binding');
+    until(resort, () => resort.patrol.favorFor(guest.id)?.pair != null);
+    fall(resort, resort.slopes[1]);
+    until(resort, () => !guest.stopped, ACCIDENT.heard.far + 1);
+    resort.patrol.pairs.length = 0;
+    const alone = resort.guests.find(g => g.doing === 'skiing' && !g.hurt && g.edge?.kind === 'ski')!;
+    const slope = (alone.edge as { slope: unknown }).slope as SlopeState;
+    resort.patrol.ask(alone, slope, alone.done, 'way');
+    until(resort, () => !alone.stopped, FAVOR.alone * 2 + 1);
+  });
+
+  test('on a normal day there is something to do, loose markers, too, and nobody stays at the edge', () => {
+    const resort = open();
+    FAVOR.perKm = perKmSmall;
+    const [kinds, stopped] = [new Map<object, FavorKind>(), new Map<number, number>()];
+    run(resort, 1000, () => {
+      for (const f of resort.patrol.favors) kinds.set(f, f.kind);
+      for (const g of resort.guests) {
+        const time = g.stopped ? (stopped.get(g.id) ?? 0) + STEP : 0;
+        expect(time).toBeLessThan(90);
+        stopped.set(g.id, time);
+      }
+    });
+    expect(kinds.size).toBeGreaterThan(8);
+    expect(new Set(kinds.values()).size).toBeGreaterThan(3);
+    expect([...kinds.values()]).toContain('pole');
+  });
+
+  test('building, loading and the evening send everyone on', () => {
+    const resort = open();
+    run(resort, 40);
+    const guest = stop(resort, 'ski');
+    const again = Resort.load(ramp(0.18), village, 3, JSON.parse(JSON.stringify(resort.save())));
+    expect(again.guests.every(g => !g.stopped)).toBe(true);
+    station(resort);
+    expect(guest.stopped).toBeUndefined();
+    const other = stop(resort, 'tired');
+    resort.close();
+    run(resort, 1);
+    expect(other.stopped).toBeUndefined();
   });
 });

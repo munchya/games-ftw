@@ -38,6 +38,8 @@ export const ACCIDENT = {
   /** Seconds of waiting that are fine, after which everybody minds, and after which friends bring them down. */
   patience: 32,
   enough: 120,
+  /** The same once the lifts are closed: nobody waits for a pair that has to come a second time. */
+  evening: 40,
 };
 
 /** The part of a slope that is closed around an accident, in meters. */
@@ -52,4 +54,40 @@ export const CLOSURE = {
   room: 6,
   /** How much slower others ski past. */
   slower: 0.75,
+};
+
+/** Small things on a slope that are no accident. Ski patrol stops for them when they come past. */
+export const FAVORS = {
+  /** A ski slid away after a fall. */
+  ski: { seconds: 5, ask: 'My ski slid all the way down there!', thanks: 'Ski patrol brought my ski back. So kind!' },
+  binding: { seconds: 6, ask: 'My binding won’t close any more.', thanks: 'Ski patrol fixed my binding with a screwdriver.' },
+  /** After a few words they ski down together, slowly. */
+  tired: { seconds: 4, ask: 'My legs are so tired. I need a break.', thanks: 'I was so tired, and ski patrol came down with me.' },
+  way: { seconds: 4, ask: 'Where am I? This map makes no sense.', thanks: 'Ski patrol showed me the way.' },
+  fast: { seconds: 4, ask: 'Oh no, they want to talk to me.', thanks: 'Okay, okay. I’ll ski slower.' },
+  /** Nobody asks for this one: a marker at the edge has come loose. */
+  pole: { seconds: 5, ask: '', thanks: '' },
+} as const;
+export type FavorKind = keyof typeof FAVORS;
+
+export const FAVOR = {
+  /** How many for each km skied, and how many times more often where a pair is on its way down to them, up to `ahead` meters away. */
+  perKm: 0.03,
+  seen: 40,
+  ahead: [60, 500],
+  /** At once there is one more than pairs to help, and never more than one more than this. */
+  most: 7,
+  /** Meters to the next one, or to an accident. */
+  apart: 110,
+  /** Seconds after which they get along without help. */
+  alone: 16,
+  mood: 0.02,
+  /** Part of the stops at which a pair finds a loose marker, and how many they put up are remembered. */
+  pole: 0.3,
+  poles: 8,
+  /** Meters per second down with somebody tired. */
+  along: 4,
+  /** From the edge of the slope, and what others leave free around it, in meters. */
+  edge: 5,
+  room: 4,
 };

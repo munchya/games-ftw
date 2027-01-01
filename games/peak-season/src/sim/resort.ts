@@ -5,7 +5,7 @@ import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS, MOUNTAIN_REACH, VIL
 import { BOARD, boards, CROWD, enjoys, FALL, GUEST_KINDS, type GuestKind, GUESTS, MOOD, NEEDS } from '../data/guests';
 import { AVALANCHE, POWDER, REPAIR, TOUR } from '../data/hazards';
 import { LIFT_TYPES, LIFTS, type LiftType } from '../data/lifts';
-import { CLOSURE } from '../data/patrol';
+import { CLOSURE, type FavorKind } from '../data/patrol';
 import { KOPAONIK, type Mountain, OLD_VILLAGE } from '../data/mountains';
 import {
   CAMPAIGN, DAY_GUESTS, WEEKS_IN_WINTER, LAND_COSTS, LEVELS, LIFT_COSTS, type ModeName, PRICES, RESALE, RUNNING, SERVICE, SKI_DAYS, SLOPE_COST_PER_METER, WEEK,
@@ -104,6 +104,8 @@ export interface Guest {
   fallen?: number;
   /** They can't ski on, and wait for ski patrol, have them there, or lie on their sled. */
   hurt?: 'waiting' | 'helped' | 'sled';
+  /** They stand at the edge of the slope because of something small. */
+  stopped?: FavorKind;
   /** They came to walk up the mountain on touring skis. */
   tour?: boolean;
   /** Who they are. Left out for weekenders. */
@@ -437,7 +439,7 @@ export class Resort {
     this.faces = seeded(seed + 1303);
     this.tracks = seeded(seed + 1709);
     this.groups = new Groups(this);
-    this.patrol = new Patrol(this, seeded(seed + 2203));
+    this.patrol = new Patrol(this, seeded(seed + 2203), seeded(seed + 2609));
     this.events = new Events(this);
     this.business = new Business(mode);
     this.business.wageLevel = this.mountain.costs;
@@ -2148,7 +2150,7 @@ export class Resort {
   }
 
   private move(guest: Guest): void {
-    if (guest.hurt) return;
+    if (guest.hurt || guest.stopped) return;
     if (guest.exit) {
       if (!this.walk(guest, guest.exit)) return;
       guest.place = -1;
@@ -2252,7 +2254,7 @@ export class Resort {
         const at = Math.min(edge.end, edge.start + guest.done);
         guest.at = along(path, at);
         if (at < edge.end) {
-          if (use === 'ski') this.patrol.strikes(guest, edge.slope as SlopeState, at, ahead);
+          if (use === 'ski' && !this.patrol.strikes(guest, edge.slope as SlopeState, at, ahead)) this.patrol.stops(guest, edge.slope as SlopeState, at, ahead);
           return;
         }
         if (use === 'trail') {
@@ -2269,7 +2271,7 @@ export class Resort {
   /** The player ran into someone on a slope. */
   knock(id: number): void {
     const guest = this.guests.find(g => g.id === id);
-    if (!guest || guest.doing !== 'skiing' || guest.fallen || guest.hurt) return;
+    if (!guest || guest.doing !== 'skiing' || guest.fallen || guest.hurt || guest.stopped) return;
     guest.fallen = FALL.seconds;
     guest.speed = 0;
     guest.thought = 'Hey! Look where you are going!';
@@ -2493,7 +2495,7 @@ export class Resort {
 
   private saveLive(): Live {
     const { elapsed, now, items, lastItems } = this.business;
-    const pack = ({ edge, table, seen, hurt: _, ...rest }: Guest): SavedGuest => ({
+    const pack = ({ edge, table, seen, hurt: _, stopped: __, ...rest }: Guest): SavedGuest => ({
       ...rest,
       edge: edge && { kind: edge.kind, id: thingOf(edge), start: startAt(edge), to: edge.to },
       table: table?.id ?? null,
