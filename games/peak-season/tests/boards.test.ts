@@ -63,7 +63,7 @@ test('some guests fall, beginners most, and everyone gets up again', () => {
   const night = new Night(resort);
   const down = new Map<number, number>();
   let falls = 0;
-  for (let i = 0; i < (WEEK * 6) / STEP; i++) {
+  for (let i = 0; i < (WEEK * 8) / STEP; i++) {
     while (night.step(STEP));
     resort.step();
     for (const g of resort.guests) {

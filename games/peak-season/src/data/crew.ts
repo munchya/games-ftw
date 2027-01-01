@@ -17,6 +17,8 @@ export interface Skill {
   safety?: number;
   watched?: number;
   accident?: number;
+  /** Times as fast at helping somebody who is hurt. */
+  treats?: number;
 }
 
 export interface Boss {
@@ -53,7 +55,7 @@ export const ROLES: Record<Role, { name: string; needs?: BuildingType; bosses: B
     bosses: [
       { id: 'blaster', name: 'Ida Brekke', gift: 'Avalanche expert', does: 'Closed slopes open twice as fast', wage: 7_000, skill: { safety: 2 } },
       { id: 'eye', name: 'Luc Favre', gift: 'Eagle eye', does: 'Watches over 4 more slopes', wage: 9_000, skill: { watched: 4 } },
-      { id: 'medic', name: 'Ana Kos', gift: 'Mountain doctor', does: 'Accidents upset guests much less', wage: 6_000, skill: { accident: 0.3 } },
+      { id: 'medic', name: 'Ana Kos', gift: 'Mountain doctor', does: 'Helps the injured twice as fast, and accidents upset them less', wage: 6_000, skill: { accident: 0.3, treats: 2 } },
     ],
   },
 };

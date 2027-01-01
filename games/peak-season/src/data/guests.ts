@@ -104,7 +104,7 @@ export const MOOD = {
   rested: 0.06,
   noSkis: -0.08,
   hungry: -0.12,
-  /** An accident nobody came for. */
+  /** An accident where help came far too late. */
   accident: -0.15,
   tooExpensive: -0.08,
   /** Leaves for home below this. */
@@ -123,6 +123,4 @@ export const NEEDS = {
   dinners: 3,
   /** Seconds a meal takes. */
   meal: 17,
-  /** Chance of an accident on each run when ski patrol can't cover every slope. */
-  accident: 0.04,
 };

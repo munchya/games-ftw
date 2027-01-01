@@ -24,7 +24,7 @@ interface Model {
 }
 
 /** People on the map are drawn larger than they are: units to a meter at size 1. */
-const MAP = 0.065;
+export const MAP = 0.065;
 /** Where everything goes, and its color. White is what each person chooses. */
 const PARTS: Record<number, [keyof Figure, number]> = {
   [STUFF.jacket]: ['jacket', 0xffffff], [STUFF.collar]: ['jacket', 0x6d7280], [STUFF.trousers]: ['trousers', 0xffffff], [STUFF.helmet]: ['gear', 0xffffff], [STUFF.ski]: ['gear', 0xffffff], [STUFF.board]: ['gear', 0xffffff],
@@ -74,7 +74,7 @@ const model = (kit: 'skis' | 'board', joints: () => Joints, low = 0): (() => Mod
 const skis = (more: Partial<Stance>): (() => Joints) => () => solve({ gear: 'skis', low: 0.16, lean: 0, ...more });
 const board = (more: Partial<Stance>): (() => Joints) => () => solve({ gear: 'board', low: 0.2, lean: 0, ...more });
 /** Meters from the snow to the seat of a chair, which is where those who sit are placed. */
-const SEAT = 0.42;
+export const SEAT = 0.42;
 
 export const FIGURES = {
   /** Bent knees, body forward, hands in front: ready for the next turn. */

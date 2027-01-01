@@ -5,6 +5,7 @@ import { ADDS, BASICS, BUILDINGS, type BuildingType, HOTELS, MOUNTAIN_REACH, VIL
 import { BOARD, boards, CROWD, enjoys, FALL, GUEST_KINDS, type GuestKind, GUESTS, MOOD, NEEDS } from '../data/guests';
 import { AVALANCHE, POWDER, REPAIR, TOUR } from '../data/hazards';
 import { LIFT_TYPES, LIFTS, type LiftType } from '../data/lifts';
+import { CLOSURE } from '../data/patrol';
 import { KOPAONIK, type Mountain, OLD_VILLAGE } from '../data/mountains';
 import {
   CAMPAIGN, DAY_GUESTS, WEEKS_IN_WINTER, LAND_COSTS, LEVELS, LIFT_COSTS, type ModeName, PRICES, RESALE, RUNNING, SERVICE, SKI_DAYS, SLOPE_COST_PER_METER, WEEK,
@@ -34,6 +35,7 @@ import { tonight } from './grooming';
 import { type Land, pointsOf, type Work, type Gone, type House } from './land';
 import { liftClash, type LiftPlan, planLift } from './lift';
 import { buildNetwork, closest, type Edge, type Lift, type Network, type Routes, routesWithout, type Slope } from './network';
+import { Patrol } from './patrol';
 import { above, type PowderLine, powderLines, slideFrom } from './powder';
 import { lotsAlong, neededFor, type OwnStreet, streetAround, type StreetPlan, withStreets } from './lanes';
 import { goneFrom, type Layout, layoutOf, type Lot, standingOf } from './layout';
@@ -100,6 +102,8 @@ export interface Guest {
   diary: Memory[];
   /** Seconds until they are back on their feet after a fall. */
   fallen?: number;
+  /** They can't ski on, and wait for ski patrol, have them there, or lie on their sled. */
+  hurt?: 'waiting' | 'helped' | 'sled';
   /** They came to walk up the mountain on touring skis. */
   tour?: boolean;
   /** Who they are. Left out for weekenders. */
@@ -260,6 +264,8 @@ interface Live {
   guests: SavedGuest[];
   /** Those who sleep and come out again in the morning. */
   asleep?: SavedGuest[];
+  /** Who is hurt, and where. */
+  hurt?: ReturnType<Patrol['save']>;
   /** Guests waiting at each lift, in order. */
   queues: [number, number[]][];
 }
@@ -398,6 +404,7 @@ export class Resort {
   private readonly tracks: () => number;
   private nordicArriving = 0;
   readonly groups: Groups;
+  readonly patrol: Patrol;
   /** How good the place of each building is, by its id. */
   private spots = new Map<number, Spot>();
   /** How many different places are on the street of each building. */
@@ -430,6 +437,7 @@ export class Resort {
     this.faces = seeded(seed + 1303);
     this.tracks = seeded(seed + 1709);
     this.groups = new Groups(this);
+    this.patrol = new Patrol(this, seeded(seed + 2203));
     this.events = new Events(this);
     this.business = new Business(mode);
     this.business.wageLevel = this.mountain.costs;
@@ -1456,6 +1464,7 @@ export class Resort {
     this.arrive();
     this.board();
     for (const guest of this.guests) this.move(guest);
+    this.patrol.step(STEP);
     this.guests = this.guests.filter(g => g.place >= 0);
     this.countGuests();
     if (++this.steps % BILL_EVERY === 0) this.bill(STEP * BILL_EVERY);
@@ -1506,6 +1515,7 @@ export class Resort {
     this.turnLifts();
     this.board();
     for (const guest of this.guests) this.move(guest);
+    this.patrol.step(STEP);
     this.guests = this.guests.filter(g => g.place >= 0);
     this.countGuests();
     return this.guests.length > 0;
@@ -1513,6 +1523,7 @@ export class Resort {
 
   /** Ski patrol brings down whoever is still up there. */
   fetchEveryone(): void {
+    this.patrol.goIn();
     for (const lift of this.lifts) lift.queue = [];
     for (const guest of this.guests) if (guest.stays || (!guest.exit && this.wantsMore(guest))) this.sleep(guest);
     this.guests = [];
@@ -1870,12 +1881,12 @@ export class Resort {
   }
 
   /** Something they think now, and will tell at home. */
-  private note(guest: Guest, text: string, feel: Memory['feel']): void {
+  note(guest: Guest, text: string, feel: Memory['feel']): void {
     guest.thought = text;
     remember(guest, text, feel);
   }
 
-  private upset(guest: Guest, mood: number, thought: string, complaint: Complaint): void {
+  upset(guest: Guest, mood: number, thought: string, complaint: Complaint): void {
     guest.mood += mood;
     this.note(guest, thought, -1);
     this.complain(complaint);
@@ -1906,7 +1917,7 @@ export class Resort {
   }
 
   /** Ends a guest's day. They walk home from the village, or are gone at once if they are somewhere else. */
-  private leave(guest: Guest): void {
+  leave(guest: Guest): void {
     guest.edge = null;
     guest.table = null;
     // Only the evening sends them home: tomorrow they go on, and make up their mind later.
@@ -2137,6 +2148,7 @@ export class Resort {
   }
 
   private move(guest: Guest): void {
+    if (guest.hurt) return;
     if (guest.exit) {
       if (!this.walk(guest, guest.exit)) return;
       guest.place = -1;
@@ -2224,7 +2236,9 @@ export class Resort {
         const wanted = (use === 'trail' ? this.nordicSpeed(guest.kind, grade) : (use === 'sledge' ? 6.5 : GUESTS[guest.kind].speed) * clamp(0.5 + 2.2 * grade, 0.45, 1.5))
           // Everyone has to be careful between the others.
           * (use === 'powder' || this.closing ? 1 : 1 - CROWD.slower * pressure(edge.slope as SlopeState));
-        const target = Math.min(wanted, 2.5 + (length - from) * 0.09);
+        // Slowly past somebody who is hurt.
+        const past = use === 'ski' && this.patrol.closuresOn(edge.slope.id).some(c => from > c.at - CLOSURE.before && from < c.at + CLOSURE.below) ? CLOSURE.slower : 1;
+        const target = Math.min(wanted * past, 2.5 + (length - from) * 0.09);
         guest.speed = Math.max(1.5, guest.speed + clamp(target - guest.speed, -5 * seconds, 2.2 * seconds));
         const ahead = guest.speed * seconds * (this.closing ? NIGHT.hurry.ski : 1);
         guest.done += ahead;
@@ -2237,7 +2251,10 @@ export class Resort {
         if (use !== 'powder') this.scrape(guest, edge.slope as SlopeState, from, edge.start + guest.done);
         const at = Math.min(edge.end, edge.start + guest.done);
         guest.at = along(path, at);
-        if (at < edge.end) return;
+        if (at < edge.end) {
+          if (use === 'ski') this.patrol.strikes(guest, edge.slope as SlopeState, at, ahead);
+          return;
+        }
         if (use === 'trail') {
           guest.runs++;
           (edge.slope as TrailState).runs[0]++;
@@ -2252,7 +2269,7 @@ export class Resort {
   /** The player ran into someone on a slope. */
   knock(id: number): void {
     const guest = this.guests.find(g => g.id === id);
-    if (!guest || guest.doing !== 'skiing' || guest.fallen) return;
+    if (!guest || guest.doing !== 'skiing' || guest.fallen || guest.hurt) return;
     guest.fallen = FALL.seconds;
     guest.speed = 0;
     guest.thought = 'Hey! Look where you are going!';
@@ -2285,8 +2302,7 @@ export class Resort {
 
   private finishRun(guest: Guest, edge: Extract<Edge, { kind: 'ski' }>): void {
     const slope = edge.slope as SlopeState;
-    // Falls on a trail are soft. Ski patrol stays with the slopes.
-    const [trail, patrolled] = [isTrail(slope), isTrail(slope) ? 1 : this.patrolled];
+    const trail = isTrail(slope);
     const dice = trail ? this.tracks : this.random;
     const stretch = slope.wear.slice(Math.floor(edge.start / STRETCH), Math.max(1, Math.ceil(edge.end / STRETCH)));
     const wear = stretch.reduce((sum, w) => sum + w, 0) / Math.max(1, stretch.length);
@@ -2311,9 +2327,8 @@ export class Resort {
     }
     if (cover < 0.8 && dice() < (1 - cover) * 0.4) this.upset(guest, -0.02, `There is grass showing on the ${trail ? 'trail' : 'slope'}.`, { kind: 'snow' });
     if (wear > BUMPY && dice() < (wear - BUMPY) * 0.8) this.upset(guest, 0, trail ? 'The tracks are gone. Does nobody groom this?' : 'So many bumps. Does nobody groom this?', { kind: 'bumpy' });
-    if (dice() < (1 - patrolled) * NEEDS.accident) {
-      this.upset(guest, MOOD.accident * (this.skill('accident') ?? 1), 'I fell, and nobody came to help.', { kind: 'accident' });
-    }
+    // There was a roll for accidents here once. Without it, everything after it would turn out differently.
+    dice();
     const squeezed = pressure(slope) * MOOD.crowdedSlope * share;
     if (fullness(slope) > 1) this.upset(guest, -squeezed, `Too many people on that ${trail ? 'trail' : 'slope'}.`, { kind: 'crowded', id: slope.id });
     else guest.mood -= squeezed;
@@ -2347,7 +2362,8 @@ export class Resort {
         if (guest[role] !== null && !standing.has(guest[role])) guest[role] = null;
       }
       if (guest.evenings) guest.evenings = guest.evenings.filter(id => standing.has(id));
-      if (guest.exit || guest.stays) continue;
+      // Ski patrol looks after them.
+      if (guest.exit || guest.stays || guest.hurt) continue;
       const old = guest.edge;
       if (old?.kind === 'ski' && old.slope.use === 'powder' && (guest.doing === 'touring' || guest.doing === 'skiing')) {
         // The open mountain is still there; only the place it leads to may have another number.
@@ -2378,6 +2394,7 @@ export class Resort {
         this.rescue(guest);
       }
     }
+    this.patrol.reconnect();
     this.guests = this.guests.filter(g => g.place >= 0);
     this.reroute();
     this.countGuests();
@@ -2415,7 +2432,7 @@ export class Resort {
   }
 
   /** Walks a guest to the nearest place they can go on from, or home if there is none nearby. */
-  private rescue(guest: Guest): void {
+  rescue(guest: Guest): void {
     const { places, routes, village } = this.network;
     let nearest = -1;
     let away = 500;
@@ -2476,7 +2493,7 @@ export class Resort {
 
   private saveLive(): Live {
     const { elapsed, now, items, lastItems } = this.business;
-    const pack = ({ edge, table, seen, ...rest }: Guest): SavedGuest => ({
+    const pack = ({ edge, table, seen, hurt: _, ...rest }: Guest): SavedGuest => ({
       ...rest,
       edge: edge && { kind: edge.kind, id: thingOf(edge), start: startAt(edge), to: edge.to },
       table: table?.id ?? null,
@@ -2491,6 +2508,7 @@ export class Resort {
       complaints: [...this.complaints.values()].map(({ complaint, weight }) => ({ complaint, weight })),
       guests: this.guests.filter(g => !g.stays).map(pack),
       asleep: [...this.asleep, ...this.guests.filter(g => g.stays)].map(pack),
+      hurt: this.patrol.save(),
       queues: this.lifts.map(l => [l.id, l.queue.map(g => g.id)]),
     };
   }
@@ -2592,6 +2610,7 @@ export class Resort {
       this.rescue(guest);
     }
     this.guests = this.guests.filter(g => g.place >= 0);
+    this.patrol.restore(live.hurt ?? []);
     this.countGuests();
   }
 }

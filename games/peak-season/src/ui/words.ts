@@ -1,5 +1,6 @@
 import { boards, CROWD } from '../data/guests';
 import { fits } from '../sim/crowding';
+import type { Accident, Pair } from '../sim/patrol';
 import type { Guest } from '../sim/resort';
 import type { Work } from '../sim/land';
 
@@ -32,6 +33,7 @@ export const shape = (age: number): string => (age < 0.25 ? 'like new' : age < 0
 export function doing(guest: Guest): string {
   const { doing: what, bus, edge, exit } = guest;
   if (bus) return 'on the ski bus';
+  if (guest.hurt) return { waiting: 'hurt, waiting for ski patrol', helped: 'hurt, ski patrol is there', sled: 'on the sled of ski patrol' }[guest.hurt];
   const use = edge?.kind === 'ski' ? edge.slope.use : undefined;
   if (what === 'skiing' && guest.fallen) return 'getting up after a fall';
   if (what === 'touring') return 'walking up on skis';
@@ -41,6 +43,13 @@ export function doing(guest: Guest): string {
   if (what === 'riding') return 'on the lift';
   if (what === 'queuing') return 'waiting for the lift';
   return exit ? 'on the way home' : what;
+}
+
+/** What a pair of ski patrol does now. */
+export function onPatrol({ doing, rest }: Pair, call: Accident | undefined): string {
+  if (call) return { waiting: 'on the way to an accident', helped: 'helping somebody', sled: 'bringing somebody down' }[call.state];
+  if (rest > 0) return 'looking around';
+  return { in: 'inside', walking: 'on the way to the next lift or slope', riding: 'on the lift', skiing: 'on patrol', helping: 'helping somebody' }[doing];
 }
 
 /** A share in words, like +20% or −15%. */

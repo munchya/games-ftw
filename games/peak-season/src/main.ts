@@ -343,6 +343,7 @@ class Session {
     this.endContest();
     this.night.held = kind !== undefined;
     this.events.skier = { slope: id, racing: kind !== undefined };
+    resort.patrol.race(kind ? id : null);
     this.trail.pause();
     this.tools.choose(null);
     hud.select(null);
@@ -456,6 +457,7 @@ class Session {
     this.riding!.ride.gentle = false;
     this.riding!.contest = null;
     this.night.held = false;
+    this.resort.patrol.race(null);
   }
 
   /** Where this resort is saved. */
@@ -590,8 +592,8 @@ class Session {
   }
 
   private snapshot(): Before {
-    const { guests, lifts, time } = this.resort;
-    return { guests: new Map(guests.map(g => [g.id, { done: g.done, edge: g.edge, x: g.at.x, z: g.at.z }])), lifts: new Map(lifts.map(l => [l.id, l.clock])), time };
+    const { guests, patrol, lifts, time } = this.resort;
+    return { guests: new Map(guests.map(g => [g.id, { done: g.done, edge: g.edge, x: g.at.x, z: g.at.z }])), patrol: new Map(patrol.pairs.map(p => [p.id, { done: p.done, edge: p.edge, x: p.at.x, z: p.at.z }])), lifts: new Map(lifts.map(l => [l.id, l.clock])), time };
   }
   private remember(): void {
     const { close } = this.riding!;
@@ -988,6 +990,7 @@ class Session {
     if (slope) [best, away] = [{ slope: slope.id }, SLOPE_REACH];
     else if (street) [best, away] = [{ street: street.id }, SLOPE_REACH];
     if (guests) for (const [id, at] of this.skiers.drawn) consider(at, { guest: id });
+    if (guests) for (const [id, at] of this.skiers.patrol.drawn) consider(at, { patrol: id });
     for (const b of resort.buildings) {
       const middle = this.world(b.at, 14);
       // Buildings are big, so anywhere on them counts.
@@ -1018,6 +1021,10 @@ class Session {
       const guest = resort.guests.find(g => g.id === selected.guest);
       if (!guest) return null;
       return this.skiers.drawn.get(selected.guest) ?? this.world(guest.at, 10);
+    }
+    if ('patrol' in selected) {
+      const pair = resort.patrol.pairs.find(p => p.id === selected.patrol);
+      return pair ? (this.skiers.patrol.drawn.get(pair.id) ?? this.world(pair.at, 10)) : null;
     }
     if ('lift' in selected) {
       const lift = resort.lifts.find(l => l.id === selected.lift);
@@ -1053,7 +1060,7 @@ class Session {
   private look(cursor: Pixel | null): Hovered | null {
     if (!cursor || this.tools.active) return null;
     const found = this.pick(cursor, false);
-    if (found && !('guest' in found)) return { id: 'lift' in found ? found.lift : 'slope' in found ? found.slope : 'street' in found ? found.street : found.building };
+    if (found && !('guest' in found) && !('patrol' in found)) return { id: 'lift' in found ? found.lift : 'slope' in found ? found.slope : 'street' in found ? found.street : found.building };
     return this.pointed && (this.townlife.placeAt(this.pointed) ?? villageThing(this.resort, this.pointed));
   }
 
@@ -1238,6 +1245,10 @@ class Session {
     const now = new Map<string, { text: string; at: Vector3 }>([
       ...resort.lifts.filter(l => l.broken !== null).map(l => [`lift${l.id}`, { text: l.crew ? '⚙ Being repaired' : '⚠ Stopped', at: this.world(l.bottom, 32) }] as const),
       ...resort.slopes.filter(s => s.closed > 0).map(s => [`slope${s.id}`, { text: '⚠ Closed', at: this.world(s.path[0], 28) }] as const),
+      ...resort.patrol.accidents.flatMap(a => {
+        const at = a.state !== 'sled' && this.skiers.drawn.get(a.guest);
+        return at ? [[`hurt${a.guest}`, { text: a.state === 'helped' ? '✚ Ski patrol is there' : a.pair === null ? '✚ Hurt, nobody free yet' : '✚ Hurt, help is coming', at: at.clone().setY(at.y + 0.22) }] as const] : [];
+      }),
     ]);
     for (const [key, node] of signs) {
       if (now.has(key)) continue;

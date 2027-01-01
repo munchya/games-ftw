@@ -30,7 +30,7 @@ export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
   spa: { name: 'Spa', hint: 'Warm pools for hotel guests', cost: 1_400_000, staff: 24, power: 300, radius: 28, where: 'village', room: 25 },
   rental: { name: 'Ski rental', hint: 'Skis and snowboards for guests without their own', cost: 180_000, staff: 7, power: 30, radius: 18, where: 'village', room: 60 },
   school: { name: 'Ski school', hint: 'Lessons that beginners love', cost: 220_000, staff: 16, power: 25, radius: 18, where: 'village', room: 25 },
-  patrol: { name: 'Ski patrol', hint: 'Keeps 5 more slopes safe', cost: 170_000, staff: 8, power: 20, radius: 16, where: 'mountain' },
+  patrol: { name: 'Ski patrol', hint: 'Two more pairs on patrol, who watch 5 more slopes', cost: 170_000, staff: 8, power: 20, radius: 16, where: 'mountain' },
   groomer: { name: 'Groomer garage', hint: 'Smooths 6 km more of slopes', cost: 300_000, staff: 6, power: 60, radius: 20, where: 'village' },
   housing: { name: 'Staff housing', hint: 'Homes for 90 more staff', cost: 360_000, staff: 1, power: 60, radius: 24, where: 'village' },
   power: { name: 'Power station', hint: '3000 kW more electricity', cost: 520_000, staff: 3, power: 0, radius: 24, where: 'village' },

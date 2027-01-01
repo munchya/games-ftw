@@ -85,6 +85,11 @@ The game has its own guide for new players: **New here?** on the start screen, a
   the corner turns only the music off, the speaker turns off everything.
 - Click the weather for the snow window. After heavy snow the danger of avalanches rises, and steep slopes close until ski
   patrol makes them safe. A helicopter does it at once, for a price.
+- **Ski patrol** is out all day, in pairs with red jackets and a white cross: one pair to start with, and two more with each station. They ski your slopes, stop to
+  look around and ride the lifts back up. Click one to see what they are doing, or follow them.
+- Now and then somebody gets hurt, more often on worn, crowded or difficult slopes. The closest free pair skis there, puts crossed skis into the snow above, helps, and takes the
+  guest down on a sled. Only that side of the slope is closed for about 30 m, and everybody else skis past. Quick help costs no good mood, a long wait does. When you
+  ski there yourself, go around the crossed skis. In races nobody gets hurt.
 - With enough new snow and not too much danger, good skiers leave the slopes for untouched powder, and small groups walk up on
   touring skis. An avalanche can catch them, so you can also close the terrain off the slopes.
 - Each winter brings invitations: a New Year's concert, a ski race and a TV visit. Say yes and have everything ready in time to

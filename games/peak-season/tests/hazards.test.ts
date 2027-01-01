@@ -201,7 +201,8 @@ describe('avalanches', () => {
     resort.slopes[0].closed = 60;
     const before = resort.stars;
     run(resort, 50);
-    expect(resort.guests).toHaveLength(0);
+    // Somebody who is hurt waits for ski patrol.
+    expect(resort.guests.filter(g => !g.hurt)).toHaveLength(0);
     expect(resort.demand).toBe(0);
     expect(resort.network.problems.size).toBe(0);
     expect(before === null || resort.stars! > before - 1).toBe(true);
