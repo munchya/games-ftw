@@ -32,10 +32,10 @@ export interface Meeting {
   building?: number;
 }
 
-/** Meters from its middle that each needs. */
-export const ROOM = { market: 17, rink: 21, stand: 12 };
-/** Half the length and width of the ice, and how wide the skaters go. */
-export const ICE = { x: 19, z: 13, skateX: 14, skateZ: 8.5 };
+/** Meters from its middle that each needs, and for the ice from each of its `iceSpots`. */
+export const ROOM = { market: 17, rink: 23, stand: 12 };
+/** Half the length and width of the ice, as large as for ice hockey, how wide the skaters go and how many there are. */
+export const ICE = { x: 30, z: 18, skateX: 24, skateZ: 12.5, skaters: 14 };
 /** Meters of climb across a place that is still flat enough. The ice has a base that makes it level. */
 export const FLAT = 5;
 export const FLAT_ICE = 10;
@@ -53,6 +53,19 @@ export const ring = (at: Point, away: number, count: number, sits = false, from 
     const a = from + (i / count) * Math.PI * 2;
     return { x: at.x + Math.sin(a) * away, z: at.z + Math.cos(a) * away, face: a + Math.PI, sits };
   });
+
+/** The ice is long, so it needs room around three points along it rather than one. */
+export const iceSpots = ({ at, turn }: Pick<Meeting, 'at' | 'turn'>): Point[] => [-18, 0, 18].map(x => turned(at, turn, x, 0));
+/** The ground under the ice, at its edges and in between. */
+const underIce = (terrain: Terrain, at: Point, turn: number): number[] =>
+  [-1, -0.5, 0, 0.5, 1].flatMap(i => [-1, 0, 1].map(k => turned(at, turn, i * (ICE.x + 1), k * (ICE.z + 1)))).map(p => terrain.height(p.x, p.z));
+/** The ice is level, so it lies as high as the highest ground under it. */
+export const iceHeight = (terrain: Terrain, { at, turn }: Pick<Meeting, 'at' | 'turn'>): number => Math.max(...underIce(terrain, at, turn)) + 0.6;
+/** Meters between the lowest and the highest ground under the ice. */
+export function iceClimb(terrain: Terrain, at: Point, turn: number): number {
+  const heights = underIce(terrain, at, turn);
+  return Math.max(...heights) - Math.min(...heights);
+}
 
 /** Meters between the lowest and the highest ground of a place. */
 export function climb(terrain: Terrain, p: Point, room: number): number {
@@ -78,7 +91,7 @@ export function standAt(at: Point, turn: number): Meeting {
 }
 export function rinkAt(at: Point, turn: number): Meeting {
   const rink: Meeting = { what: 'rink', at, turn, tables: [], seats: [] };
-  for (let i = 0; i < 8; i++) rink.seats.push({ ...skating(rink, i / 8), round: { rink, from: i / 8 } });
+  for (let i = 0; i < ICE.skaters; i++) rink.seats.push({ ...skating(rink, i / ICE.skaters), round: { rink, from: i / ICE.skaters } });
   return rink;
 }
 
@@ -89,7 +102,8 @@ export function meetings(resort: Resort, taken: { at: Point; room: number }[]): 
   const clear = unbuilt(resort);
   const free = (p: Point, room: number, own?: number): boolean =>
     terrain.inside(p) && !(land && (land.houseNear(p, room) || land.at(p) === 'water' || land.roadNear(p, room + 4))) && used.every(u => distance(u.at, p) >= u.room + room) && clear(p, room, own);
-  const find = (room: number, flat = FLAT): Point | null => {
+  const facing = (at: Point) => (distance(at, village) < 1 ? 0 : Math.atan2(village.x - at.x, village.z - at.z));
+  const find = (room: number): Point | null => {
     let best: Point | null = null;
     let least = Infinity;
     for (let away = 0; away <= 250 && away < least; away += 8) {
@@ -97,21 +111,40 @@ export function meetings(resort: Resort, taken: { at: Point; room: number }[]): 
         const a = (k / 20) * Math.PI * 2;
         const p = { x: village.x + Math.sin(a) * away, z: village.z + Math.cos(a) * away };
         const rise = climb(terrain, p, room);
-        const cost = away + rise * (60 / flat);
-        if (rise > flat || cost >= least || !free(p, room)) continue;
+        const cost = away + rise * (60 / FLAT);
+        if (rise > FLAT || cost >= least || !free(p, room)) continue;
         [best, least] = [p, cost];
       }
     }
     if (best) used.push({ at: best, room });
     return best;
   };
+  /** The ice may also lie with its short side to the square, where that leaves it closer or flatter. */
+  const findIce = (): Meeting | null => {
+    let best: Pick<Meeting, 'at' | 'turn'> | null = null;
+    let least = Infinity;
+    for (let away = 0; away <= 250 && away < least; away += 8) {
+      for (let k = 0; k < (away ? 20 : 1); k++) {
+        const a = (k / 20) * Math.PI * 2;
+        const at = { x: village.x + Math.sin(a) * away, z: village.z + Math.cos(a) * away };
+        for (const turn of [facing(at), facing(at) + Math.PI / 2]) {
+          const rise = iceClimb(terrain, at, turn);
+          const cost = away + rise * (60 / FLAT_ICE);
+          if (rise > FLAT_ICE || cost >= least || !iceSpots({ at, turn }).every(p => free(p, ROOM.rink))) continue;
+          [best, least] = [{ at, turn }, cost];
+        }
+      }
+    }
+    if (!best) return null;
+    for (const at of iceSpots(best)) used.push({ at, room: ROOM.rink });
+    return rinkAt(best.at, best.turn);
+  };
   const found: Meeting[] = [];
-  const facing = (at: Point) => (distance(at, village) < 1 ? 0 : Math.atan2(village.x - at.x, village.z - at.z));
 
   const market = find(ROOM.market);
   if (market) found.push(marketAt(market, facing(market)));
-  const ice = find(ROOM.rink, FLAT_ICE);
-  if (ice) found.push(rinkAt(ice, facing(ice)));
+  const ice = findIce();
+  if (ice) found.push(ice);
   const stand = find(ROOM.stand);
   if (stand) found.push(standAt(stand, facing(stand)));
   // People stop to talk along the streets, in front of the shops.
@@ -152,7 +185,7 @@ function skating({ at, turn }: Meeting, part: number): Seat {
   return { ...p, face: Math.atan2(next.x - p.x, next.z - p.z) };
 }
 /** Seconds for one round on the ice. */
-const ROUND = 9;
+const ROUND = 14;
 /** Seconds for one round of tag, and how wide children run. */
 const TAG = { round: 5, wide: 7 };
 

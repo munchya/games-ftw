@@ -1,6 +1,6 @@
 import { seeded } from '../../../shared/random';
 import type { Land } from './land';
-import { climb, FLAT, FLAT_ICE, marketAt, measured, type Meeting, type Pose, ring, rinkAt, ROOM, type Seat, seated, standAt, unbuilt, type Walk, walking } from './nightlife';
+import { climb, FLAT, FLAT_ICE, iceClimb, iceSpots, marketAt, measured, type Meeting, type Pose, ring, rinkAt, ROOM, type Seat, seated, standAt, unbuilt, type Walk, walking } from './nightlife';
 import type { Resort } from './resort';
 import { along, type PathPoint } from './slope';
 import type { Layout } from './layout';
@@ -37,6 +37,9 @@ const LAMP_GAP = 65;
 const MOST_LAMPS = 420;
 const SMALL = { table: 7, chat: 4, snowman: 7, tag: 9 };
 export const roomOf = ({ what }: Meeting): number => ({ ...ROOM, ...SMALL, dinner: 0 })[what];
+
+/** The ground a place covers. */
+export const groundOf = (place: Meeting): { at: Point; room: number }[] => (place.what === 'rink' ? iceSpots(place) : [place.at]).map(at => ({ at, room: roomOf(place) }));
 
 function small(what: keyof typeof SMALL, at: Point, luck: number): Meeting {
   const place: Meeting = { what, at, turn: luck * Math.PI * 2, tables: [], seats: [] };
@@ -76,10 +79,13 @@ function split(land: Land, terrain: Terrain): Quarter[] {
       for (let away = 0; away <= 150 && places.length === 0; away += 10) {
         for (let i = 0; i < 16 && places.length === 0; i++) {
           const p = { x: at.x + Math.sin(i / 2.546) * away, z: at.z + Math.cos(i / 2.546) * away };
-          if (!free(p, room) || climb(terrain, p, room) > (what === 'rink' ? FLAT_ICE * 0.7 : FLAT)) continue;
           const turn = Math.atan2(at.x - p.x, at.z - p.z);
-          places.push(what === 'stand' ? standAt(p, turn) : what === 'market' ? marketAt(p, turn) : rinkAt(p, turn));
-          used.push({ at: p, room });
+          if (what === 'rink' ? iceClimb(terrain, p, turn) > FLAT_ICE * 0.7 : climb(terrain, p, room) > FLAT) continue;
+          const place = what === 'stand' ? standAt(p, turn) : what === 'market' ? marketAt(p, turn) : rinkAt(p, turn);
+          const ground = groundOf(place);
+          if (!ground.every(g => free(g.at, g.room))) continue;
+          places.push(place);
+          used.push(...ground);
         }
       }
     }
@@ -245,11 +251,11 @@ export class Townlife {
     this.layout = resort.layout;
     this.moveIn(resort);
     const clear = unbuilt(resort);
-    const used = [...standing, ...square.flatMap(m => (m.what === 'dinner' ? m.tables.map(at => ({ at, room: 6 })) : [{ at: m.at, room: roomOf(m) }]))];
+    const used = [...standing, ...square.flatMap(m => (m.what === 'dinner' ? m.tables.map(at => ({ at, room: 6 })) : groundOf(m)))];
     const free = (p: Point, room: number) => distance(p, resort.village) > 42 + room && clear(p, room) && used.every(u => distance(u.at, p) >= u.room + room);
     const first = this.open.length === 0;
     this.square = square;
-    this.open = this.quarters.flatMap(q => q.places.filter(m => free(m.at, roomOf(m))));
+    this.open = this.quarters.flatMap(q => q.places.filter(m => groundOf(m).every(g => free(g.at, g.room))));
     for (const q of [...this.quarters, ...(this.central ? [this.central] : [])]) {
       // Whoever lives far from the others mostly stays around the house.
       const lonely = q.houses.length < 6 && q !== this.central;

@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import type { Meeting } from '../sim/nightlife';
+import { ICE, iceHeight, type Meeting } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import { distance, type Point } from '../sim/terrain';
-import { carAt, NEWCOMERS, roomOf, Townlife } from '../sim/townlife';
+import { carAt, groundOf, NEWCOMERS, roomOf, Townlife } from '../sim/townlife';
 import type { Hovered } from '../ui/peek';
 import { CALM, gather, isClose, LAMPS, REAL, type Spot, spotsOf } from './closeup';
 import { near as eye } from './grain';
 import { car, lamp, MEETING, PROPS } from './houses';
-import { cone, glowing, ICE_LOW, rinkFor, iceHeight, type NightlifeView, pool, stallsOf, tilt } from './nightlife';
+import { cone, glowing, ICE_LOW, rinkFor, type NightlifeView, pool, stallsOf, tilt } from './nightlife';
 import { People } from './people';
 import type { VillageView } from './village';
 import { snowbank } from './snowbank';
@@ -118,12 +118,12 @@ export class TownlifeView {
 
   /** Where no trees should stand. */
   get spots(): Point[] {
-    return this.life?.open.map(m => m.at) ?? [];
+    return this.life?.open.flatMap(m => groundOf(m).map(g => g.at)) ?? [];
   }
 
   /** The same with the room each needs next to someone on skis. Only the ice keeps its size. */
   get rooms(): { at: Point; room: number }[] {
-    return (this.life?.open ?? []).map(m => ({ at: m.at, room: roomOf(m) * (m.what === 'rink' ? 1.3 : 0.6) }));
+    return (this.life?.open ?? []).flatMap(m => groundOf(m).map(({ at, room }) => ({ at, room: room * (m.what === 'rink' ? 1.3 : 0.6) })));
   }
 
   /** Locals who are out. */
@@ -138,8 +138,8 @@ export class TownlifeView {
   /** The place where people meet at a spot. */
   placeAt(p: Point): Hovered | null {
     const { places, out } = this.nightlife;
-    const place = [...places, ...(this.life?.open ?? [])].find(m => NAMED.includes(m.what) && distance(m.at, p) < roomOf(m) * 0.8);
-    return place ? { at: place.at, radius: roomOf(place) + 1, what: 'meeting', kind: place.what, here: (out?.at.get(place) ?? 0) + (this.life?.at(place) ?? 0) } : null;
+    const place = [...places, ...(this.life?.open ?? [])].find(m => NAMED.includes(m.what) && groundOf(m).some(g => distance(g.at, p) < g.room * 0.8));
+    return place ? { at: place.at, radius: (place.what === 'rink' ? Math.hypot(ICE.x, ICE.z) : roomOf(place)) + 1, what: 'meeting', kind: place.what, here: (out?.at.get(place) ?? 0) + (this.life?.at(place) ?? 0) } : null;
   }
 
   /** `square` is whether locals may use the places around the village square. */

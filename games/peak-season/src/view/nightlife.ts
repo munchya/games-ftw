@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GUESTS } from '../data/guests';
 import type { Night } from '../sim/night';
-import { ICE, type Meeting, meetings, type Outing, planNight, poseAt, ROOM } from '../sim/nightlife';
+import { ICE, iceHeight, iceSpots, type Meeting, meetings, type Outing, planNight, poseAt, ROOM } from '../sim/nightlife';
 import type { Resort } from '../sim/resort';
 import type { Point, Terrain } from '../sim/terrain';
 import { gather, isClose, LAMPS, REAL, type Spot, spotsOf } from './closeup';
@@ -35,9 +35,6 @@ export function tilt(terrain: Terrain, { x, z }: Point): THREE.Quaternion {
   const normal = new THREE.Vector3(terrain.height(x - 6, z) - terrain.height(x + 6, z), 12, terrain.height(x, z - 6) - terrain.height(x, z + 6)).normalize();
   return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
 }
-
-/** The ice is level, so it lies as high as its highest corner. */
-export const iceHeight = (terrain: Terrain, { at }: Meeting): number => Math.max(...[-1, 0, 1].flatMap(i => [-1, 0, 1].map(k => terrain.height(at.x + i * 14, at.z + k * 14)))) + 0.6;
 
 /** The fence and the lights of the ice are this much lower for someone on skis. */
 export const ICE_LOW = LOW;
@@ -152,11 +149,11 @@ export class NightlifeView {
 
   /** Where no trees should stand. */
   get spots(): Point[] {
-    return this.places.map(p => p.at);
+    return this.places.flatMap(p => (p.what === 'rink' ? iceSpots(p) : [p.at]));
   }
   /** The same with the room each needs next to someone on skis. Only the ice keeps its size. */
   get rooms(): { at: Point; room: number }[] {
-    return this.places.map(({ what, at }) => ({ at, room: what === 'rink' ? ROOM.rink * 1.3 : what === 'market' ? ROOM.market * 0.6 : 8 }));
+    return this.places.flatMap(p => (p.what === 'rink' ? iceSpots(p).map(at => ({ at, room: ROOM.rink * 1.3 })) : [{ at: p.at, room: p.what === 'market' ? ROOM.market * 0.6 : 8 }]));
   }
 
   update(night: Night, time: number, size: number, dark: number): void {
