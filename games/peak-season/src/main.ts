@@ -67,6 +67,8 @@ import { dispose, nightGlow, SCALE } from './view/world';
 import { cap } from './view/grain';
 import { loadBranches } from './view/trees';
 import { finished, Ride, rideWorld, startOf } from './sim/ride';
+import { LoadingScreen, Settling } from './ui/loading';
+import { slopePic } from './ui/pics';
 import { place, RidePanel } from './ui/ride';
 import { Roam } from './sim/roam';
 import { CourseView } from './view/course';
@@ -191,6 +193,10 @@ class Session {
   private riding: { ride: Ride; view: RideView; panel: RidePanel; slope: number; gear: Gear; before: { speed: number; paused: boolean }; done: boolean; airborne: boolean; falls: number; close: CloseUp; contest: Contest | null; lost?: boolean; up: Up | null; scout: Scout; roam: Roam; dares: Dares | null; news: { text: string; left: number }; bumps: number;
     /** On a cross-country trail: who moves the skis, and how many meters along it the lap ends. */
     strider: Strider | null; goal: number; show: Show | null; again(): void } | null = null;
+  /** Covers the screen until a ride is ready. */
+  private loading: { screen: LoadingScreen; settling: Settling } | null = null;
+  /** Ways to ski that were ready before, each with its gear and kind of race. */
+  private readonly ridden = new Set<string>();
   private readonly trail: TrailView;
   private readonly solids: Solids;
   private liked = readGear(storage, SKIS.length, BOARDS.length, NORDIC_SKIS.length);
@@ -274,12 +280,46 @@ class Session {
     return dressed(this.liked, gear, more);
   }
 
-  /** Down a slope or around a trail on the player's own skis. The resort goes on around them. */
+  /** Down a slope or around a trail on the player's own skis. What takes long to get ready does so behind a loading screen. */
   startRide(id: number, gear: Gear, kind?: RaceKind, level: LevelName = [...LEVEL_NAMES].reverse().find(l => this.resort.unlocked(l))!): void {
-    const { resort, mountain, hud, loop } = this;
-    const slope = resort.runOf(id);
+    const slope = this.canRide(id, kind);
+    if (!slope || this.loading) return;
+    const way = `${gear} ${kind ?? ''}`;
+    // Another try is there at once.
+    if (this.riding && this.ridden.has(way)) return void this.setOut(id, gear, kind, level);
+    const screen = new LoadingScreen(kind ? `${RACES[kind].name}, ${slope.name}` : slope.name, kind && slope.use !== 'trail' ? 'racer' : slopePic(slope));
+    const loading = (this.loading = { screen, settling: new Settling() });
+    root.append(screen.node);
+    void screen.shown().then(() => {
+      // Something else may have come up in the meantime.
+      if (this.loading !== loading) return;
+      let ready = false;
+      try {
+        ready = this.setOut(id, gear, kind, level);
+        if (ready) this.ridden.add(way);
+      } finally {
+        if (!ready) this.loaded();
+      }
+    });
+  }
+
+  /** The slope or trail, if the player can ski there now. */
+  private canRide(id: number, kind?: RaceKind): SlopeState | null {
+    const slope = this.resort.runOf(id);
     // Groomers are out at night.
-    if (!slope || slope.closed > 0 || (kind && !this.night.day)) return;
+    return !slope || slope.closed > 0 || (kind && !this.night.day) ? null : slope;
+  }
+
+  private loaded(): void {
+    this.loading?.screen.leave();
+    this.loading = null;
+  }
+
+  /** Puts the player on the snow. The resort goes on around them. Returns whether that worked. */
+  private setOut(id: number, gear: Gear, kind: RaceKind | undefined, level: LevelName): boolean {
+    const { resort, mountain, hud, loop } = this;
+    const slope = this.canRide(id, kind);
+    if (!slope) return false;
     const trail = slope.use === 'trail';
     const before = this.riding?.before ?? { speed: loop.speed, paused: loop.paused };
     const panel = this.riding?.panel ?? new RidePanel(slope.name, { again: () => this.riding?.again(), end: () => this.endRide(), skip: () => this.arrive() });
@@ -361,12 +401,14 @@ class Session {
       for (const ghost of ghosts) this.group.add(ghost.group);
       const compare = own ? { gates: own.gates, whose: 'your best' } : !best && !trail && rival && par ? { gates: par.gates.map(t => (t * rival.time) / par.time), whose: rival.name.replace(/^The /, 'the ') } : null;
       contest = { race: new Race(course, ride, strider && (() => strider.at)), view: gates, day, wait: COUNTDOWN, start: new Start(ride), pressed: false, par, level, field, ghosts, compare, film: filmOf(kind), rivals, crowd: rivals && new RivalView(resort.terrain, course.path, new Map(rivals.all.map((r, i) => [r.id, suitOf(r.name, i)]))), clock: 0, home: 0, stopped: false, winners: null, podium: null };
-      this.sound.cue('beep');
+      // Behind a loading screen the countdown has not begun.
+      if (!this.loading) this.sound.cue('beep');
     }
     this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest, up: null, strider, goal: slope.length, scout: new Scout(), roam: new Roam(), show: slope.use === 'park' ? new Show() : null, again, dares: strider && !contest ? this.dares(slope) : null, news: { text: '', left: 0 }, bumps: 0 };
     // Everything on the map moves faster than in real life. Next to a skier that would look wrong.
     loop.speed = 1 / CROWD.timeScale;
     loop.paused = false;
+    return true;
   }
 
   /** Things to try on a lap without a race. */
@@ -539,6 +581,7 @@ class Session {
   }
 
   endRide(): void {
+    this.loaded();
     const { riding, loop } = this;
     if (!riding) return;
     this.endContest();
@@ -1014,7 +1057,12 @@ class Session {
       this.saved = now;
       if (!this.loop.paused || changed) this.save();
     }
-    this.ski(seconds, this.night.dark);
+    if (this.loading && this.riding && this.loading.settling.step(now)) {
+      this.loaded();
+      if (this.riding.contest) this.sound.cue('beep');
+    }
+    // Nobody skis off, and no clock runs, before the player can see it.
+    this.ski(this.loading ? Math.min(seconds, 0.001) : seconds, this.night.dark);
     const { riding } = this;
     tools.update();
     root.classList.toggle('building', tools.active !== null);

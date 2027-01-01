@@ -11,14 +11,16 @@ import type { Ground, Land } from '../sim/land';
 import { SLOPE_COLORS } from '../view/world';
 import { el, setText } from './dom';
 
-/** Meters that can be seen ahead: in a race, on a slope, and beside all slopes, where one looks for the next. */
-const AHEAD = { slalom: 95, downhill: 430, sprint: 430, distance: 430, free: 430, lost: 850 };
-/** Where the skier is, as a part of the height. Most of the map is what comes next. */
-const LOW = 0.8;
+/** Meters that can be seen ahead. A race needs the next gates, a free run the slopes around and the village. */
+const AHEAD = { slalom: 95, downhill: 430, sprint: 430, distance: 430, free: 1950 };
+/** Where the skier is, as a part of the height. Most of the map is what comes next; on a free run also what is around. */
+const LOW = { race: 0.8, free: 0.66 };
+/** Slopes are at least this many pixels wide, however small the map. */
+const THIN = 5;
 /** Meters of slope that decide which way is up. Longer than a turn, so the map doesn't swing with every one. */
-const STEADY = { slalom: 60, other: 110 };
+const STEADY = { slalom: 60, downhill: 110, free: 320 };
 /** How quickly the map turns and zooms, per second. */
-const SWING = 3.2;
+const SWING = { race: 3.2, free: 1.6 };
 /** Meters to the edge of a slope, outside which one is beside it. */
 const BESIDE = 12;
 /** Points along one side of the picture of the land. */
@@ -86,6 +88,8 @@ function picture({ land, terrain }: Resort): HTMLCanvasElement | null {
     }
   }
   pen.putImageData(image, 0, 0);
+  pen.fillStyle = '#8a5a42';
+  for (const { x, z, w, d } of land.houses) pen.fillRect((x - w / 2) / cell, (z - d / 2) / cell, Math.max(1.2, w / cell), Math.max(1.2, d / cell));
   // The land is known in squares. Laid over itself a little to each side, woods get round edges.
   const soft = el('canvas');
   soft.width = soft.height = FINE;
@@ -173,6 +177,7 @@ export class MiniMap {
   /** `gate` is the number of the next one. */
   show(resort: Resort, ride: Ride, slope: SlopeState, course: Course | null, gate: number, seconds: number): void {
     this.node.hidden = false;
+    this.node.classList.toggle('wide', !course);
     const { wide, tall } = this.size;
     const way = this.find(slope, course);
     const { at, away } = closest(slope.path, ride);
@@ -180,13 +185,13 @@ export class MiniMap {
     const going = ride.speed > 2 ? Math.atan2(ride.vx, ride.vz) : ride.heading;
 
     // Up is the way the slope goes, unless the skier goes somewhere else.
-    const look = course?.kind === 'slalom' ? STEADY.slalom : STEADY.other;
+    const look = course ? (course.kind === 'slalom' ? STEADY.slalom : STEADY.downhill) : Math.min(STEADY.free, slope.length / 2);
     const [a, b] = [frame(slope.path, Math.min(at, slope.length - look)), frame(slope.path, Math.min(slope.length, at + look))];
     const down = Math.atan2(b.x - a.x, b.z - a.z);
     const off = (to: number, from: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
     const want = course || (!lost && Math.abs(off(going, down)) < 1.2) ? down : going;
-    const soft = 1 - Math.exp(-seconds * SWING);
-    const range = AHEAD[course?.kind ?? (lost ? 'lost' : 'free')];
+    const soft = 1 - Math.exp(-seconds * SWING[course ? 'race' : 'free']);
+    const range = AHEAD[course?.kind ?? 'free'];
     if (this.heading === null) [this.heading, this.ahead] = [want, range];
     else {
       this.heading += off(want, this.heading) * soft;
@@ -228,9 +233,10 @@ export class MiniMap {
     const { pen, canvas, size: { wide, tall } } = this;
     const heading = this.heading!;
     const sharp = canvas.width / wide;
-    const scale = (tall * LOW) / this.ahead;
+    const low = LOW[course ? 'race' : 'free'];
+    const scale = (tall * low) / this.ahead;
     const [s, c] = [Math.sin(heading) * scale, Math.cos(heading) * scale];
-    const [midX, midY] = [wide / 2, tall * LOW];
+    const [midX, midY] = [wide / 2, tall * low];
     const spot = ({ x, z }: Point): [number, number] => [midX - (x - ride.x) * c + (z - ride.z) * s, midY - (x - ride.x) * s - (z - ride.z) * c];
     const onScreen = () => pen.setTransform(sharp, 0, 0, sharp, 0, 0);
     const onGround = () => pen.setTransform(-c * sharp, -s * sharp, s * sharp, -c * sharp, (midX + ride.x * c - ride.z * s) * sharp, (midY + ride.x * s + ride.z * c) * sharp);
@@ -246,7 +252,7 @@ export class MiniMap {
     const shown = resort.slopes.filter(o => o.id !== slope.id);
     const snow = (o: SlopeState, color: string, wider: number) => {
       pen.strokeStyle = color;
-      pen.lineWidth = o.width + wider / scale;
+      pen.lineWidth = Math.max(o.width, THIN / scale) + wider / scale;
       pen.stroke(shapeOf(o.path));
     };
     // First all edges, then all snow, so slopes that meet are open to each other. The own one lies on top.
@@ -265,6 +271,20 @@ export class MiniMap {
       pen.lineTo(top.x, top.z);
       pen.stroke();
       pen.setLineDash([]);
+    }
+    // Small houses would be lost at this size, so what was built has a fixed one.
+    for (const { at, turn } of course ? [] : resort.buildings) {
+      pen.save();
+      pen.translate(at.x, at.z);
+      pen.rotate(-turn);
+      pen.fillStyle = '#7a3b1f';
+      pen.strokeStyle = '#fff';
+      pen.lineWidth = 1.5 / scale;
+      pen.beginPath();
+      pen.rect(-3.5 / scale, -3.5 / scale, 7 / scale, 7 / scale);
+      pen.stroke();
+      pen.fill();
+      pen.restore();
     }
     if (this.way!.line) {
       pen.strokeStyle = LINE;
@@ -344,7 +364,7 @@ export class MiniMap {
     pen.font = "700 13px 'Sofia Sans Condensed', sans-serif";
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
-    const taken: [number, number, number][] = [[wide / 2, tall * LOW, 30]];
+    const taken: [number, number, number][] = [[wide / 2, tall * LOW.free, 14]];
     const label = (text: string, path: readonly Point[], color: string) => {
       const half = pen.measureText(text).width / 2 + 5;
       let best: [number, number] | null = null;
@@ -366,6 +386,7 @@ export class MiniMap {
       pen.fillStyle = '#fff';
       pen.fillText(text, x, y + 0.5);
     };
+    label('Village', [resort.village], '#7a3b1f');
     for (const { name, path, color } of slopes) label(name, path, hex(SLOPE_COLORS[color]));
     for (const { name, bottom } of resort.lifts) label(name, [bottom], INK);
   }
