@@ -68,6 +68,8 @@ export const stillToy = toyMaterial(true);
 export const snowyToy = toyMaterial(false, true);
 
 let plain = false;
+/** Whether shapes are built from fewer pieces right now. */
+export const isPlain = (): boolean => plain;
 /** The same shape from fewer pieces, for looking at it from far away. */
 export function coarse<T>(build: () => T): T {
   plain = true;

@@ -1,3 +1,4 @@
+import type { BufferGeometry } from 'three';
 import { expect, test } from 'vitest';
 import { LIFTS, type LiftType } from '../src/data/lifts';
 import { GlideIn, liftPace, pilot, wayIn, wayOut } from '../src/sim/boarding';
@@ -5,6 +6,7 @@ import { planLift } from '../src/sim/lift';
 import { LiftLine } from '../src/sim/liftline';
 import { Ride, type RideWorld } from '../src/sim/ride';
 import { distance, type Point } from '../src/sim/terrain';
+import { cabin, chair, farCarrier, farStation, farTower, station, tower } from '../src/view/liftshapes';
 import { RealLift } from '../src/view/reallift';
 import { SCALE } from '../src/view/world';
 import { kopaonik, ramp } from './helpers';
@@ -159,4 +161,22 @@ test.each([[-1, 0.08], [1, 0.08], [-1, 0.25], [1, 0.25]])('skis around the stati
     if (t > 2.5) expect(Math.abs(right) < line.size.half + 1 && up > length - 15 && up < length + line.size.half + 0.5).toBe(false);
   }
   expect(t).toBeLessThan(20);
+});
+
+test.each(['fast', 'gondola'] as const)('the cable of a %s lift stays level until it is out of the station', type => {
+  const terrain = ramp(0.2);
+  const line = new LiftLine(terrain, planLift(terrain, type, { x: 2000, z: 3000 }, { x: 2000, z: 2000 }));
+  for (let done = line.quarter; line.where(line.spot(done)).up < 12.9; done += 0.5) {
+    const at = line.spot(done);
+    expect(at.y - terrain.height(at.x, at.z)).toBeCloseTo(line.size.high, 3);
+  }
+});
+
+test('draws lifts far away from fewer pieces', () => {
+  const count = (shape: BufferGeometry) => shape.getAttribute('position').count;
+  for (const type of ['chair', 'fast', 'gondola'] as const) {
+    expect(count(farCarrier(type))).toBeLessThan(count(type === 'gondola' ? cabin() : chair(type)) / 4);
+    expect(count(farTower(type))).toBeLessThan(count(tower(type)) / 4);
+    expect(count(farStation(type))).toBeLessThan(count(station(type).solid) / 4);
+  }
 });

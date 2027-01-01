@@ -24,8 +24,10 @@ export const REAL_LIFTS: Record<LiftType, {
   fast: { half: 3.2, drop: 2.85, high: 3.35, tower: 14, gap: 27, seats: 4, wide: 0.68, slow: 0.35 },
   gondola: { half: 3.1, drop: 3.25, high: 3.5, tower: 14, gap: 60, seats: 6, wide: 0.6, slow: 0.25 },
 };
-/** Meters from the middle of a station: where people get on and off, where the cable leaves it, and where it has reached the height of the towers. */
-const [LOAD, INSIDE, RISEN] = [3, 9, 32];
+/** Meters from the middle of a station: where people get on and off. Then where the cable leaves it, and where it has reached the height of the towers. */
+const LOAD = 3;
+/** The long stations of lifts that let go of the cable keep it level for longer. */
+const leaves = (slow: number): { inside: number; risen: number } => (slow === 1 ? { inside: 9, risen: 32 } : { inside: 13.2, risen: 36 });
 /** Meters in which chairs are slowed down. */
 const SLOWING = 40;
 /** Meters to the right of the cable, and along it, in which someone on skis gets on, and how fast they may be for that. */
@@ -51,6 +53,7 @@ export class LiftLine {
   readonly unload: number;
   /** A quarter of the way around the wheel. */
   readonly quarter: number;
+  private readonly inside: number;
   private readonly knots: { z: number; y: number }[];
   /** The whole way of the cable on the left (0) and the right (1), from station to station. */
   private readonly lines: { z: number; y: number }[][];
@@ -58,6 +61,8 @@ export class LiftLine {
   constructor(private readonly terrain: Terrain, readonly plan: LiftPlan) {
     const { bottom, top, length, type } = plan;
     this.size = REAL_LIFTS[type];
+    const { inside, risen } = leaves(this.size.slow);
+    this.inside = inside;
     this.ahead = { x: (top.x - bottom.x) / length, z: (top.z - bottom.z) / length };
     this.angle = Math.atan2(this.ahead.x, this.ahead.z);
     this.quarter = (Math.PI * this.size.half) / 2;
@@ -69,13 +74,13 @@ export class LiftLine {
     };
     // Close to a station one more tower lifts the cable up, unless there is one anyway.
     const middle = all.slice(1, -1).filter(t => t.far > 24 && t.far < length - 24);
-    for (const z of [RISEN, length - RISEN]) if (!middle.some(t => Math.abs(t.far - z) < 14)) middle.push({ ...this.at(0, z), y: Math.max(high(z), this.ground(this.at(0, z)) + this.size.tower * 0.8), far: z });
+    for (const z of [risen, length - risen]) if (!middle.some(t => Math.abs(t.far - z) < 14)) middle.push({ ...this.at(0, z), y: Math.max(high(z), this.ground(this.at(0, z)) + this.size.tower * 0.8), far: z });
     middle.sort((a, b) => a.far - b.far);
     this.towers = middle.map(({ x, z, y }) => ({ x, z, y }));
     this.knots = middle.map(t => ({ z: t.far, y: t.y }));
     this.lines = [-1, 1].map(side => {
       const end = (z: number) => ({ z, y: this.ground(this.at(side * this.size.half, z)) + this.size.high });
-      return [end(INSIDE), ...this.knots, end(length - INSIDE)];
+      return [end(inside), ...this.knots, end(length - inside)];
     });
     this.load = this.along(LOAD);
     this.unload = this.along(length - LOAD - 1);
@@ -116,7 +121,7 @@ export class LiftLine {
   private height(z: number, spot: Point, side: number): number {
     const { length } = this.plan;
     const { high } = this.size;
-    if (z <= INSIDE || z >= length - INSIDE) return this.ground(spot) + high;
+    if (z <= this.inside || z >= length - this.inside) return this.ground(spot) + high;
     const knots = this.lines[side];
     const i = Math.max(1, knots.findIndex(k => k.z >= z));
     const [a, b] = [knots[i - 1], knots[i]];
@@ -143,7 +148,7 @@ export class LiftLine {
     const from = Math.min(z, length - z);
     if (down) [right, z] = [-right, length - z];
     const p = this.at(right, z);
-    return { ...p, y: this.height(z, p, right > 0 ? 1 : 0), turn: this.angle + (down ? Math.PI : 0) + turn, free: Math.min(1, Math.max(0, (from - INSIDE) / 12)) };
+    return { ...p, y: this.height(z, p, right > 0 ? 1 : 0), turn: this.angle + (down ? Math.PI : 0) + turn, free: Math.min(1, Math.max(0, (from - this.inside) / 12)) };
   }
 
   /** Where people wait for their chair, with the floor of a cabin next to them, and where they ski off at the top. */

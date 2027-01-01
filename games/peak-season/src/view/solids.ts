@@ -87,7 +87,7 @@ export class Solids {
     const visit = (object: THREE.Object3D, moves: boolean) => {
       if (object.userData.soft) return;
       moves ||= object.userData.moving === true;
-      if (!moves && !object.visible) return;
+      if (!moves && !object.visible && !object.userData.solid) return;
       if (object instanceof THREE.Mesh && !airy(object)) {
         if (moves) this.moving.push(object);
         else {
