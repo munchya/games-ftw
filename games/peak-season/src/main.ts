@@ -68,6 +68,7 @@ import { cap } from './view/grain';
 import { loadBranches } from './view/trees';
 import { finished, Ride, rideWorld, startOf } from './sim/ride';
 import { place, RidePanel } from './ui/ride';
+import { Roam } from './sim/roam';
 import { CourseView } from './view/course';
 import { RaceDay } from './view/raceday';
 import { clothesFor, nordic, type Stance } from './view/riders';
@@ -187,7 +188,7 @@ class Session {
   private readonly nightlife: NightlifeView;
   private readonly townlife: TownlifeView;
   /** The player's own way down a slope. */
-  private riding: { ride: Ride; view: RideView; panel: RidePanel; slope: number; gear: Gear; before: { speed: number; paused: boolean }; done: boolean; airborne: boolean; falls: number; close: CloseUp; contest: Contest | null; lost?: boolean; up: Up | null; scout: Scout; dares: Dares | null; news: { text: string; left: number }; bumps: number;
+  private riding: { ride: Ride; view: RideView; panel: RidePanel; slope: number; gear: Gear; before: { speed: number; paused: boolean }; done: boolean; airborne: boolean; falls: number; close: CloseUp; contest: Contest | null; lost?: boolean; up: Up | null; scout: Scout; roam: Roam; dares: Dares | null; news: { text: string; left: number }; bumps: number;
     /** On a cross-country trail: who moves the skis, and how many meters along it the lap ends. */
     strider: Strider | null; goal: number; show: Show | null; again(): void } | null = null;
   private readonly trail: TrailView;
@@ -362,7 +363,7 @@ class Session {
       contest = { race: new Race(course, ride, strider && (() => strider.at)), view: gates, day, wait: COUNTDOWN, start: new Start(ride), pressed: false, par, level, field, ghosts, compare, film: filmOf(kind), rivals, crowd: rivals && new RivalView(resort.terrain, course.path, new Map(rivals.all.map((r, i) => [r.id, suitOf(r.name, i)]))), clock: 0, home: 0, stopped: false, winners: null, podium: null };
       this.sound.cue('beep');
     }
-    this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest, up: null, strider, goal: slope.length, scout: new Scout(), show: slope.use === 'park' ? new Show() : null, again, dares: strider && !contest ? this.dares(slope) : null, news: { text: '', left: 0 }, bumps: 0 };
+    this.riding = { ride, view, panel, slope: id, gear, before, done: false, airborne: false, falls: 0, close, contest, up: null, strider, goal: slope.length, scout: new Scout(), roam: new Roam(), show: slope.use === 'park' ? new Show() : null, again, dares: strider && !contest ? this.dares(slope) : null, news: { text: '', left: 0 }, bumps: 0 };
     // Everything on the map moves faster than in real life. Next to a skier that would look wrong.
     loop.speed = 1 / CROWD.timeScale;
     loop.paused = false;
@@ -576,6 +577,10 @@ class Session {
       this.group.add(mark(contest.podium.group, 'soft'));
     }
     const party = contest?.podium ?? null;
+    if (!contest && !strider) {
+      const other = riding.roam.step(resort.slopes, riding.slope, ride, seconds);
+      if (other) this.cross(other);
+    }
     const slope = resort.runOf(riding.slope);
     const input = panel.input(seconds);
     const legs = panel.takeStroke(seconds);
@@ -729,7 +734,26 @@ class Session {
     const near = slope && closest(slope.path, ride);
     const left = strider ? (contest?.race.course.finish ?? riding.goal) - strider.at : slope && near && near.away < slope.width * 1.5 ? (contest?.race.course.finish ?? slope.length) - near.at : null;
     panel.update(ride, left, show !== null, strider, seconds);
+    if (slope && !strider && !party && !panel.showsCard) panel.map.show(resort, ride, slope, contest?.race.course ?? null, contest?.race.next ?? 0, seconds);
+    else panel.map.node.hidden = true;
     if (strider) panel.tell(strider, riding.news.left > 0 ? riding.news.text : '', riding.done ? null : riding.dares?.now ?? null);
+  }
+
+  /** Someone who skis freely has come to another slope, and that is now the one they ski. */
+  private cross(slope: SlopeState): void {
+    const riding = this.riding!;
+    riding.slope = slope.id;
+    riding.done = false;
+    riding.scout = new Scout();
+    riding.show = slope.use === 'park' ? new Show() : null;
+    riding.again = () => this.startRide(slope.id, riding.gear);
+    riding.panel.cross(slope.name);
+    const company = this.company(slope);
+    // Nobody appears out of nowhere next to the player.
+    const { at } = closest(slope.path, riding.ride);
+    for (let i = company.people.length - 1; i >= 0; i--) if (Math.abs(company.people[i].done - at) < 220) company.people.splice(i, 1);
+    Object.assign(riding.close, { slope, company });
+    this.events.skier = { slope: slope.id, racing: false };
   }
 
   /** The end of a run that was no race: points, what the player noticed, and where to go next. */

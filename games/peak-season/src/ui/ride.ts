@@ -9,6 +9,7 @@ import type { Strider } from '../sim/stride';
 import { STRIDE } from '../data/trail';
 import { button, el, euros, setText } from './dom';
 import { LessonCard } from './lesson';
+import { MiniMap } from './minimap';
 import { Strokes } from './strokes';
 
 type Action = 'left' | 'right' | 'tuck' | 'brake' | 'jump';
@@ -100,6 +101,8 @@ export class RidePanel {
   private readonly energy = el('div', 'ride-energy');
   private readonly turns = { left: el('b'), right: el('b') };
   private readonly help = el('p', 'ride-help');
+  /** What comes next on a slope. */
+  readonly map = new MiniMap();
   /** On a trail this stays instead. */
   private readonly lesson = new LessonCard();
   /** What matters on a trail right now, and the small challenge of a calm lap. */
@@ -208,7 +211,7 @@ export class RidePanel {
     bar.append(zone, this.fill);
     this.meter.append(this.praise, bar);
     this.meter.hidden = true;
-    this.node.append(meter, stop, this.meter, this.clock, this.help, this.lesson.node, this.big, this.wrong, this.trick, this.cue, this.dare, this.skip, this.pads, this.card);
+    this.node.append(this.map.node, meter, stop, this.meter, this.clock, this.help, this.lesson.node, this.big, this.wrong, this.trick, this.cue, this.dare, this.skip, this.pads, this.card);
   }
 
   private press(action: Action): void {
@@ -348,8 +351,19 @@ export class RidePanel {
     }
   }
 
+  /** The skier has changed to another slope. The ride goes on. */
+  cross(name: string): void {
+    this.name = name;
+    this.card.hidden = this.clock.hidden = this.trick.hidden = true;
+  }
+  /** Whether the card with the result covers the picture. */
+  get showsCard(): boolean {
+    return !this.card.hidden;
+  }
+
   restart(name: string, nordic = false): void {
     this.name = name;
+    this.map.restart();
     this.nordic = nordic;
     this.strokes.clear();
     this.moves = [];

@@ -3183,3 +3183,126 @@ button.stat {
     display: none;
   }
 }
+
+/* The way ahead, from above. It turns with the skier, so up is always down the slope. */
+.mini-map {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  width: 216px;
+  height: 268px;
+  overflow: hidden;
+  border: 3px solid var(--spruce);
+  border-radius: 14px;
+  background: var(--spruce);
+  box-shadow: var(--lift);
+}
+
+.mini-map[hidden],
+.mini-next[hidden] {
+  display: none;
+}
+
+.mini-map canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mini-next {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  height: 52px;
+  padding: 0 0.6rem;
+  background: var(--spruce);
+  color: #fff;
+}
+
+.mini-next div {
+  flex: 1;
+  min-width: 0;
+}
+
+.mini-next b,
+.mini-next span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-next b {
+  font: 800 1.5rem/1 var(--sign);
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-next span {
+  font: 650 0.95rem/1.1 var(--sign);
+}
+
+.mini-next svg {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  fill: none;
+  stroke: var(--lamp);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mini-next i {
+  display: flex;
+  gap: 0.15rem;
+}
+
+.mini-next i svg {
+  width: 24px;
+  height: 24px;
+  stroke: #9fc4bf;
+}
+
+/* Thumbs need the lower corners. */
+.touch .mini-map {
+  top: 66px;
+  bottom: auto;
+  width: 136px;
+  height: 176px;
+}
+
+.touch .mini-next {
+  height: 42px;
+  padding: 0 0.4rem;
+}
+
+.touch .mini-next svg {
+  width: 30px;
+  height: 30px;
+}
+
+.touch .mini-next b {
+  font-size: 1.2rem;
+}
+
+.touch .mini-next i svg:first-child {
+  width: 20px;
+  height: 20px;
+}
+
+.touch .mini-next i svg:last-child {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  /* Below the clock, the help and what went wrong. */
+  .mini-map,
+  .touch .mini-map {
+    top: 196px;
+    bottom: auto;
+    width: 136px;
+    height: 176px;
+  }
+}
