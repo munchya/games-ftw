@@ -417,12 +417,11 @@ export function booth(type: LiftType): { solid: Geometry; glass: Geometry } {
   return { solid: crafted(...parts), glass: crafted(...sides.flatMap(s => [box(w * 2, h - sill, 0.015, 0, top, s * d, smoke), box(0.015, h - sill, d * 2, s * w, top, 0, smoke)])) };
 }
 
-/** What lies and stands on the snow where people get on: a carpet with marked lanes, and a rope that keeps them out of the way of the chairs. y = 0 is the snow. */
+/** What lies and stands on the snow where people get on: a carpet with marked lanes. y = 0 is the snow. */
 export function entrance(type: LiftType): Geometry {
   const { half, seats, wide: gap } = REAL_LIFTS[type];
   const cabins = type === 'gondola';
   const x = -half + (cabins ? -1.6 : 0);
-  const color = ACCENT[type];
   const wide = cabins ? 1.9 : type === 'button' ? 1.1 : seats * gap + 0.5;
   const [from, to] = [-3.2, 4.4];
   const [long, middle] = [to - from, (to + from) / 2];
@@ -434,17 +433,6 @@ export function entrance(type: LiftType): Geometry {
   ];
   const lanes = cabins || type === 'button' ? 1 : seats;
   for (let i = 0; i <= lanes; i++) for (let z = from + 0.7; z < 2; z += 0.34) parts.push(box(0.07, 0.6, 0.17, x + (i - lanes / 2) * (cabins ? 1.5 : type === 'button' ? 0.8 : gap), TOP - 0.294, z, red));
-  const post = (px: number, pz: number, h = 1.12) => [bone([px, -0.6, pz], [px, h, pz], 0.035, 0.035, black, 10), disc(0.05, 0.05, [px, h, pz], color, 'y', 12), disc(0.16, 0.05, [px, 0.03, pz], rubber, 'y', 20)];
-  // A band that hangs down a bit.
-  const band = (a: Flat, b: Flat) => Array.from({ length: 6 }, (_, i) => {
-    const p = (f: number): Vec3 => [a[0] + (b[0] - a[0]) * f, 1.02 - Math.sin(f * Math.PI) * 0.09, a[1] + (b[1] - a[1]) * f];
-    const [q, r] = [p(i / 6), p((i + 1) / 6)];
-    return painted(new THREE.BoxGeometry(0.012, 0.055, Math.hypot(r[0] - q[0], r[2] - q[2])).rotateX(Math.atan2(q[1] - r[1], Math.hypot(r[0] - q[0], r[2] - q[2]))).rotateY(Math.atan2(r[0] - q[0], r[2] - q[2])).translate((q[0] + r[0]) / 2, (q[1] + r[1]) / 2, (q[2] + r[2]) / 2), color);
-  });
-  // The band on the left keeps them out of the way of chairs that come around the wheel.
-  const edge = -half + wide / 2;
-  const left: Flat[] = [[edge + 0.5, -4.4], [edge + 0.9, -7.2], [edge + 0.2, -10]];
-  left.forEach((p, i) => parts.push(...post(...p), ...(i ? band(left[i - 1], p) : [])));
   return crafted(...parts);
 }
 

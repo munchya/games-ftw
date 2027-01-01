@@ -7,7 +7,7 @@ import { distance, type Point, type Terrain } from '../sim/terrain';
 import { near } from './grain';
 import { TOW } from './liftparts';
 import { bar, booth, cabin, chair, cover, door, doorPane, entrance, farCarrier, farStation, farTower, HINGE, panes, rack, station, tower, wheel } from './liftshapes';
-import { liftWay, type Snow } from './liftway';
+import { type About, type Hall, hall, type Snow } from './liftway';
 import { ABOVE } from './slopes';
 import { makerSign, numberSign, SHEET } from './liftsigns';
 import { pane, PAINT, sleek, stillSleek } from './sleek';
@@ -103,7 +103,13 @@ export class RealLift {
   private readonly simple: THREE.InstancedMesh | null = null;
   /** Still things in two versions, and up to where the first one is shown. */
   private readonly on: THREE.Mesh;
-  private way: THREE.Group | null = null;
+  private hall: Hall | null = null;
+  /** The person who looks after those who get on. */
+  readonly helper = new THREE.Object3D();
+  /** Whether the player is on the way in, so the gates in front of the carpet open. */
+  enters = false;
+  private open = 0;
+  private last = 0;
   private snow: Snow = () => ABOVE.close;
   private readonly pairs: { fine: THREE.Mesh; plain: THREE.Mesh; reach: number }[] = [];
 
@@ -205,17 +211,31 @@ export class RealLift {
     if (parts.cover) this.cover = many(parts.cover, pane);
   }
 
-  /** Puts the carpet and the arrows that lead to it on top of the snow, which is not the same each day. */
-  lay(snow: Snow): void {
+  /** Puts the carpet and everything in front of it on top of the snow, which is not the same each day. */
+  lay(now: Snow, about: About = { name: '', runs: [] }): void {
+    // Snow is the same for a whole ride, and looking it up is slow where there are many slopes.
+    const known = new Map<number, number>();
+    const snow: Snow = p => {
+      const key = Math.round(p.x * 4) * 1e6 + Math.round(p.z * 4);
+      let deep = known.get(key);
+      if (deep === undefined) known.set(key, (deep = now(p)));
+      return deep;
+    };
     const { terrain, line, plan: { type, bottom, top } } = this;
     // The carpet lies flat, so the deepest snow around it counts. Skis sink into powder, but a carpet does not.
     const most = (end: Point) => Math.max(0, ...[[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]].map(([x, z]) => snow({ x: end.x + x, z: end.z + z })));
     const [low, high] = [most(line.boarding), most(line.leaving)];
     this.snow = p => (distance(p, bottom) < distance(p, top) ? this.carpet(p, low, snow) : Math.max(snow(p), distance(p, line.leaving) < 6 ? high : 0));
     this.on.position.y = (terrain.height(bottom.x, bottom.z) + low) * SCALE;
-    this.way?.removeFromParent();
-    this.way?.traverse(part => part instanceof THREE.Mesh && part.geometry !== SHEET && (part.geometry as Geometry).dispose());
-    this.group.add((this.way = liftWay(terrain, line, type, snow)));
+    this.hall?.group.removeFromParent();
+    this.hall?.group.traverse(part => part instanceof THREE.Mesh && part.geometry !== SHEET && (part.geometry as Geometry).dispose());
+    this.hall = hall(terrain, line, type, snow, about);
+    this.group.add(this.hall.group);
+    const at = line.at(line.size.half - 2.6, 3.1);
+    this.helper.position.set(at.x, this.floor(at), at.z).multiplyScalar(SCALE);
+    this.helper.rotation.y = line.angle - Math.PI / 2 - 0.5;
+    this.helper.scale.setScalar(SCALE * 1.18);
+    this.helper.updateMatrix();
   }
   /** Meters above the ground on the carpet, and on the snow around it. */
   private carpet(p: Point, low: number, snow: Snow): number {
@@ -261,6 +281,18 @@ export class RealLift {
     let at = this.phase(time);
     while (line.pass(at) > line.load - 1.5) at -= spacing;
     return at;
+  }
+  /** The chairs that are about to come and those that have just left: where they are at an even pace, how many chairs it takes until each is where people get on, and a number that stays with it. */
+  coming(time: number, before: number, after: number): { even: number; chairs: number; id: number }[] {
+    const { line, spacing } = this;
+    const gone = time * LIFTS[this.plan.type].speed * CROWD.timeScale;
+    const phase = gone % spacing;
+    const first = Math.round(gone / spacing - phase / spacing);
+    // At an even pace, too: the place where the cable is as far as where they get on.
+    let [low, high] = [0, this.plan.length / 2];
+    for (let i = 0; i < 30; i++) line.pass((low + high) / 2) < line.load ? (low = (low + high) / 2) : (high = (low + high) / 2);
+    const top = Math.floor((low - phase) / spacing) + 1;
+    return Array.from({ length: before + after + 1 }, (_, i) => top + after - 1 - i).map(k => ({ even: k * spacing + phase, chairs: (low - k * spacing - phase) / spacing, id: k - first }));
   }
   /** Where a chair that is `even` meters up at an even pace really is, and how far it is from there to where people get on and off. */
   place(even: number): { done: number; toLoad: number; toEnd: number } {
@@ -315,6 +347,13 @@ export class RealLift {
       plain.visible = !fine.visible;
     }
     const phase = this.phase(time);
+    // The gates in front of the carpet let the next ones through as soon as a chair has passed.
+    const coming = (((line.load - phase) % spacing) + spacing) % spacing;
+    const goal = this.enters || (coming > 2.5 && coming < spacing * 0.45) ? 1 : 0;
+    const now = performance.now() / 1000;
+    this.open += (goal - this.open) * (1 - Math.exp(-Math.min(0.1, now - this.last) * 7));
+    this.last = now;
+    this.hall?.show(this.open);
     const turned = -(time * LIFTS[type].speed * CROWD.timeScale * line.size.slow) / line.size.half;
     for (const big of this.wheels) big.quaternion.copy(big.userData.tilt as THREE.Quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turned));
     const [matrix, extra, euler, turn, one] = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Euler(0, 0, 0, 'YXZ'), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1)];

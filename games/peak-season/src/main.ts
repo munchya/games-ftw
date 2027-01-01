@@ -111,6 +111,8 @@ const newSeed = () => Math.floor(Math.random() * 2 ** 32);
 
 /** Meters from the end of a slope to a lift that is worth taking, and from the top of a lift to a slope. */
 const NEAR_LIFT = 350;
+/** Seconds before they stand where the chair comes at which the camera goes to their side. */
+const ASIDE = 2.1;
 /** Meters to the entrance of a lift from which on the way there is told. */
 const SHOWN = 70;
 /** Seconds from the finish to the podium: at least, and at most if the skier is still moving. */
@@ -178,6 +180,9 @@ interface Up {
   face: number | null;
   /** Pushes with the poles on the way to the chair, and how much they are in that pose, lean, and look back for the chair, 0 to 1. */
   pushes: number;
+  /** Which way the camera behind them looks, and whether it still follows them. */
+  way: number;
+  follows: boolean;
   poling: number;
   back: number;
   /** The way to the spot where the chair comes, for whoever skied there. */
@@ -415,12 +420,24 @@ class Session {
     const crew = gates?.house?.people.map(({ matrix }) => ({ x: matrix.elements[12] / SCALE, z: matrix.elements[14] / SCALE, r: RIDE.person })) ?? [];
     // The stations at both ends stand too far from a trail to matter.
     const posts = trail ? resort.lifts.flatMap(({ id }) => this.lifts.models.get(id)?.real?.line.towers ?? []) : [];
-    const plain = { ...rideWorld(resort, p => someone(p) ?? crew.find(c => distance(c, p) < c.r) ?? mountain.obstacle(p) ?? this.solids.hit(p), kickers), towers: posts };
+    // Nets beside the lifts hold people back without hurting them.
+    const lines = trail ? [] : resort.lifts.flatMap(({ id }) => this.lifts.models.get(id)?.real?.line ?? []);
+    const fence = (p: Point) => {
+      for (const line of lines) {
+        const out = line.caught(p);
+        if (out) return { x: p.x, z: p.z, r: 0, nx: out.x, nz: out.z, soft: true };
+      }
+      return null;
+    };
+    const plain = { ...rideWorld(resort, p => someone(p) ?? crew.find(c => distance(c, p) < c.r) ?? mountain.obstacle(p) ?? this.solids.hit(p) ?? fence(p), kickers), towers: posts };
     const hill = course && !trail && startHill(course, resort.terrain);
     const arena = course?.runout ? new Arena(course.path, course.runout) : null;
     const fenced = arena?.into(plain) ?? plain;
     const world = hill ? { ...fenced, ramp: (p: Point) => Math.max(plain.ramp(p), hill(p)) } : fenced;
-    this.lifts.lay(p => snowAt(plain.surface(p)));
+    this.lifts.lay(p => snowAt(plain.surface(p)), id => {
+      const lift = resort.lifts.find(l => l.id === id);
+      return { name: lift?.name ?? '', runs: lift ? this.slopesFrom(lift.top).slice(0, 4).map(s => ({ name: s.name, color: SIGN[s.use === 'sledge' || s.use === 'park' ? 'other' : s.color] })) : [] };
+    });
     const blocked = (p: Point) => plain.obstacle(p) !== null;
     const [from, toward, at] = course ? [...gridOf(course), course.start] as const : trail ? setOff(slope.path, blocked) : [...startOf(slope, blocked), 0] as const;
     const ride = new Ride(world, from, toward, skis ?? (trail ? STRIDE.skis : { turn: 1, drag: 1, edging: 1, carves: gear !== 'sledge', relaxed: true, climbs: gear === 'skis' }));
@@ -575,13 +592,11 @@ class Session {
     const from = real.next(clock);
     const spot = this.lifts.models.get(lift.id)!.seat(from, false, clock, new Map()).at;
     const to = { x: spot.x / SCALE, z: spot.z / SCALE };
-    if (glides) swing.begin(2.6, this.world(ride, 1.1));
+    real.enters = glides;
+    if (glides) swing.begin(1, this.world(ride, 1.1));
     // Race skis and sledges are changed at the top.
-    // Whoever comes from above is seen from the front. From behind the camera only goes to their side at first, where the chair doesn't hide them.
-    const eye = this.stage.camera.position;
-    const seen = Math.atan2(ride.x - eye.x / SCALE, ride.z - eye.z / SCALE) - real.line.angle;
-    const behind = glides && Math.cos(seen) > 0;
-    riding.up = { lift: lift.id, clock, from, look: behind ? 1.5 : 2.35, face: behind ? 2.35 : null, pushes: 0, poling: 0, back: 0, stood: 0, last: -Infinity, since: 0, there: false, free: !raced && gear !== 'sledge' && this.downFrom(lift, gear).length > 0, glide: glides ? new GlideIn(ride, to, real.line.angle) : null, sat: false };
+    // From their side nothing hides them when the chair comes. Later they are seen from the front.
+    riding.up = { lift: lift.id, clock, from, look: glides ? 1.6 : 2.35, face: glides ? 2.35 : null, pushes: 0, poling: 0, back: 0, way: ride.heading, follows: false, stood: 0, last: -Infinity, since: 0, there: false, free: !raced && gear !== 'sledge' && this.downFrom(lift, gear).length > 0, glide: glides ? new GlideIn(ride, to, real.line.angle, real.line.outside(ride) ? real.line.gate : null) : null, sat: false };
     Object.assign(riding, { to: null, away: null });
     if (glides) this.sound.cue('glide');
     loop.paused = false;
@@ -622,6 +637,7 @@ class Session {
     }
     if (toLoad <= 0 && !up.sat) {
       up.sat = true;
+      real.enters = false;
       this.sound.cue('land');
       // What they would have read at the end of the slope, if they had waited there.
       panel.reveal(true);
@@ -658,7 +674,20 @@ class Session {
     const eye = middle.clone().add(new Vector3(-Math.sin(way) * away, up.there ? 20 : 0.95, -Math.cos(way) * away).multiplyScalar(SCALE));
     eye.y = Math.max(eye.y, (terrain.height(eye.x / SCALE, eye.z / SCALE) + 1.6) * SCALE);
     const aim = middle.clone().add(new Vector3(Math.sin(way) * 5, up.there || cabin ? 0 : 0.25, Math.cos(way) * 5).multiplyScalar(SCALE));
-    stage.ride(swing.step({ eye, aim, roll: 0, wide: 62 }, middle, seconds));
+    let shot = { eye, aim, roll: 0, wide: 62 };
+    if (skis && skis.left > ASIDE) {
+      // Through the gates the camera follows them, over the beam that holds the gates. Then it goes to their side.
+      up.way += Math.atan2(Math.sin(turn - up.way), Math.cos(turn - up.way)) * (1 - Math.exp(-seconds * 2.6));
+      const [fx, fz] = [Math.sin(up.way), Math.cos(up.way)];
+      const back = middle.clone().add(new Vector3(-fx * 5.6, 2.5, -fz * 5.6).multiplyScalar(SCALE));
+      back.y = Math.max(back.y, (terrain.height(back.x / SCALE, back.z / SCALE) + 3.5) * SCALE);
+      shot = { ...shot, eye: back, aim: middle.clone().add(new Vector3(fx * 4, -0.1, fz * 4).multiplyScalar(SCALE)) };
+      up.follows = true;
+    } else if (up.follows) {
+      up.follows = false;
+      swing.begin(2.2, middle);
+    }
+    stage.ride(swing.step(shot, middle, seconds));
     if (up.there) return;
     panel.riding(lift.name, Math.max(0, toEnd), up.stood > 1.2, up.stood > 1.2 ? 0 : (toLoad > 0 ? (up.glide?.speed ?? 0) : speed) * 3.6, panel.showsCard);
     // In the evening nobody has to spend the night up there.
@@ -694,7 +723,7 @@ class Session {
     const skipped = (riding.up!.last ?? 0) < lift.length - 60;
     riding.up = null;
     this.loop.speed = 1 / CROWD.timeScale;
-    ride.from(line.leaving, line.angle, 3.5);
+    ride.from(line.leaving, line.angle, 3);
     view.anew();
     if (!skipped) swing.begin(2.4, this.world(ride, 1.1));
     this.cross(slopes[0]);
@@ -715,7 +744,7 @@ class Session {
     if (away) {
       away.left -= seconds;
       // The chair gives them a push, even where it goes on uphill, so the next one doesn't reach them.
-      if (away.left > 23 && ride.speed < 4.2 && ride.fallen <= 0) ride.shove(4.2 - ride.speed);
+      if (away.left > 23 && ride.speed < 4.2 && ride.fallen <= 0) ride.shove(Math.min(4.2 - ride.speed, seconds * 3));
       const ends = away.slopes.map(s => ({ s, at: along(s.path, 45) }));
       const near = Math.min(...ends.map(({ at }) => distance(at, ride)));
       const over = away.left <= 0 || near < 14 || (busy && away.slopes.length === 1);
@@ -746,7 +775,7 @@ class Session {
       const far = distance(line.entry, ride);
       if (far < SHOWN && far < (close?.far ?? Infinity)) close = { line, far };
       panel.tag(`${lift.name}: get on here`, 0x1f62c9, far < 90 || lift.id === riding.to ? this.stage.toScreen(this.world(line.entry, 7.4)) : null);
-      if (riding.rest <= 0 && !ride.air && ride.fallen <= 0 && line.takes(ride)) return this.board(lift, true);
+      if (riding.rest <= 0 && !ride.air && ride.fallen <= 0 && line.takes(ride) && (ride.speed < 1 || !line.outside(ride) || new GlideIn(ride, line.boarding, line.angle, line.gate).winds < 3.9)) return this.board(lift, true);
     }
     const line = lifts.some(l => l.id === riding.to) ? this.lifts.models.get(riding.to!)?.real?.line : null;
     if (riding.to === null) {

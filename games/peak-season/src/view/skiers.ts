@@ -4,6 +4,9 @@ import type { Guest, LiftState, Resort, SlopeState } from '../sim/resort';
 import { along } from '../sim/slope';
 import { closest, type Slope } from '../sim/network';
 import type { Terrain } from '../sim/terrain';
+import { HALL } from '../sim/liftline';
+import { waitingAt } from '../sim/waiting';
+import { walk } from '../people/walking';
 import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
 import { type Company, type OnTrail, TrailLanes } from '../sim/company';
 import { beside, tight } from '../sim/stride';
@@ -12,7 +15,7 @@ import { strideAt } from '../people/legs';
 import type { LiftViews } from './lifts';
 import { dress, Fame, famous, outfit } from './fame';
 import { goAround } from './closeup';
-import { chestOf, nordic, type Riders, type Stance } from './riders';
+import { chestOf, clothesFor, type Look, nordic, type Riders, type Stance } from './riders';
 import { carveAt } from '../people/carving';
 import { ABOVE } from './slopes';
 import { parkSpots, parkThings } from '../sim/park';
@@ -90,6 +93,9 @@ export const aboard = (seat: { at: THREE.Vector3; turn: number; sway: number; si
     new THREE.Quaternion().setFromEuler(new THREE.Euler(-steep * (1 - sit), seat.turn, seat.sway, 'YXZ')),
     new THREE.Vector3().setScalar(LIFE),
   );
+/** People in front of lifts who are no guests of the simulation: meters from which they are seen, how many places a line has at most, how many chairs they ride on before nobody looks any more, and their numbers. */
+const WAITING = { seen: 110, most: 7, rides: 5, ids: 600_000 };
+const HELPER = { ...clothesFor(64), jacket: new THREE.Color(0xc4161c), second: new THREE.Color(0xf2c200), trousers: new THREE.Color(0x1b1f27), style: 1, crew: true };
 const smoothstep = (v: number): number => {
   const f = Math.min(1, Math.max(0, v));
   return f * f * (3 - 2 * f);
@@ -128,6 +134,8 @@ export class SkierViews {
   private readonly fell = new Map<number, FallKind>();
   /** Who skis where on the trail the player is on. */
   private readonly lanes = new TrailLanes();
+  /** What people in front of lifts wear. */
+  private readonly dressed = new Map<number, Look>();
   /** Where each guest was drawn, for clicking on them. */
   readonly drawn = new Map<number, THREE.Vector3>();
 
@@ -261,14 +269,14 @@ export class SkierViews {
         angle = Math.atan2(fx, fz);
         const line = close && lifts.models.get(edge.lift.id)?.real?.line;
         if (line) {
-          // In real size they stand close together between the ropes, and leave the right side free for the player.
+          // In real size they stand in lanes behind the ticket gates, and leave the first one free for the player.
           const k = inLine.get(guest) ?? 0;
-          const at = line.at(line.size.half + (1 - (k % 3)) * 0.85 - 0.3, -4.6 - Math.floor(k / 3) * 1.9);
+          const at = line.waiting(k);
           const way = before ? Math.hypot(at.x - before.x, at.z - before.z) : 0;
           // Whoever moves up slides there.
           const part = before && way < 9 && way > 0.01 ? Math.min(1, (elapsed * 1.6) / way) : 1;
           ({ x, z } = before && part < 1 ? { x: before.x + (at.x - before.x) * part, z: before.z + (at.z - before.z) * part } : at);
-          angle = line.angle;
+          angle = line.angle + Math.PI / 2;
         }
       } else if (before && Math.hypot(x - before.x, z - before.z) > 0.05) {
         angle = Math.atan2(x - before.x, z - before.z);
@@ -307,11 +315,45 @@ export class SkierViews {
       const here = new Set(guests.map(g => g.id));
       for (const id of this.last.keys()) if (!here.has(id)) this.last.delete(id);
     }
+    if (close) for (const lift of resort.lifts) this.boardingAt(lift, lifts, close, taken);
     this.patrol.update(resort, lifts, size, close, taken, this.drawn, this.last);
     this.school.update(resort, lifts, size, close, taken);
     for (const crowd of this.crowds) crowd.end();
     this.fame.end();
     this.updateSpray(elapsed, size);
+  }
+
+  /** Who waits in front of a lift close by and gets on, and somebody in a red jacket who looks after them. The more guests take the lift, the longer the line. */
+  private boardingAt(lift: LiftState, lifts: LiftViews, close: CloseUp, taken: Map<string, number>): void {
+    const real = lifts.models.get(lift.id)?.real;
+    if (!real || Math.hypot(lift.bottom.x - close.at.x, lift.bottom.z - close.at.z) > WAITING.seen) return;
+    const clock = glide(close, lift);
+    const { helper, line } = real;
+    close.riders.pose(helper.matrix, walk('standing', close.clock, 0, (lift.id * 0.37) % 1), HELPER);
+    const busy = this.resort!.guests.filter(g => g.doing === 'riding' && g.edge?.kind === 'ride' && g.edge.lift.id === lift.id).length;
+    if (busy === 0 || lift.broken !== null) return;
+    const lanes = HALL.lanes[lift.type] - 1;
+    const beside = Math.min(lanes, lift.type === 'button' ? 1 : 2);
+    const many = Math.max(2, Math.min(WAITING.most - lift.queue.length, 2 + Math.ceil(busy / 5)));
+    for (const { even, chairs, id } of real.coming(clock, many, WAITING.rides)) {
+      for (let k = 0; k < beside; k++) {
+        const who = WAITING.ids + lift.id * 1000 + ((((id * 2 + k) % 500) + 500) % 500);
+        // Not every seat is taken.
+        if ((who * 7919) % 10 < 2) continue;
+        const seat = lifts.models.get(lift.id)!.seat(even, false, clock, taken);
+        if (seat.full) continue;
+        const spot = { x: seat.at.x / SCALE, z: seat.at.z / SCALE };
+        let look = this.dressed.get(who);
+        if (!look) this.dressed.set(who, (look = clothesFor(who)));
+        const waits = chairs > 0 ? waitingAt(line, 1 + k, chairs, many, spot) : null;
+        if (waits) {
+          const [dx, dz] = [Math.sin(waits.turn), Math.cos(waits.turn)];
+          const steep = Math.atan2(real.floor({ x: waits.x + dx, z: waits.z + dz }) - real.floor({ x: waits.x - dx, z: waits.z - dz }), 2);
+          const at = new THREE.Vector3(waits.x, 0, waits.z).multiplyScalar(SCALE);
+          close.riders.add(aboard({ at, turn: waits.turn, sway: 0, sits: false }, real.floor(waits), steep), { gear: 'skis', low: 0.04 + waits.moves * 0.12, lean: 0, time: close.clock + who, glance: waits.moves > 0.05 ? 0 : Math.sin(close.clock * 0.3 + who) ** 3 * 0.8 }, look);
+        } else close.riders.add(aboard(seat, seat.floor ?? real.floor(spot), 0), { gear: 'skis', low: 0.05, lean: 0, time: close.clock + who, sit: seat.sit ?? 0, rest: seat.rest, ...(seat.inside ? { lost: [true, true] } : {}) }, look);
+      }
+    }
   }
 
   /** Around anybody who stands or lies on a slope: how far to the side someone skis there, and how much that changes with each meter. */

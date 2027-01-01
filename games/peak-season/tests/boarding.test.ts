@@ -6,10 +6,12 @@ import { planLift } from '../src/sim/lift';
 import { LiftLine } from '../src/sim/liftline';
 import { Ride, type RideWorld } from '../src/sim/ride';
 import { distance, type Point } from '../src/sim/terrain';
+import { waitingAt } from '../src/sim/waiting';
 import { cabin, chair, farCarrier, farStation, farTower, station, tower } from '../src/view/liftshapes';
 import { solve } from '../src/people/pose';
 import { RealLift } from '../src/view/reallift';
 import { aboard } from '../src/view/skiers';
+import { Swing } from '../src/view/swing';
 import { SCALE } from '../src/view/world';
 import { kopaonik, ramp } from './helpers';
 
@@ -64,13 +66,15 @@ test('a lift takes whoever skis in slowly from its right side', () => {
   const line = lineOf('chair');
   const at = (right: number, up: number, speed = 6) => line.takes({ ...line.at(right, up), speed });
   expect(at(line.size.half, 0)).toBe(true);
-  expect(at(line.size.half + 5, 2)).toBe(true);
-  expect(at(line.size.half + 5, 2, 20)).toBe(false);
+  expect(at(line.size.half + 13, 2)).toBe(true);
+  expect(at(line.size.half + 13, 2, 20)).toBe(false);
   // Not from the left, from under the lift, or far away.
   expect(at(-line.size.half, 0)).toBe(false);
   expect(at(0, 0)).toBe(false);
   expect(at(line.size.half, 30)).toBe(false);
   expect(at(line.size.half + 30, 0)).toBe(false);
+  // Nor through the map board and the rope.
+  expect(at(line.size.half + 11, -12)).toBe(false);
   const { right, up } = line.where(line.at(4, 50));
   expect([right, up]).toEqual([expect.closeTo(4), expect.closeTo(50)]);
 });
@@ -234,14 +238,131 @@ test('tells the way to the entrance as the skier sees it', () => {
   expect(text(5, 14, line.angle + Math.PI - 0.6)).toMatch(/^← Lift entrance/);
   expect(text(25, -3, line.angle)).toMatch(/^← /);
   expect(text(25, -3, line.angle + Math.PI)).toMatch(/→$/);
-  expect(text(6, -40, line.angle)).toMatch(/^↑ .*40 m|^↑ .*35 m/);
-  expect(text(6, -40, line.angle + Math.PI)).toMatch(/behind you$/);
+  expect(text(18, -40, line.angle)).toMatch(/^↑ .*40 m|^↑ .*35 m/);
+  expect(text(18, -40, line.angle + Math.PI)).toMatch(/behind you$/);
 });
 
-test.each(TYPES)('the marked ways to a %s end where it takes the player', type => {
+test.each(TYPES)('whoever skis to the entrance of a %s is led through the ticket gate, around the corner and onto the carpet', type => {
   const line = lineOf(type);
-  for (const lane of line.lanes) {
-    expect(line.takes({ ...lane[lane.length - 1], speed: 6 })).toBe(true);
-    expect(line.takes({ ...lane[0], speed: 6 })).toBe(false);
+  const R = line.size.half;
+  for (const [right, up, heading, speed] of [[13, 3.5, Math.PI, 12], [16, 0, Math.PI - 0.4, 8], [17, -6, Math.PI / 2, 6], [15, -12, 0.3, 4], [14.5, -11, 1, 0], [12.5, 3, Math.PI, 5]]) {
+    const from = { ...line.at(R + right, up), heading: line.angle + heading, speed };
+    expect(line.outside(from)).toBe(true);
+    expect(line.takes(from)).toBe(true);
+    const glide = new GlideIn(from, line.boarding, line.angle, line.gate);
+    expect(glide.seconds).toBeLessThan(11);
+    let [near, last, t]: [number, Point, number] = [Infinity, from, 0];
+    for (; glide.left > 0; t += 1 / 60) {
+      const now = { ...glide.step(1 / 60) };
+      expect(distance(now, last)).toBeLessThan(Math.max(7, speed + 0.1) / 60);
+      near = Math.min(near, distance(now, line.gate));
+      const at = line.where(now);
+      // Inside they stay in their lane.
+      if (near < 0.1 && at.right < R + 10 && at.right > R + 4) expect(Math.abs(at.up + 5.4)).toBeLessThan(0.45);
+      last = now;
+    }
+    expect(near).toBeLessThan(0.1);
+    expect(distance(last, line.boarding)).toBeLessThan(0.05);
   }
+});
+
+test('nobody skis through the net beside the chairs, and it hurts nobody', () => {
+  const line = new LiftLine(flat, planLift(flat, 'chair', low, high));
+  const soft = (p: Point) => {
+    const out = line.caught(p);
+    return out && { ...p, r: 0, nx: out.x, nz: out.z, soft: true };
+  };
+  const ride = new Ride(world(soft), line.at(line.size.half + 9, 14), line.at(line.size.half + 5, -4));
+  for (let i = 0; i < 240; i++) {
+    const was = line.where(ride);
+    ride.step({ steer: 0, tuck: false, brake: false, jump: false }, 1 / 60);
+    const now = line.where(ride);
+    if (was.up > -0.4 && now.up < 4) expect(now.right).toBeGreaterThan(line.size.half + 5);
+  }
+  expect(ride.falls).toBe(0);
+});
+
+test('people wait in the lanes beside the one for the player', () => {
+  const line = lineOf('fast');
+  const spots = Array.from({ length: 24 }, (_, k) => line.where(line.waiting(k)));
+  for (const [i, a] of spots.entries()) {
+    expect(a.up).toBeLessThan(-6.3);
+    for (const b of spots.slice(i + 1)) expect(Math.hypot(a.right - b.right, a.up - b.up)).toBeGreaterThan(1.1);
+  }
+});
+
+test('the camera keeps its direction when somebody turns around on the way', () => {
+  const swing = new Swing();
+  const shot = (angle: number) => ({ eye: new Vector3(Math.sin(angle) * 5, 2, Math.cos(angle) * 5), aim: new Vector3(), roll: 0, wide: 60 });
+  swing.step(shot(0), new Vector3(), 0);
+  swing.begin(2, new Vector3());
+  let last = new Vector3(0, 2, 5);
+  for (let i = 0; i < 180; i++) {
+    const { eye } = swing.step(shot(2.6 + i * 0.01), new Vector3(), 1 / 60);
+    expect(eye.distanceTo(last)).toBeLessThan(0.3);
+    last = eye.clone();
+  }
+});
+
+test('whoever skis by itself does not brake and let go in turns', () => {
+  const ride = new Ride(world(), low, { x: 2000, z: 3100 });
+  let changes = 0;
+  let was = false;
+  for (let i = 0; i < 360; i++) {
+    const go = pilot(ride, { x: 2000, z: 3200 }, 4, () => false);
+    if (go.brake !== was) changes++;
+    was = go.brake;
+    ride.step({ ...go, tuck: false, jump: false }, 1 / 60);
+  }
+  expect(changes).toBeLessThan(3);
+});
+
+test.each(TYPES)('the line in front of a %s moves up smoothly, and each of them ends where the chair comes', type => {
+  const real = new RealLift(land, planLift(land, type, low, high), 1);
+  const { line } = real;
+  const rate = (LIFTS[type].speed * 7) / real.spacing;
+  const before = new Map<number, Point>();
+  let boarded = 0;
+  for (let t = 50; t < 50 + 4 / rate; t += 0.01 / rate) {
+    for (const { even, chairs, id } of real.coming(t, 5, 2)) {
+      if (chairs <= 0) {
+        // They were standing right there a moment ago.
+        const was = before.get(id);
+        const seat = real.seat(even, false, t, new Map(), () => 0);
+        if (was && chairs > -0.011) {
+          boarded++;
+          expect(distance(was, { x: seat.at.x / SCALE, z: seat.at.z / SCALE })).toBeLessThan(0.7);
+        }
+        before.delete(id);
+        continue;
+      }
+      const seat = real.seat(even, false, t, new Map(), () => 0);
+      const now = waitingAt(line, 1, chairs, 5, { x: seat.at.x / SCALE, z: seat.at.z / SCALE });
+      const was = before.get(id);
+      if (was) expect(distance(was, now)).toBeLessThan(0.75);
+      before.set(id, now);
+    }
+  }
+  expect(boarded).toBeGreaterThan(2);
+});
+
+test.each([[-6, -32, 0.1], [2, -30, 0], [-20, 30, Math.PI], [20, 30, Math.PI], [35, -3, 1.5], [14, -25, 0]])('from %d meters beside and %d above a lift the skier comes to the gates on a clean way', (right, up, heading) => {
+  const line = new LiftLine(flat, planLift(flat, 'gondola', low, high));
+  const R = line.size.half;
+  const soft = (p: Point) => {
+    const out = line.caught(p);
+    return out && { ...p, r: 0, nx: out.x, nz: out.z, soft: true };
+  };
+  const from = line.at(right, up);
+  const ride = new Ride(world(soft), from, { x: from.x + Math.sin(line.angle + heading), z: from.z + Math.cos(line.angle + heading) });
+  const clean = () => line.takes(ride) && (ride.speed < 1 || !line.outside(ride) || new GlideIn(ride, line.boarding, line.angle, line.gate).winds < 3.9);
+  let t = 0;
+  for (; t < 60 && !clean(); t += 1 / 60) {
+    ride.step({ ...pilot(ride, wayIn(line, ride), 5, () => false), tuck: false, jump: false, climb: true }, 1 / 60);
+    const at = line.where(ride);
+    // Not between the rope and the gates, where the map board stands.
+    expect(at.right > R + 10.2 && at.right < R + 13.6 && at.up > -11 && at.up < -9.9).toBe(false);
+  }
+  expect(t).toBeLessThan(35);
+  expect(line.outside(ride)).toBe(true);
 });

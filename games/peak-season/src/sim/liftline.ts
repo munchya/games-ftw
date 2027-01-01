@@ -30,8 +30,10 @@ const LOAD = 3;
 const leaves = (slow: number): { inside: number; risen: number } => (slow === 1 ? { inside: 9, risen: 32 } : { inside: 13.2, risen: 36 });
 /** Meters in which chairs are slowed down. */
 const SLOWING = 40;
+/** Where people wait, right behind the carpet and to its right. They come in from the right through ticket gates, `gate` meters from the cable, each into a lane of its own, `wide` meters wide. The first lane, `first` meters behind the middle of the station, is for those who are alone: the player. */
+export const HALL = { gate: 10.4, first: -5.4, wide: 1.25, lanes: { button: 2, chair: 4, fast: 4, gondola: 4 } as Record<LiftType, number> };
 /** Meters to the right of the cable, and along it, in which someone on skis gets on, and how fast they may be for that. */
-export const ENTRY = { right: 9, left: 1.3, behind: 7.5, ahead: 7, speed: 13 };
+export const ENTRY = { right: 9, left: 1.3, behind: 7.5, ahead: 1.5, speed: 13, hall: { to: 20, behind: 13, ahead: 4.5 } };
 
 /** A place on the cable: where, which way it goes there as an angle, and how far it is from being in a station, 0 to 1. */
 export interface OnCable extends Point {
@@ -161,23 +163,50 @@ export class LiftLine {
   }
   /** Where the way in begins, to the right of the lift. */
   get entry(): Point {
-    return this.at(this.size.half + 3.4, -3);
+    return this.at(this.size.half + HALL.gate + 3.2, HALL.first);
   }
 
-  /** The two ways in, marked on the snow: from the slope above, past the right side of the station, and from the other side around its back. Each ends where the chair comes. */
-  get lanes(): Point[][] {
+  /** The ticket gate the player goes through. */
+  get gate(): Point {
+    return this.at(this.size.half + HALL.gate, HALL.first);
+  }
+  /** Where the k-th of those who wait stands: in the other lanes, and outside the gates once those are full. */
+  waiting(k: number): Point {
+    const lanes = HALL.lanes[this.plan.type] - 1;
+    const n = Math.floor(k / lanes);
+    const far = 2.3 + n * 1.5;
+    return this.at(this.size.half + far + (far > HALL.gate - 1.2 ? 1.6 : 0), HALL.first - (1 + (k % lanes)) * HALL.wide);
+  }
+  /** An orange net from beside the chairs to the gates, so that nobody skis in front of them. */
+  get net(): Point[] {
     const { half } = this.size;
-    const on = this.where(this.boarding).right;
-    return [
-      [[half + 13, 31], [half + 10.5, 20], [half + 8.6, 12], [half + 6.6, 4], [half + 4.4, -2.3], [on + 1, -5.2], [on, -3.4]],
-      [[-half - 9, -3], [-half - 6.5, -10.5], [-half, -14.5], [on - 2, -13.5], [on, -9], [on, -3.4]],
-    ].map(way => way.map(([right, up]) => this.at(right, up)));
+    return ([[half + 7.4, 8.5], [half + 7.8, 3.5], [half + 8.6, -0.6], [half + HALL.gate - 0.4, HALL.first + 1.5]] as const).map(([right, up]) => this.at(right, up));
+  }
+  /** Which way out of the net is, if somebody touches it. */
+  caught(p: Point): Point | null {
+    if (Math.abs(p.x - this.plan.bottom.x) > 30 || Math.abs(p.z - this.plan.bottom.z) > 30) return null;
+    const { net } = this;
+    for (let i = 1; i < net.length; i++) {
+      const [a, b] = [net[i - 1], net[i]];
+      const [dx, dz] = [b.x - a.x, b.z - a.z];
+      const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
+      const [x, z] = [p.x - a.x - dx * t, p.z - a.z - dz * t];
+      const far = Math.hypot(x, z);
+      if (far < 0.45) return far > 1e-3 ? { x: x / far, z: z / far } : { x: -dz / Math.hypot(dx, dz), z: dx / Math.hypot(dx, dz) };
+    }
+    return null;
+  }
+  /** Whether they come from outside the gates, with nothing in the way: neither the sign above them nor the rope below. */
+  outside(p: Point): boolean {
+    const { right, up } = this.where(p);
+    const { to, behind, ahead } = ENTRY.hall;
+    return right > this.size.half + (up > 0 ? 12.2 : up > -9.5 ? 13.2 : 14.2) && right < this.size.half + to && up > -behind && up < ahead;
   }
 
-  /** Whether someone on skis who is here gets on: beside the cable or just behind it, on the right. */
+  /** Whether someone on skis who is here gets on: in front of the ticket gates, or already behind them. */
   takes(p: Point & { speed: number }): boolean {
     const { right, up } = this.where(p);
     const { half } = this.size;
-    return p.speed < ENTRY.speed && right > half - ENTRY.left && right < half + ENTRY.right && up > -ENTRY.behind && up < ENTRY.ahead;
+    return p.speed < ENTRY.speed && (this.outside(p) || (right > half - ENTRY.left && right < half + ENTRY.right && up > -ENTRY.behind && up < ENTRY.ahead));
   }
 }

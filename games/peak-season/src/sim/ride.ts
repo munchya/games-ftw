@@ -15,6 +15,8 @@ export interface Input {
   jump: boolean;
   /** Up the hill with both poles. */
   climb?: boolean;
+  /** Meters per second they don't want to be faster than: held back gently, without turning the skis across. */
+  most?: number;
   /** Off a jump of a snow park: over the head forward (1) or backward (-1), and holding on to the skis. */
   flip?: number;
   grab?: boolean;
@@ -361,9 +363,10 @@ export class Ride {
       if (ahead > 0) ahead += this.drive * able;
       const against = surface.friction * gravity + (this.tucked ? RIDE.drag.tuck : RIDE.drag.up) * this.tune.drag * this.wind * ahead * ahead + (input.brake ? (RIDE.brake * gravity) / RIDE.gravity : 0);
       ahead = Math.sign(ahead) * Math.max(0, Math.abs(ahead) - against * seconds);
+      if (input.most !== undefined && ahead > input.most) ahead = Math.max(input.most, ahead - 9 * seconds);
       // Pushing gets everyone over flat parts.
       if (own) ahead = Math.max(0, ahead);
-      else if (!input.brake && !this.stalled && ahead < (input.tuck ? RIDE.push.faster : RIDE.push.until) * able) ahead += (this.gentle ? RIDE.push.gentle : RIDE.push.force) * seconds;
+      else if (!input.brake && !this.stalled && ahead < Math.min(input.most ?? Infinity, (input.tuck ? RIDE.push.faster : RIDE.push.until) * able)) ahead += (this.gentle ? RIDE.push.gentle : RIDE.push.force) * seconds;
       // The edges hold whoever stands on the way up, so nobody slides down backward.
       if (!own && climb > 0 && ahead < 0) ahead = Math.min(0, ahead + (RIDE.push.force + gravity * climb) * seconds);
       if (this.climbing) {

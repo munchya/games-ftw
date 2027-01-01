@@ -14,12 +14,14 @@ export class Swing {
   private last: Shot | null = null;
   private done = 0;
   private seconds = 1;
+  /** How far around them it goes. It keeps its direction, even when they turn on the way. */
+  private around: number | null = null;
 
   /** From now on the picture moves over to the new way of looking. */
   begin(seconds: number, around: THREE.Vector3): void {
     if (!this.last) return;
     this.from = { ...this.last, eye: this.last.eye.clone().sub(around), aim: this.last.aim.clone().sub(around) };
-    [this.done, this.seconds] = [0, seconds];
+    [this.done, this.seconds, this.around] = [0, seconds, null];
   }
 
   step(shot: Shot, around: THREE.Vector3, seconds: number): Shot {
@@ -29,7 +31,9 @@ export class Swing {
     if (from && f < 1) {
       const to = shot.eye.clone().sub(around);
       const [a, b] = [Math.atan2(from.eye.x, from.eye.z), Math.atan2(to.x, to.z)];
-      const angle = a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * f;
+      const near = this.around ?? 0;
+      this.around = near + Math.atan2(Math.sin(b - a - near), Math.cos(b - a - near));
+      const angle = a + this.around * f;
       const mix = (p: number, q: number) => p + (q - p) * f;
       const far = mix(Math.hypot(from.eye.x, from.eye.z), Math.hypot(to.x, to.z));
       shot = {
