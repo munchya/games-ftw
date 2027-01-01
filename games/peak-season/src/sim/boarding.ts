@@ -54,19 +54,84 @@ export function wayOut(line: LiftLine, me: Point, to: Point): Point {
   return below < 19 ? line.at(half + 9, length - 24) : line.at(-half - 9, length - 28);
 }
 
-/** The last meters to the spot where the chair comes, in a smooth curve that ends looking up the lift. */
+/** How somebody skis the last meters to a chair: meters per second in the curve and when they are there, how hard they slow down and push, and the tightest and widest curve in meters. */
+const ENTER = { cruise: 4.3, last: 0.7, slows: 2.4, pushes: 3, tight: 1.5, wide: 3.2, straight: 1.4 };
+/** A part of the way: a curve to the left (1) or right (-1), or straight on (0), and its meters. */
+interface Bit {
+  turn: -1 | 0 | 1;
+  long: number;
+}
+const round = (a: number): number => ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+
+/** The shortest ways from one place and direction to another with curves of this size: a curve, straight on, and a curve. */
+function curves(from: Glider, to: Point, angle: number, r: number): Bit[][] {
+  const ways: Bit[][] = [];
+  // To the left of somebody who looks along `a` is (cos a, -sin a), and turning left makes the angle grow.
+  const middle = (p: Point, a: number, side: number) => ({ x: p.x + Math.cos(a) * r * side, z: p.z - Math.sin(a) * r * side });
+  for (const a of [1, -1] as const) for (const b of [1, -1] as const) {
+    const [m, n] = [middle(from, from.heading, a), middle(to, angle, b)];
+    const far = distance(m, n);
+    let way = Math.atan2(n.x - m.x, n.z - m.z);
+    let straight = far;
+    if (a !== b) {
+      if (far < 2 * r) continue;
+      straight = Math.sqrt(far * far - 4 * r * r);
+      way += a * Math.atan2(2 * r, straight);
+    }
+    ways.push([{ turn: a, long: round((way - from.heading) * a) * r }, { turn: 0, long: straight }, { turn: b, long: round((angle - way) * b) * r }]);
+  }
+  return ways;
+}
+
+/** The last meters to the spot where the chair comes, skied in a clean curve that ends looking up the lift. */
 export class GlideIn {
   private done = 0;
+  private gone = 0;
+  /** Which part of the way they are on, and how far along it. */
+  private now = 0;
+  private on = 0;
   readonly seconds: number;
-  private readonly points: [Point, Point, Point, Point];
+  private readonly bits: Bit[];
+  private readonly radius: number;
+  private readonly long: number;
+  private at: Point;
   turn: number;
+  /** Meters per second, and how hard the curve is, as the part of their weight that pulls to the left. */
+  speed: number;
+  pull = 0;
+  /** Whether they push with their poles because they are too slow. */
+  pushing = false;
 
   constructor(from: Glider, to: Point, angle: number) {
-    const [fast, far] = [Math.max(2, Math.min(9, from.speed)), distance(from, to)];
-    this.seconds = Math.max(0.9, Math.min(3.6, (far * 1.7) / fast));
-    const reach = Math.min(far * 0.5 + 0.5, (fast * this.seconds) / 4);
-    this.points = [from, { x: from.x + Math.sin(from.heading) * reach, z: from.z + Math.cos(from.heading) * reach }, { x: to.x - Math.sin(angle) * (1 + far * 0.4), z: to.z - Math.cos(angle) * (1 + far * 0.4) }, to].map(({ x, z }) => ({ x, z })) as [Point, Point, Point, Point];
+    const before = { x: to.x - Math.sin(angle) * ENTER.straight, z: to.z - Math.cos(angle) * ENTER.straight };
+    let best: { bits: Bit[]; cost: number; r: number } | null = null;
+    for (let r = ENTER.wide; r >= ENTER.tight - 0.01; r -= 0.2) for (const bits of curves(from, before, angle, r)) {
+      // The last curve comes in from the right, where nothing hangs or stands, unless it is only a small one. Nobody turns a whole circle.
+      const cost = bits.reduce((sum, b) => sum + b.long, 0) + (ENTER.wide - r) * 2.5 + (bits[2].turn > 0 ? bits[2].long * 2.5 : 0) + bits.reduce((sum, b) => sum + (b.turn && b.long / r > 3.6 ? 12 : 0), 0);
+      if (!best || cost < best.cost) best = { bits, cost, r };
+    }
+    this.bits = [...best!.bits.filter(b => b.long > 1e-6), { turn: 0, long: ENTER.straight }];
+    this.radius = best!.r;
+    this.long = this.bits.reduce((sum, b) => sum + b.long, 0);
+    this.at = { x: from.x, z: from.z };
     this.turn = from.heading;
+    this.speed = Math.max(0.3, from.speed);
+    // Skied once in advance, to know when the chair has to be there.
+    let [gone, speed, seconds] = [0, this.speed, 0];
+    for (; gone < this.long - 0.01 && seconds < 15; seconds += 1 / 60) {
+      speed = this.pace(gone, speed, 1 / 60);
+      gone += speed / 60;
+    }
+    this.seconds = seconds;
+  }
+
+  /** How fast they are a moment later: as fast as the curve allows, and slow where it ends. */
+  private pace(gone: number, speed: number, seconds: number): number {
+    const left = Math.max(0, this.long - gone);
+    // Whoever comes in fast brakes as hard as it takes.
+    const hard = Math.max(ENTER.slows, (speed * speed - ENTER.last ** 2) / (2 * Math.max(0.3, left)));
+    const most = Math.min(ENTER.cruise, Math.sqrt(ENTER.last ** 2 + 2 * ENTER.slows * left));
+    return speed > most ? Math.max(most, speed - Math.max(hard, 5) * seconds) : Math.min(most, speed + ENTER.pushes * seconds);
   }
 
   get left(): number {
@@ -75,14 +140,31 @@ export class GlideIn {
   /** Where they are after some more seconds. */
   step(seconds: number): Point {
     this.done += seconds;
-    // Fast at first, and slowly to a stop.
-    const t = 1 - (1 - Math.min(1, this.done / this.seconds)) ** 1.6;
-    const [a, b, c, d] = this.points;
-    const mix = (k: 'x' | 'z') => (1 - t) ** 3 * a[k] + 3 * (1 - t) ** 2 * t * b[k] + 3 * (1 - t) * t * t * c[k] + t ** 3 * d[k];
-    const slope = (k: 'x' | 'z') => (1 - t) ** 2 * (b[k] - a[k]) + 2 * (1 - t) * t * (c[k] - b[k]) + t * t * (d[k] - c[k]);
-    const [dx, dz] = [slope('x'), slope('z')];
-    if (Math.hypot(dx, dz) > 1e-4) this.turn += turned(Math.atan2(dx, dz), this.turn) * Math.min(1, seconds * 9);
-    return { x: mix('x'), z: mix('z') };
+    const was = this.speed;
+    const parts = Math.max(1, Math.ceil(seconds * 120));
+    let bent = 0;
+    for (let i = 0; i < parts && this.gone < this.long - 1e-6; i++) {
+      this.speed = this.pace(this.gone, this.speed, seconds / parts);
+      let way = Math.min(this.long - this.gone, (this.speed * seconds) / parts);
+      // Piece by piece, each exactly along its circle, so that they end up where the chair comes.
+      while (way > 1e-9) {
+        const bit = this.bits[this.now];
+        const part = this.now < this.bits.length - 1 ? Math.min(way, bit.long - this.on) : way;
+        const half = (bit.turn * part) / this.radius / 2;
+        const straight = half ? (part * Math.sin(half)) / half : part;
+        this.at = { x: this.at.x + Math.sin(this.turn + half) * straight, z: this.at.z + Math.cos(this.turn + half) * straight };
+        this.turn += half * 2;
+        bent = bit.turn;
+        way -= part;
+        this.gone += part;
+        this.on += part;
+        if (this.on >= bit.long - 1e-9 && this.now < this.bits.length - 1) [this.now, this.on] = [this.now + 1, 0];
+      }
+    }
+    if (this.gone >= this.long - 1e-6) [this.speed, bent] = [Math.max(0, this.speed - 4 * seconds), 0];
+    this.pushing = this.speed > was + 0.01;
+    this.pull += ((bent * this.speed ** 2) / (this.radius * 9.8) - this.pull) * Math.min(1, seconds * 7);
+    return this.at;
   }
 }
 

@@ -25,6 +25,8 @@ export interface Stance {
   push?: { phase: number; count: number; wind: number; tips: number };
   /** Skating up a hill: how wide the tips are apart, 0 to 1, and how steep it is, as an angle. */
   climb?: { wide: number; steep: number };
+  /** Looking over a shoulder, as an angle: positive is to the left. */
+  glance?: number;
   /** A clock for small movements. */
   time?: number;
   /** 0 to 1: arms and legs thrown about in a fall, and how far that fall is. */
@@ -117,10 +119,22 @@ export function within(p: Vec, from: Vec, far: number): Vec {
   return over > 0 ? way.setLength(-over) : vec();
 }
 
+/** Meters between two straight things, each from one end to the other. */
+export function apartFrom(a: Vec, b: Vec, c: Vec, d: Vec): number {
+  const [u, v, w] = [b.clone().sub(a), d.clone().sub(c), a.clone().sub(c)];
+  const [uu, uv, vv, uw, vw] = [u.dot(u), u.dot(v), v.dot(v), u.dot(w), v.dot(w)];
+  const part = (x: number) => Math.min(1, Math.max(0, x));
+  const flat = uu * vv - uv * uv;
+  let t = flat > 1e-9 ? part((uv * vw - vv * uw) / flat) : 0;
+  const k = part((uv * t + vw) / (vv || 1));
+  t = part((uv * k - uw) / (uu || 1));
+  return w.addScaledVector(u, t).addScaledVector(v, -k).length();
+}
+
 /** Where all joints are for a stance. They face +z and stand on 0. */
 export const solve = (stance: Stance): Joints => (stance.gear === 'nordic' ? nordicPose(stance) : slopePose(stance));
 
-function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost, grab = 0, sit = 0, rest, cheer = 0, carve, bank = 0, climb }: Stance): Joints {
+function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost, grab = 0, sit = 0, rest, cheer = 0, carve, bank = 0, climb, glance = 0 }: Stance): Joints {
   const vee = (climb?.wide ?? 0) * poling;
   const { phase, count, wind, tips } = push ?? { phase: 2, count: 0, wind: 0, tips: 0 };
   // Up on the toes with the arms in front, then folded over the poles.
@@ -181,7 +195,7 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
   const bend = (0.42 + low * 0.74 - air * 0.12 + fold + grab * 0.3) * upright;
   const tip = (onBoard ? 0.14 + low * 0.36 + grab * 0.25 : 0.2 + low * 0.5 + fold * 0.7 + grab * 0.2) * upright;
   const curl = Math.min(1, Math.max(0, ((onBoard ? 0.2 : 0.24) + low * (onBoard ? 0.5 : 0.54) - air * 0.1 + fold * 0.3 + grab * 0.3) * upright + sit * 0.15));
-  const facing = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), carve ? lean - carve.upright : lean * 0.42).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin + (carve ? carve.counter * (onBoard ? 0.4 : 1) : lean * 0.22)));
+  const facing = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), carve ? lean - carve.upright : lean * 0.42).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin + (carve ? carve.counter * (onBoard ? 0.4 : 1) : lean * 0.22) + glance * 0.3));
   const tipped = (angle: number) => facing.clone().multiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, angle));
   const body = tipped(tip + (climb?.steep ?? 0) * 0.75 * poling);
   const on = (x: number, y: number, z: number) => onBack({ hip, body, curl }, x, y, z);
@@ -251,12 +265,14 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
     // Nothing reaches into the snow.
     const above = !flail && !sit && !poling;
     if (above) hand.y = Math.max(hand.y, bank * hand.x + 0.08);
-    const elbow = between(shoulder, hand, ARM, FOREARM, vec(s * 0.7, -0.8, -0.35).applyQuaternion(held));
     j.shoulders.push(shoulder);
-    j.elbows.push(elbow);
     j.hands.push(hand);
     j.grips.push(null);
-    if (onBoard || cheer) return;
+    const bendArm = () => j.elbows.push(between(shoulder, hand, ARM, FOREARM, vec(s * 0.7, -0.8, -0.35).applyQuaternion(held)));
+    if (onBoard || cheer) {
+      bendArm();
+      return;
+    }
     // Poles trail behind, and lie under the arms in a tuck.
     const down = vec(s * (0.16 - low * 0.06), -0.78 + low * 0.66, -0.55 - low * 0.5).normalize();
     if (plant > 0) {
@@ -273,7 +289,21 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
       const planted = vec(s * 0.36, 0, Math.max(tips, hand.z - 1.02)).sub(hand).normalize();
       const back = Math.min(1, Math.max(0, phase - 1) * 1.15);
       if (count > 0 && back > 0) planted.lerp(vec(s * 0.12, -1, -0.5 + back * 0.68).normalize(), back).normalize();
+      if (climb) {
+        // Poles are as long as they are: the lower the hands, the farther behind them the tips stand on the snow. On the way back to the front they only just lift.
+        const lift = phase > 1 ? Math.sin((phase - 1) * Math.PI) * 0.06 : 0;
+        const [aside, drop] = [s * 0.16, Math.min(POLE * 0.995, hand.y - bank * hand.x - lift)];
+        planted.set(aside, -drop, -Math.sqrt(Math.max(0, POLE * POLE - aside * aside - drop * drop))).normalize();
+      }
       down.lerp(planted, poling).normalize();
+      // Past the leg on the outside, never through it. In steps so small that nobody sees them.
+      const leg: [Vec, Vec, number][] = [[socket, knee, 0.15], [knee, ankle, 0.125], [ankle, foot, 0.12]];
+      for (let k = 0; k < 60 && leg.some(([a, b, thick]) => apartFrom(hand, hand.clone().addScaledVector(down, POLE), a, b) < thick * poling); k++) {
+        down.x += s * 0.02;
+        down.normalize();
+        hand.x += s * 0.006;
+        hand.add(within(hand, shoulder, ARM + FOREARM));
+      }
     }
     // A tip that would be in the snow slides over it instead.
     for (let k = 0; above && k < 6; k++) {
@@ -283,6 +313,7 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
       const wide = Math.sqrt(1 - least * least) / flat;
       down.set(down.x * wide, least, down.z * wide);
     }
+    bendArm();
     j.grips[i] = down.negate();
   });
   if (onBoard) {
@@ -293,7 +324,7 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
   }
   // The eyes stay on the way down, so the neck bends back when the shoulders point to the ground.
   j.head = on(0, 0.665 - low * 0.03, 0.035 - low * 0.09);
-  j.look = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * (carve ? 0.1 : 0.22)).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin * 0.2 - lean * (carve ? 0.25 : 0.4) + (carve?.counter ?? 0) * 0.5)).multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), 0.1 + low * 0.16));
+  j.look = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), lean * (carve ? 0.1 : 0.22)).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin * 0.2 - lean * (carve ? 0.25 : 0.4) + (carve?.counter ?? 0) * 0.5 + glance)).multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), 0.1 + low * 0.16));
   return j;
 }
 

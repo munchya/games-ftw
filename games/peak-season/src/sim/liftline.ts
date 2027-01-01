@@ -169,7 +169,7 @@ export class LiftLine {
     const { half } = this.size;
     const on = this.where(this.boarding).right;
     return [
-      [[half + 11, 30], [half + 8.5, 20], [half + 6.5, 11], [half + 5.6, 4], [half + 4, -2.5], [on + 1, -5.2], [on, -3.4]],
+      [[half + 13, 31], [half + 10.5, 20], [half + 8.6, 12], [half + 6.6, 4], [half + 4.4, -2.3], [on + 1, -5.2], [on, -3.4]],
       [[-half - 9, -3], [-half - 6.5, -10.5], [-half, -14.5], [on - 2, -13.5], [on, -9], [on, -3.4]],
     ].map(way => way.map(([right, up]) => this.at(right, up)));
   }

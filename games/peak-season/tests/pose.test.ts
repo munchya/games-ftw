@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ALL_BONES, writeBones } from '../src/people/bones';
-import { solve, type Stance } from '../src/people/pose';
+import { apartFrom, solve, type Stance } from '../src/people/pose';
 import { everyone } from './people';
 
 const SKIS = { gear: 'skis', low: 0.16, lean: 0 } as const;
@@ -112,4 +112,24 @@ describe('Poses', () => {
       }
     }
   });
+});
+
+it.each([0, 0.15, 0.3, 0.5])('poles never go through a leg or below the snow while climbing a hill of %s', steep => {
+  let before: THREE.Vector3[] = [];
+  for (const wide of [0.3, 0.65, 1]) for (const count of [2, 3]) for (let phase = 0; phase <= 2; phase += 0.025) {
+    const stroke = phase < 1 ? 1 - (1 - phase) ** 1.7 : (1 + Math.cos((phase - 1) * Math.PI)) / 2;
+    const j = solve({ ...SKIS, poling: 1, stroke, push: { phase, count, wind: 0, tips: 0.62 - phase }, climb: { wide, steep } });
+    const tips = j.grips.map((grip, i) => j.hands[i].clone().addScaledVector(grip!, -1.13));
+    tips.forEach((tip, i) => {
+      expect(tip.y).toBeGreaterThan(-0.06);
+      for (const k of [0, 1]) {
+        expect(apartFrom(j.hands[i], tip, j.sockets[k], j.knees[k])).toBeGreaterThan(0.13);
+        expect(apartFrom(j.hands[i], tip, j.knees[k], j.ankles[k])).toBeGreaterThan(0.11);
+        expect(apartFrom(j.hands[i], tip, j.ankles[k], j.feet[k].at)).toBeGreaterThan(0.1);
+      }
+      // And they swing, they don't jump.
+      if (phase > 0) expect(tip.distanceTo(before[i])).toBeLessThan(0.25);
+    });
+    before = tips;
+  }
 });

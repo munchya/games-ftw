@@ -17,8 +17,8 @@ const DYE = new THREE.MeshStandardMaterial({ ...onGround, polygonOffsetFactor: -
 const BLUE = new THREE.Color(0x0a4fd0);
 /** Meters between two arrows, half their width, how far their wings reach back, and how thick they are. */
 const ARROW = { gap: 3.4, half: 1.25, back: 1.15, thick: 0.75 };
-/** Where the gates over both ways stand, in meters along them from the end, and half the room between their posts. */
-const GATE = { half: 2.9, high: 3.5 };
+/** Half the room between the posts of a gate, and how high it is: the camera behind the skier passes below it, too. */
+const GATE = { half: 2.9, high: 5.9 };
 
 /** A smooth way through a few spots: where it is after some meters, and its direction. */
 function smoothWay(spots: Point[]): { long: number; at(m: number): Point & { dx: number; dz: number } } {
@@ -73,7 +73,7 @@ export function liftWay(terrain: Terrain, line: LiftLine, type: LiftType, snow: 
       }
     }
     // Poles on both sides, as far as the gate. Nothing closes the way for whoever comes from the side.
-    const gate = lane === 0 ? distanceTo(way, line.at(line.size.half + 6.1, 8)) : distanceTo(way, line.at(line.where(line.boarding).right, -9.6));
+    const gate = lane === 0 ? distanceTo(way, line.at(line.size.half + 8.6, 12)) : distanceTo(way, line.at(line.where(line.boarding).right, -9.6));
     for (let m = gate - 5; m > 1; m -= 5) {
       const p = way.at(m);
       for (const s of [-1, 1]) pole({ x: p.x + p.dz * s * 2.6, z: p.z - p.dx * s * 2.6 }, 1.5, 0.028, PAINT.white, 0xf26a12);

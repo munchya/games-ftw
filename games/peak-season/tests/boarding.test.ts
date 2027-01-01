@@ -138,6 +138,28 @@ test.each([[-60, 90], [5, 90], [60, 60], [-30, 10], [-30, -40]])('skis to the li
   expect(ride.falls).toBe(0);
 });
 
+test('the last meters to a chair are skied in a clean curve, never sideways, on the spot or faster than it allows', () => {
+  for (const type of ['chair', 'gondola'] as const) for (const [right, up, heading, speed] of [[9, 6.5, Math.PI, 9], [7, 6, Math.PI - 0.6, 12], [11, 1, 1.5, 6], [3, -7, 0.1, 5], [5, -6, 0.8, 0], [8, 0, -0.5, 3]]) {
+    const line = lineOf(type);
+    const from = { ...line.at(right, up), heading: line.angle + heading, speed };
+    const glide = new GlideIn(from, line.boarding, line.angle);
+    expect(glide.seconds).toBeLessThan(7.5);
+    let last: Point & { turn: number } = { x: from.x, z: from.z, turn: from.heading };
+    while (glide.left > 0) {
+      const { x, z } = glide.step(1 / 60);
+      const now = { x, z, turn: glide.turn };
+      const far = distance(now, last);
+      if (far > 0.005) expect(Math.cos(Math.atan2(x - last.x, z - last.z) - (now.turn + last.turn) / 2)).toBeGreaterThan(0.999);
+      expect(Math.abs(now.turn - last.turn)).toBeLessThan(0.15);
+      expect(far * 60).toBeLessThan(Math.max(5, speed + 0.1));
+      // Away from the big wheel and what it stands on.
+      const at = line.where(now);
+      expect(at.right).toBeGreaterThan(0.8);
+      last = now;
+    }
+  }
+});
+
 test('the lift hurries for the player, but not before they are there, and is gentle at both ends', () => {
   const pace = (toLoad: number, toEnd: number, wait = 0, since = 0) => liftPace('chair', 1200, 2.5, { toLoad, toEnd, wait, since });
   expect(pace(20, 1200, 2)).toBeLessThanOrEqual(10);
