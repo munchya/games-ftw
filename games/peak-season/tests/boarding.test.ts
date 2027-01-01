@@ -1,13 +1,15 @@
-import type { BufferGeometry } from 'three';
+import { type BufferGeometry, Vector3 } from 'three';
 import { expect, test } from 'vitest';
 import { LIFTS, type LiftType } from '../src/data/lifts';
-import { GlideIn, liftPace, pilot, wayIn, wayOut } from '../src/sim/boarding';
+import { GlideIn, liftPace, pilot, wayIn, wayOut, wayText } from '../src/sim/boarding';
 import { planLift } from '../src/sim/lift';
 import { LiftLine } from '../src/sim/liftline';
 import { Ride, type RideWorld } from '../src/sim/ride';
 import { distance, type Point } from '../src/sim/terrain';
 import { cabin, chair, farCarrier, farStation, farTower, station, tower } from '../src/view/liftshapes';
+import { solve } from '../src/people/pose';
 import { RealLift } from '../src/view/reallift';
+import { aboard } from '../src/view/skiers';
 import { SCALE } from '../src/view/world';
 import { kopaonik, ramp } from './helpers';
 
@@ -178,5 +180,46 @@ test('draws lifts far away from fewer pieces', () => {
     expect(count(farCarrier(type))).toBeLessThan(count(type === 'gondola' ? cabin() : chair(type)) / 4);
     expect(count(farTower(type))).toBeLessThan(count(tower(type)) / 4);
     expect(count(farStation(type))).toBeLessThan(count(station(type).solid) / 4);
+  }
+});
+
+test.each((['chair', 'fast'] as const).flatMap(type => [0.05, 0.2, 0.35, 0.5].flatMap(steep => [0, 0.24].map(snow => [type, steep, snow] as const))))('skis of people on a %s stay on top of the snow, on a hill that rises %s with %s m of snow', (type, steep, snow) => {
+  const hill = ramp(steep);
+  const real = new RealLift(hill, planLift(hill, type, { x: 2000, z: 3000 }, { x: 2000, z: 2400 }), 1);
+  real.lay(() => snow);
+  let lowest = Infinity;
+  for (const gear of ['skis', 'board'] as const) for (let done = real.line.load - 1; done < real.line.unload + 1; done += done < 60 || done > 540 ? 0.4 : 15) {
+    // At a time when a chair is right here.
+    const even = done;
+    const time = (((even % real.spacing) / LIFTS[type].speed) / 7);
+    const seat = real.seat(even, false, time, new Map(), () => 0);
+    const at = { x: seat.at.x / SCALE, z: seat.at.z / SCALE };
+    const root = aboard(seat, seat.floor ?? real.floor(at), Math.atan(steep));
+    const pose = solve({ gear, low: 0.05, lean: 0, sit: seat.sit, rest: seat.rest });
+    for (const { at: foot, turn } of gear === 'board' ? [pose.board!] : pose.feet) for (const along of [-0.75, 0, 0.9]) {
+      const tip = new Vector3(0, 0, along * (gear === 'board' ? 0.8 : 1)).applyQuaternion(turn).add(foot).applyMatrix4(root);
+      const ground = hill.height(tip.x / SCALE, tip.z / SCALE) + snow;
+      lowest = Math.min(lowest, tip.y / SCALE - ground);
+    }
+  }
+  expect(lowest).toBeGreaterThan(-0.03);
+});
+
+test('tells the way to the entrance as the skier sees it', () => {
+  const line = lineOf('chair');
+  const text = (right: number, up: number, heading: number) => wayText(line, { ...line.at(right, up), heading, speed: 5 });
+  // Coming down above the entrance but too close to the lift, it is on the left.
+  expect(text(5, 14, line.angle + Math.PI - 0.6)).toMatch(/^← Lift entrance/);
+  expect(text(25, -3, line.angle)).toMatch(/^← /);
+  expect(text(25, -3, line.angle + Math.PI)).toMatch(/→$/);
+  expect(text(6, -40, line.angle)).toMatch(/^↑ .*40 m|^↑ .*35 m/);
+  expect(text(6, -40, line.angle + Math.PI)).toMatch(/behind you$/);
+});
+
+test.each(TYPES)('the marked ways to a %s end where it takes the player', type => {
+  const line = lineOf(type);
+  for (const lane of line.lanes) {
+    expect(line.takes({ ...lane[lane.length - 1], speed: 6 })).toBe(true);
+    expect(line.takes({ ...lane[0], speed: 6 })).toBe(false);
   }
 });

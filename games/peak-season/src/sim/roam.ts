@@ -7,7 +7,7 @@ type Run = Pick<SlopeState, 'id' | 'path' | 'length' | 'width' | 'closed'>;
 
 /** Seconds on another slope until it is the one being skied, and the least speed for that, in meters per second. */
 const SETTLE = 1;
-const MOVING = 3;
+const MOVING = 1.5;
 /** Meters before its end where nobody begins a slope any more. Many slopes end at the same lift. */
 const LATE = 120;
 /** Meters it has to be lower for each meter away, to get there without walking. */

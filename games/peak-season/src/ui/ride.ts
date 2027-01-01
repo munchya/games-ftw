@@ -6,6 +6,7 @@ import type { Input, Ride } from '../sim/ride';
 import type { Push, Start } from '../sim/start';
 import type { Dare } from '../sim/dares';
 import type { Strider } from '../sim/stride';
+import { RIDE } from '../data/ride';
 import { STRIDE } from '../data/trail';
 import { button, el, euros, setText } from './dom';
 import { LessonCard } from './lesson';
@@ -150,6 +151,8 @@ export class RidePanel {
   private touch = matchMedia('(pointer: coarse)').matches;
   private steered = 0;
   private jumped = false;
+  /** Poles would help here, so on a touch screen the jump button climbs. */
+  private rising = false;
 
   get title(): string {
     return this.name;
@@ -312,8 +315,9 @@ export class RidePanel {
     const jump = this.jumped;
     this.jumped = false;
     for (const action of this.fresh) if (!this.held.has(action)) this.fresh.delete(action);
+    const climb = this.held.has('tuck') || (this.touch && this.rising && this.held.has('jump'));
     if (this.flying) return { steer, tuck: false, brake: false, jump: false, flip: this.fresh.has('tuck') ? 1 : this.fresh.has('brake') ? -1 : 0, grab: this.held.has('jump') };
-    return { steer, tuck: this.held.has('tuck') || (this.touch && this.steered > REST), brake: this.held.has('brake'), jump };
+    return { steer, tuck: this.held.has('tuck') || (this.touch && this.steered > REST), brake: this.held.has('brake'), jump: jump && !(this.touch && this.rising), climb };
   }
 
   /** Whether a key or a finger for pushing is held down. */
@@ -573,7 +577,9 @@ export class RidePanel {
     const flying = ride.air && ride.stunt !== null;
     if (flying !== this.flying) this.fresh.clear();
     this.flying = flying;
-    if (!this.starting) setText(this.jumpPad, strider ? 'Double pole' : flying ? 'Grab' : 'Jump');
+    // It stays the button to climb for as long as it is held.
+    this.rising = !strider && !flying && (ride.canClimb || (ride.climbing !== null && this.held.has('jump')));
+    if (!this.starting) setText(this.jumpPad, strider ? 'Double pole' : flying ? 'Grab' : this.rising ? 'Climb' : 'Jump');
     if (strider) {
       this.breathe(strider);
       this.toast -= seconds;
@@ -586,10 +592,18 @@ export class RidePanel {
     this.grip.style.setProperty('--strain', ride.strain.toFixed(3));
     setText(this.speed, `${Math.round(ride.speed * 3.6)}`);
     setText(this.more, `${this.name}${left !== null && this.card.hidden ? `, ${Math.max(0, Math.round(left / 10) * 10)} m to go` : ''}`);
-    setText(this.help, park && !this.starting ? (this.touch ? 'Off a jump: hold a side to spin, Backflip to flip, Grab for more points. Let go before you land.' : 'Off a jump: ← → spin   ↓ backflip   ↑ front flip   hold Space to grab. Let go before you land. On a rail, ← → slides sideways.') : this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Tap a side to slide around, hold it to carve. Let go before the bar is full, or you fall.' : '← → tap to slide, hold to carve, let go before the bar is full   ↑ go faster   ↓ brake   Space jump   R again   Esc stop');
+    setText(this.help, park && !this.starting ? (this.touch ? 'Off a jump: hold a side to spin, Backflip to flip, Grab for more points. Let go before you land.' : 'Off a jump: ← → spin   ↓ backflip   ↑ front flip   hold Space to grab. Let go before you land. On a rail, ← → slides sideways.') : this.starting ? (this.touch ? 'Tap at “Go!”, then each time the bar turns yellow.' : 'Press ↑ at “Go!” to push off, and again each time the bar turns yellow. Holding it works too, but is slower.') : this.touch ? 'Tap a side to slide around, hold it to carve. Let go before the bar is full, or you fall.' : '← → tap to slide, hold to carve, let go before the bar is full   ↑ go faster, or climb uphill   ↓ brake   Space jump   R again   Esc stop');
     this.help.hidden = strider !== null || (!this.starting && ride.time > (park ? HELP * 2 : HELP)) || !this.card.hidden;
     this.lesson.node.hidden = strider === null || !this.card.hidden;
     if (strider) this.lesson.show(strider, this.touch, this.starting);
+  }
+
+  /** What to press where it goes up and the speed is gone. `way` is the way to a lift close by, which they read, too. */
+  climbing(ride: Ride, way: string): string {
+    if (!ride.canClimb) return way;
+    if (ride.climb > RIDE.climb.steepest - 0.08) return 'Too steep. Climb across the hill';
+    if (ride.climbing) return way;
+    return way ? `${way}. ${this.touch ? 'Hold Climb' : 'Hold ↑'} to go uphill` : this.touch ? 'Hold Climb to go uphill' : 'Hold ↑ to go uphill with your poles';
   }
 
   /** The most important thing on a trail right now. `news` is what just happened, if it still matters. */

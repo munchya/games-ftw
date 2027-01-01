@@ -13,6 +13,8 @@ export interface Input {
   tuck: boolean;
   brake: boolean;
   jump: boolean;
+  /** Up the hill with both poles. */
+  climb?: boolean;
   /** Off a jump of a snow park: over the head forward (1) or backward (-1), and holding on to the skis. */
   flip?: number;
   grab?: boolean;
@@ -158,6 +160,12 @@ export class Ride {
   private drive = 0;
   /** Came to a stop on the way up, and turns back down. */
   private stalled = false;
+  /** Going uphill with both poles: the push that goes on, as at a start. */
+  climbing: Poles | null = null;
+  /** They climbed here, so they stand until they turn away from the hill. */
+  private rests = false;
+  /** Seconds without any speed on the way up. */
+  private halted = 0;
   /** Whether these edges slipped, so nothing comes back from them. */
   private spoiled = false;
   /** Seconds they have been held on the same edge, and which one. */
@@ -234,7 +242,7 @@ export class Ride {
 
   /** Stands up from a lift, and glides away from it. A new run begins. */
   from(at: Point, heading: number, speed: number): void {
-    Object.assign(this, { x: at.x, z: at.z, heading, vx: Math.sin(heading) * speed, vz: Math.cos(heading) * speed, vy: 0, edge: 0, cut: 0, strain: 0, load: 0, drive: 0, air: false, fallen: 0, falls: 0, time: 0, top: 0, drop: 0, met: null, stunt: null, landed: null, twist: 0, onRail: false, stalled: false });
+    Object.assign(this, { x: at.x, z: at.z, heading, vx: Math.sin(heading) * speed, vz: Math.cos(heading) * speed, vy: 0, edge: 0, cut: 0, strain: 0, load: 0, drive: 0, air: false, fallen: 0, falls: 0, time: 0, top: 0, drop: 0, met: null, stunt: null, landed: null, twist: 0, onRail: false, stalled: false, climbing: null, rests: false, halted: 0 });
     this.ramp = this.world.ramp(at);
     this.y = this.world.terrain.height(at.x, at.z) + this.ramp;
     this.safe = RIDE.safe;
@@ -266,6 +274,19 @@ export class Ride {
     return gx * Math.sin(this.heading) + gz * Math.cos(this.heading);
   }
 
+  /** Whether poles would help here: it goes up, and they have hardly any speed left. */
+  get canClimb(): boolean {
+    return this.tune.climbs === true && !this.air && this.fallen <= 0 && !this.poles && this.speed < 7 && this.climb > RIDE.climb.from;
+  }
+
+  /** How fast poles take them up here, in meters per second, or 0 if they coast, don't want to or can't. */
+  private upward(input: Input, climb: number, able: number): number {
+    const { from, slow, quick, fade, steepest } = RIDE.climb;
+    if (!this.tune.climbs || !input.climb || input.brake || this.air || this.onRail || this.gentle || this.poles || climb < from) return 0;
+    const pace = Math.max(RIDE.push.faster * able, (slow + quick * Math.exp(-climb * fade)) * clamp((steepest - climb) / 0.15, 0, 1));
+    return this.speed < pace * 1.35 ? pace : 0;
+  }
+
   step(input: Input, seconds: number): void {
     const { world } = this;
     const { own = false, gravity = RIDE.gravity } = this.tune;
@@ -273,6 +294,8 @@ export class Ride {
     this.time += seconds;
     const [gx, gz] = this.slant();
     if (this.fallen > 0) {
+      this.climbing = null;
+      this.rests = false;
       this.fallen -= seconds;
       const slow = Math.exp(-seconds * 2.6);
       this.vx *= slow;
@@ -296,7 +319,7 @@ export class Ride {
     }
     const speed = this.speed;
     this.edge += (clamp(input.steer, -1, 1) - this.edge) * (1 - Math.exp(-seconds / (RIDE.edging * this.tune.edging)));
-    this.tucked = input.tuck && !input.brake && (own || speed > RIDE.push.until);
+    this.tucked = input.tuck && !this.climbing && !input.brake && (own || speed > RIDE.push.until);
     this.braking = input.brake && !this.air && speed > 0.5;
     this.bite(input, speed, seconds);
     if (this.strain >= 1) {
@@ -307,12 +330,22 @@ export class Ride {
     const climb = gx * Math.sin(this.heading) + gz * Math.cos(this.heading);
     // How much of a push is left on the way up.
     const able = clamp(1 - climb / RIDE.uphill.steepest, 0, 1);
+    const pace = this.upward(input, climb, able);
+    if (pace > 0) {
+      // The first push at a start is a jump with both feet, so this counts from the second.
+      const at = this.climbing ? this.climbing.count + this.climbing.phase / 2 + seconds / RIDE.climb.beat : 2;
+      this.climbing = { count: Math.floor(at + 1e-9), phase: (at - Math.floor(at + 1e-9)) * 2, wind: 0 };
+      this.rests = true;
+    } else this.climbing = null;
+    if (climb < 0.03) this.rests = false;
+    this.halted = climb > 0.03 && speed < RIDE.uphill.stall && pace === 0 ? this.halted + seconds : 0;
     if (!own && !this.air) this.turnBack(input, climb, able, Math.atan2(-gx, -gz), seconds);
     const quick = this.stunt ? 0 : turning(speed) * this.tune.turn * (this.air ? 0.5 : this.tucked ? 0.7 : 1);
     this.heading -= this.edge * quick * seconds;
 
     if (!this.air) {
       const surface = (this.ground = world.surface(this));
+      const before = this.vx * Math.sin(this.heading) + this.vz * Math.cos(this.heading);
       // Gravity pulls down the fall line.
       const steep = 1 + gx * gx + gz * gz;
       this.vx -= (gravity * gx * seconds) / steep;
@@ -333,6 +366,12 @@ export class Ride {
       else if (!input.brake && !this.stalled && ahead < (input.tuck ? RIDE.push.faster : RIDE.push.until) * able) ahead += (this.gentle ? RIDE.push.gentle : RIDE.push.force) * seconds;
       // The edges hold whoever stands on the way up, so nobody slides down backward.
       if (!own && climb > 0 && ahead < 0) ahead = Math.min(0, ahead + (RIDE.push.force + gravity * climb) * seconds);
+      if (this.climbing) {
+        // Every push gives a bit more speed, which is gone before the next one. The skis stand on their inner edges and don't slide down.
+        const want = pace * (0.8 + 0.4 * Math.sin((this.climbing.phase / 2) * Math.PI));
+        ahead = before + clamp(want - before, -4 * seconds, RIDE.push.force * seconds);
+        aside *= Math.exp(-20 * seconds);
+      }
       this.vx = fx * ahead + fz * aside;
       this.vz = fz * ahead - fx * aside;
     } else this.skid = 0;
@@ -340,7 +379,7 @@ export class Ride {
     const [x, z] = [this.x, this.z];
     this.move(seconds, input.jump);
     // Between walls the skis turn to where there is a way out.
-    this.stood = input.brake || this.stalled || (own && !this.lost.touched) || Math.hypot(this.x - x, this.z - z) > seconds * 0.7 ? 0 : this.stood + seconds;
+    this.stood = input.brake || this.stalled || this.waits || (own && !this.lost.touched) || Math.hypot(this.x - x, this.z - z) > seconds * 0.7 ? 0 : this.stood + seconds;
     if (this.stood > 1.2) {
       this.heading = this.wayOut(gx, gz);
       this.vx = this.vz = this.stood = 0;
@@ -357,12 +396,17 @@ export class Ride {
     }
   }
 
+  /** Standing on the way up, ready to climb on. */
+  private get waits(): boolean {
+    return this.tune.climbs === true && this.halted > 0 && (this.rests || this.halted < RIDE.climb.rest);
+  }
+
   /** Too steep to go on and no speed left: the tips swing back down the hill, unless the player turns them. */
   private turnBack(input: Input, climb: number, able: number, down: number, seconds: number): void {
     const { stall, turn } = RIDE.uphill;
     const off = Math.atan2(Math.sin(down - this.heading), Math.cos(down - this.heading));
-    if (climb > 0 && able < 0.15 && this.speed < stall) this.stalled = true;
-    else if (Math.abs(off) < 0.8 || this.speed > stall * 2) this.stalled = false;
+    if (climb > 0 && able < 0.15 && this.speed < stall && !this.climbing && !this.waits) this.stalled = true;
+    else if (this.climbing || Math.abs(off) < 0.8 || this.speed > stall * 2) this.stalled = false;
     if (this.stalled && !input.brake && Math.abs(input.steer) < 0.3) this.heading += clamp(off, -turn * seconds, turn * seconds);
   }
 

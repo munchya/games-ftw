@@ -3,10 +3,12 @@ import { LIFTS, type LiftType } from '../data/lifts';
 import { CROWD } from '../data/guests';
 import type { LiftPlan } from '../sim/lift';
 import { LiftLine } from '../sim/liftline';
-import type { Terrain } from '../sim/terrain';
+import { distance, type Point, type Terrain } from '../sim/terrain';
 import { near } from './grain';
 import { TOW } from './liftparts';
 import { bar, booth, cabin, chair, cover, door, doorPane, entrance, farCarrier, farStation, farTower, HINGE, panes, rack, station, tower, wheel } from './liftshapes';
+import { liftWay, type Snow } from './liftway';
+import { ABOVE } from './slopes';
 import { makerSign, numberSign, SHEET } from './liftsigns';
 import { pane, PAINT, sleek, stillSleek } from './sleek';
 import { mark } from './solids';
@@ -70,10 +72,19 @@ export interface Seat {
   sit?: number;
   /** In a cabin, without skis on their feet. */
   inside?: boolean;
+  /** Close to a station: the snow they stand on, in meters above the sea, and how it holds the skis of whoever sits. */
+  floor?: number;
+  rest?: { lift: number; pitch: number };
 }
 
 /** Units from the skier's eyes within which carriers, towers and stations have all their details. */
 const DETAILED = { carrier: 0.9, tower: 1.1, station: 1.6 };
+
+/** Where the skis of somebody who sits are, in meters: below the seat, ahead of it, and how far they reach from there back and ahead. And the top of the carpet above the snow. */
+const SOLE = { below: 0.437, ahead: 0.425, reach: [-0.85, -0.4, 0, 0.5, 1.05] };
+const CARPET = 0.05;
+/** Meters from a station in which skis may touch the snow. */
+const LOW = 60;
 
 /** A lift in its real size, next to someone on skis. */
 export class RealLift {
@@ -91,6 +102,9 @@ export class RealLift {
   private readonly wheels: THREE.Mesh[] = [];
   private readonly simple: THREE.InstancedMesh | null = null;
   /** Still things in two versions, and up to where the first one is shown. */
+  private readonly on: THREE.Mesh;
+  private way: THREE.Group | null = null;
+  private snow: Snow = () => ABOVE.close;
   private readonly pairs: { fine: THREE.Mesh; plain: THREE.Mesh; reach: number }[] = [];
 
   constructor(private readonly terrain: Terrain, private readonly plan: LiftPlan, private readonly id: number) {
@@ -134,6 +148,7 @@ export class RealLift {
       hang(numberSign(i + 1), mast, [0, -1.35, -0.72], Math.PI);
       hang(numberSign(i + 1), mast, [0, -size.tower + 3.4, 0.56], 0);
     });
+    let on: THREE.Mesh | null = null;
     for (const [end, turn] of [[plan.bottom, line.angle], [plan.top, line.angle + Math.PI]] as const) {
       const ground = terrain.height(end.x, end.z);
       const d = 5;
@@ -158,9 +173,11 @@ export class RealLift {
       still(parts.booth, side.x, floor, side.z, facing(turn));
       still(parts.boothGlass, side.x, floor, side.z, facing(turn), pane);
       if (turn !== line.angle) continue;
-      const on = still(parts.entrance, end.x, ground, end.z, tilt, sleek);
+      on = still(parts.entrance, end.x, ground, end.z, tilt, sleek);
       mark(on, 'soft');
     }
+    this.on = on!;
+    this.lay(this.snow);
     // The cable, in one piece all the way around.
     for (const down of [false, true]) {
       const steps = [...Array.from({ length: 13 }, (_, i) => (i / 12) * line.quarter), ...this.knots(), ...Array.from({ length: 13 }, (_, i) => length - line.quarter + (i / 12) * line.quarter)];
@@ -186,6 +203,42 @@ export class RealLift {
     this.racks = (parts.racks ?? []).map(skis => many(skis));
     if (parts.panes) this.glass = many(parts.panes, pane);
     if (parts.cover) this.cover = many(parts.cover, pane);
+  }
+
+  /** Puts the carpet and the arrows that lead to it on top of the snow, which is not the same each day. */
+  lay(snow: Snow): void {
+    const { terrain, line, plan: { type, bottom, top } } = this;
+    // The carpet lies flat, so the deepest snow around it counts. Skis sink into powder, but a carpet does not.
+    const most = (end: Point) => Math.max(0, ...[[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]].map(([x, z]) => snow({ x: end.x + x, z: end.z + z })));
+    const [low, high] = [most(line.boarding), most(line.leaving)];
+    this.snow = p => (distance(p, bottom) < distance(p, top) ? this.carpet(p, low, snow) : Math.max(snow(p), distance(p, line.leaving) < 6 ? high : 0));
+    this.on.position.y = (terrain.height(bottom.x, bottom.z) + low) * SCALE;
+    this.way?.removeFromParent();
+    this.way?.traverse(part => part instanceof THREE.Mesh && part.geometry !== SHEET && (part.geometry as Geometry).dispose());
+    this.group.add((this.way = liftWay(terrain, line, type, snow)));
+  }
+  /** Meters above the ground on the carpet, and on the snow around it. */
+  private carpet(p: Point, low: number, snow: Snow): number {
+    const { line } = this;
+    const [{ right, up }, middle] = [line.where(p), line.where(line.boarding).right];
+    const off = Math.max(Math.abs(right - middle) - 1.5, -3.2 - up, up - 4.4, 0);
+    const near = smooth(1 - off / 1.2);
+    return near > 0 ? snow(p) + (low + CARPET - snow(p)) * near : snow(p);
+  }
+  /** Where somebody here stands, in meters above the sea. */
+  floor(p: Point): number {
+    return this.terrain.height(p.x, p.z) + this.snow(p);
+  }
+  /** Skis of somebody on a seat slide over the snow as long as it is right below them: they follow the hill, and the knees give way. */
+  private rest(at: THREE.Vector3, turn: number): { lift: number; pitch: number } {
+    const [x, y, z] = [at.x / SCALE, at.y / SCALE - SOLE.below, at.z / SCALE];
+    const under = SOLE.reach.map(d => this.floor({ x: x + Math.sin(turn) * (SOLE.ahead + d), z: z + Math.cos(turn) * (SOLE.ahead + d) }));
+    const [back, ahead] = [SOLE.reach[0], SOLE.reach[4]];
+    const steep = (under[4] - under[0]) / (ahead - back);
+    const near = smooth(1.25 - (y - under[2]) / 0.8);
+    const tip = steep * near;
+    const lift = Math.max(0, ...under.map((h, i) => h + 0.05 - y - tip * SOLE.reach[i]));
+    return { lift: lift / 1.18, pitch: Math.atan(tip) };
   }
 
   /** Meters on the cable at which it has to be drawn exactly. */
@@ -243,14 +296,15 @@ export class RealLift {
     const seat: Seat = type === 'button'
       ? { at: spot(0, 0, 0.1), turn, size: 1, sits: false, sway: 0, full }
       : { at: cabin ? spot(aside, -size.drop + 0.48, back ? 0.74 : -0.74, lean) : spot(aside, -size.drop, -0.02, lean), turn: turn + (back ? Math.PI : 0), size: 1, sits: true, sway: back ? -lean : lean, full, sit: 1, inside: cabin };
-    if (down || (done > line.load + 4 && done < line.unload - 4)) return seat;
+    if (type !== 'button' && !cabin && Math.min(done, this.plan.length - done) < LOW) seat.rest = this.rest(seat.at, turn);
+    if (down || (done > line.load + 4 && done < line.unload - 4)) return type === 'button' ? { ...seat, floor: this.floor({ x: seat.at.x / SCALE, z: seat.at.z / SCALE }) } : seat;
     // Getting on and off: they stand in the snow until their chair is there, move along with it while they sit down, and glide on at the top.
     const long = cabin ? 2.6 : 1.5;
     const sit = Math.min(smooth((done - line.load) / long), smooth((line.unload - done) / long));
     const up = done < line.unload - 5 ? line.where(line.boarding).up + Math.max(0, done - line.load) : line.where(line.leaving).up + done - line.unload;
     const snow = line.at(type === 'button' ? size.half : cabin ? size.half + 1.5 + Math.floor(place / 3) * 0.8 : size.half - aside, up);
     const foot = new THREE.Vector3(snow.x * SCALE, seat.at.y, snow.z * SCALE);
-    return { ...seat, at: seat.at.lerp(foot, 1 - sit), turn: line.angle + (back ? Math.PI * sit : 0), sway: seat.sway * sit, sit: seat.sits ? sit : 0, sits: sit > 0 && seat.sits };
+    return { ...seat, floor: this.floor(snow), at: seat.at.lerp(foot, 1 - sit), turn: line.angle + (back ? Math.PI * sit : 0), sway: seat.sway * sit, sit: seat.sits ? sit : 0, sits: sit > 0 && seat.sits };
   }
 
   update(time: number, sway: (chair: number, side: number) => number): void {

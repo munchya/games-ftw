@@ -106,6 +106,65 @@ describe('skiing yourself', () => {
     expect(highest - from).toBeLessThan(4.5);
   });
 
+  describe('with poles', () => {
+    const climber = (grade: number) => new Ride(world(ramp(grade)), { x: 2500, z: 4000 }, { x: 2500, z: 3900 }, { turn: 1, drag: 1, edging: 1, carves: true, relaxed: true, climbs: true });
+    const up = (ride: Ride, seconds: number, more = {}) => go(ride, seconds, { tuck: true, climb: true, ...more });
+
+    it.each([0.12, 0.3, 0.5, 0.65])('climbs a hill that rises %s, slowly and steadily', grade => {
+      const ride = up(climber(grade), 8);
+      const from = ride.y;
+      const { count } = ride.climbing!;
+      up(ride, 20);
+      expect(ride.y - from).toBeGreaterThan(20 * grade);
+      expect(ride.speed).toBeLessThan(6);
+      expect(ride.climbing!.count - count).toBeGreaterThan(15);
+      expect([ride.falls, ride.tucked]).toEqual([0, false]);
+    });
+
+    it('is slower the steeper it gets, and far slower than skiing down', () => {
+      const pace = (grade: number) => {
+        const ride = up(climber(grade), 10);
+        const from = ride.z;
+        up(ride, 10);
+        return (from - ride.z) / 10;
+      };
+      const speeds = [0.02, 0.06, 0.1, 0.14, 0.2, 0.3, 0.45, 0.6].map(pace);
+      for (let i = 1; i < speeds.length; i++) expect(speeds[i]).toBeLessThan(speeds[i - 1]);
+      expect(speeds[4]).toBeLessThan(4.5);
+    });
+
+    it('goes straight up no wall, but across it', () => {
+      const ride = up(climber(0.9), 10);
+      const from = ride.y;
+      expect(up(ride, 10).y - from).toBeLessThan(0.5);
+      ride.from({ x: 2500, z: 4000 }, Math.PI - 1.1, 2);
+      const low = ride.y;
+      expect(up(ride, 10).y - low).toBeGreaterThan(5);
+    });
+
+    it('can stand on the way up for a rest, and climb on or turn around', () => {
+      const ride = up(climber(0.3), 8);
+      go(ride, 1.5);
+      const { y, heading } = ride;
+      go(ride, 8);
+      expect(Math.abs(ride.y - y)).toBeLessThan(0.3);
+      expect(ride.heading).toBeCloseTo(heading, 3);
+      expect(ride.climbing).toBeNull();
+      expect(up(ride, 5).y).toBeGreaterThan(y + 2);
+      go(ride, 1.5, { steer: 1 });
+      expect(go(ride, 8).y).toBeLessThan(y - 10);
+    });
+
+    it('starts from a stop across the hill, by turning up and pushing', () => {
+      const ride = climber(0.3);
+      ride.from({ x: 2500, z: 4000 }, Math.PI / 2, 0);
+      for (let i = 0; i < 120 && ride.climb < 0.28; i++) ride.step({ ...STILL, steer: -1 }, 1 / 60);
+      expect(ride.climb).toBeGreaterThan(0.28);
+      const { y } = ride;
+      expect(up(ride, 5).y).toBeGreaterThan(y + 2);
+    });
+  });
+
   it('jumps and lands again', () => {
     const ride = go(top(world(ramp(0.2))), 5);
     ride.step({ ...STILL, jump: true }, 1 / 60);

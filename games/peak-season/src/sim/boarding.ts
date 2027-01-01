@@ -34,6 +34,15 @@ export function wayIn(line: LiftLine, me: Point): Point {
   return up > -half - 4 ? line.at(Math.min(right, -half - 7), -half - 8) : right < -half - 2 ? line.at(half + 1, -half - 9) : line.entry;
 }
 
+/** Which way the entrance is from where somebody looks, and how far: coming down the hill, the right side of a lift is on their left. */
+export function wayText(line: LiftLine, me: Glider): string {
+  const to = wayIn(line, me);
+  const off = turned(Math.atan2(to.x - me.x, to.z - me.z), me.heading);
+  const far = Math.max(5, Math.round(distance(line.entry, me) / 5) * 5);
+  const text = `Lift entrance, ${far} m`;
+  return Math.abs(off) < 0.3 ? `↑ ${text}` : Math.abs(off) > 2.4 ? `↓ ${text} behind you` : off > 0 ? `← ${text}` : `${text} →`;
+}
+
 /** Where to ski next from the top of a lift to a slope: out to the right, never uphill and never through the station. To the other side it goes below the chairs, where they hang high up. */
 export function wayOut(line: LiftLine, me: Point, to: Point): Point {
   const { size: { half }, plan: { length } } = line;

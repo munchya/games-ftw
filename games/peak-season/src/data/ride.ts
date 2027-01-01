@@ -11,6 +11,8 @@ export const RIDE = {
   push: { force: 7, until: 12, faster: 18, gentle: 2 },
   /** Uphill, pushing gets slower with every bit of climb, and at `steepest` meters for each meter nobody gets ahead by it. Whoever comes to less than `stall` there turns around, this many radians per second. */
   uphill: { steepest: 0.15, stall: 1.5, turn: 1.8 },
+  /** Skating uphill with both poles, as in biathlon. It looks like that from `from` meters up for each meter on. On gentle hills they make up to `slow + quick` meters per second, less the steeper it gets, and nothing at `steepest`: that is only climbed at an angle. One push takes `beat` seconds, and whoever stops there stands for `rest` seconds until the tips swing down, or for as long as they like once they have climbed. */
+  climb: { from: 0.05, slow: 1.8, quick: 5.2, fade: 6, steepest: 0.8, beat: 1.05, rest: 6 },
   /** Radians per second at walking pace, and how much less at 30 m/s. */
   turn: { slow: 2.1, fast: 1.15 },
   /** Seconds until the skis are fully on their edges. */

@@ -417,7 +417,7 @@ export function booth(type: LiftType): { solid: Geometry; glass: Geometry } {
   return { solid: crafted(...parts), glass: crafted(...sides.flatMap(s => [box(w * 2, h - sill, 0.015, 0, top, s * d, smoke), box(0.015, h - sill, d * 2, s * w, top, 0, smoke)])) };
 }
 
-/** What lies and stands on the snow where people get on: a carpet with marked lanes, ropes that lead in from the right, and signs. y = 0 is the snow. */
+/** What lies and stands on the snow where people get on: a carpet with marked lanes, and a rope that keeps them out of the way of the chairs. y = 0 is the snow. */
 export function entrance(type: LiftType): Geometry {
   const { half, seats, wide: gap } = REAL_LIFTS[type];
   const cabins = type === 'gondola';
@@ -444,13 +444,7 @@ export function entrance(type: LiftType): Geometry {
   // The band on the left keeps them out of the way of chairs that come around the wheel.
   const edge = -half + wide / 2;
   const left: Flat[] = [[edge + 0.5, -4.4], [edge + 0.9, -7.2], [edge + 0.2, -10]];
-  const right: Flat[] = [[x - wide / 2 - 2.2, 6.4], [x - wide / 2 - 4.4, 5.6]];
-  for (const line of [left, right]) line.forEach((p, i) => parts.push(...post(...p), ...(i ? band(line[i - 1], p) : [])));
-  // A round blue sign with a white arrow toward the lift, for whoever comes from behind, and one from the right.
-  for (const [sx, sz, turn] of [[x - wide / 2 - 1.9, -1.2, Math.PI], [x - wide / 2 - 2.6, 4.6, Math.PI * 1.5]]) {
-    const arrow: Flat[] = [[-0.28, 0], [-0.02, 0.24], [-0.02, 0.09], [0.26, 0.09], [0.26, -0.09], [-0.02, -0.09], [-0.02, -0.24]];
-    parts.push(...[disc(0.45, 0.035, [0, 0, 0], white, 'z', 36), disc(0.415, 0.045, [0, 0, 0], blue, 'z', 36), plate([...arrow].reverse(), 0.055, white, { soft: 0 })].map(p => p.rotateY(turn).translate(sx, 2.1, sz)), bone([sx, -0.6, sz], [sx, 2.5, sz], 0.032, 0.032, galvanized, 10));
-  }
+  left.forEach((p, i) => parts.push(...post(...p), ...(i ? band(left[i - 1], p) : [])));
   return crafted(...parts);
 }
 

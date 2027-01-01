@@ -23,6 +23,8 @@ export interface Stance {
   poling?: number;
   /** Which part of the push it is, which push, how deep the crouch before it is, and where the pole tips are ahead of the feet. */
   push?: { phase: number; count: number; wind: number; tips: number };
+  /** Skating up a hill: how wide the tips are apart, 0 to 1, and how steep it is, as an angle. */
+  climb?: { wide: number; steep: number };
   /** A clock for small movements. */
   time?: number;
   /** 0 to 1: arms and legs thrown about in a fall, and how far that fall is. */
@@ -33,6 +35,8 @@ export interface Stance {
   /** 0 to 1: a hand on the ski or the edge of the board, sitting on a chairlift, and both arms up on the podium, without skis and poles. */
   grab?: number;
   sit?: number;
+  /** Skis of somebody on a chair that still touch the snow: how far it lifts the feet, and how it tips the skis up, as an angle. */
+  rest?: { lift: number; pitch: number };
   cheer?: number;
   /** How much the snow rises toward their left, in meters for each meter: across a hill one side is higher. */
   bank?: number;
@@ -116,7 +120,8 @@ export function within(p: Vec, from: Vec, far: number): Vec {
 /** Where all joints are for a stance. They face +z and stand on 0. */
 export const solve = (stance: Stance): Joints => (stance.gear === 'nordic' ? nordicPose(stance) : slopePose(stance));
 
-function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost, grab = 0, sit = 0, cheer = 0, carve, bank = 0 }: Stance): Joints {
+function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, poling = 0, push, flail = 0, fall = 0, legs, lost, grab = 0, sit = 0, rest, cheer = 0, carve, bank = 0, climb }: Stance): Joints {
+  const vee = (climb?.wide ?? 0) * poling;
   const { phase, count, wind, tips } = push ?? { phase: 2, count: 0, wind: 0, tips: 0 };
   // Up on the toes with the arms in front, then folded over the poles.
   low += (0.12 + stroke * 0.5 + wind * 0.45 - low) * poling;
@@ -157,7 +162,10 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
     const foot = vec(s * apart, 0, -s * lean * 0.14);
     foot.y = raised(rolled + wedged(s)) + hop * 0.12;
     foot.z -= hop * 0.24;
-    if (sit) foot.lerp(vec(s * 0.13, 0.05 + Math.sin(time * 1.3 + s) * 0.015, 0.36), sit);
+    if (sit) foot.lerp(vec(s * 0.13, 0.05 + Math.sin(time * 1.3 + s) * 0.015 * (rest?.lift ? 0 : 1), 0.36), sit);
+    // The tails must not cross.
+    foot.x += s * vee * 0.16;
+    foot.z += vee * 0.05;
     if (s === kicker) foot.add(vec(s * 0.24 * skate, 0.09 * skate * Math.min(1, phase), -0.26 * skate));
     foot.add(swung);
     foot.y += bank * foot.x;
@@ -166,6 +174,8 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
   const hip = vec(carve ? -carve.hips : -sin * high * 0.86, 0.1 + (carve ? Math.cos(carve.flex * MOST) : cos) * high, 0).addScaledVector(front, (onBoard ? -0.09 - low * 0.15 : -0.12 - low * 0.18) + hop * 0.12);
   hip.x -= kicker * skate * 0.07;
   if (sit) hip.lerp(vec(0, 0.55, -0.1), sit);
+  // They stand upright on the hill, not at a right angle to it.
+  if (climb) hip.z += Math.sin(climb.steep) * 0.62 * poling;
   // The upper body stays more upright than the legs, and looks downhill. Folding forward is shared: the hips tip a part of it, and the back rounds for the rest.
   const upright = (1 - cheer * 0.95) * (1 - sit * 0.9);
   const bend = (0.42 + low * 0.74 - air * 0.12 + fold + grab * 0.3) * upright;
@@ -173,7 +183,7 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
   const curl = Math.min(1, Math.max(0, ((onBoard ? 0.2 : 0.24) + low * (onBoard ? 0.5 : 0.54) - air * 0.1 + fold * 0.3 + grab * 0.3) * upright + sit * 0.15));
   const facing = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), carve ? lean - carve.upright : lean * 0.42).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin + (carve ? carve.counter * (onBoard ? 0.4 : 1) : lean * 0.22)));
   const tipped = (angle: number) => facing.clone().multiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, angle));
-  const body = tipped(tip);
+  const body = tipped(tip + (climb?.steep ?? 0) * 0.75 * poling);
   const on = (x: number, y: number, z: number) => onBack({ hip, body, curl }, x, y, z);
   /** Hands are held out from the shoulders. */
   const held = tipped(bend);
@@ -184,7 +194,7 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
   [-1, 1].forEach((s, i) => {
     const foot = feet[i];
     const edge = new THREE.Quaternion().setFromAxisAngle(vec(0, 0, 1), rolled + (onBoard ? 0 : wedged(s)));
-    const yaw = new THREE.Quaternion().setFromAxisAngle(UP, onBoard ? Math.PI / 2 - s * 0.16 : -s * wedge * 0.3 + (s === kicker ? s * skate * 0.42 : 0));
+    const yaw = new THREE.Quaternion().setFromAxisAngle(UP, onBoard ? Math.PI / 2 - s * 0.16 : -s * wedge * 0.3 + s * vee * 0.42 + (s === kicker ? s * skate * 0.42 * (1 - vee * 0.7) : 0));
     const stand = edge.clone().multiply(yaw);
     if (hop > 0) stand.multiply(new THREE.Quaternion().setFromAxisAngle(vec(1, 0, 0), hop * 0.13));
     if (legs) {
@@ -196,6 +206,10 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
     if (flail > 0 && !onBoard) {
       foot.add(vec(s * (0.08 * flail + wild(1) * 0.08), Math.abs(wild(2)) * 0.13, wild(3) * 0.2));
       stand.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(wild(4) * 0.35, wild(5) * 0.5, wild(6) * 0.3)));
+    }
+    if (sit && rest) {
+      foot.y += (rest.lift + Math.tan(rest.pitch) * (foot.z - 0.36)) * sit;
+      stand.premultiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, -rest.pitch * sit));
     }
     const ankle = vec(0, 0.32, onBoard ? 0.01 : 0.03).applyQuaternion(stand).add(foot);
     // Sideways on a board, the front foot belongs to the other side of the body.
@@ -273,7 +287,8 @@ function slopePose({ gear, low, lean, wedge = 0, air = 0, time = 0, stroke = 0, 
   });
   if (onBoard) {
     const [a, b] = feet;
-    const flat = legs ? tilt.clone().slerp(legs.turn, legs.set) : tilt;
+    const flat = legs ? tilt.clone().slerp(legs.turn, legs.set) : tilt.clone();
+    if (sit && rest) flat.premultiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, -rest.pitch * sit));
     j.board = { at: a.clone().add(b).multiplyScalar(0.5).add(vec(0, -0.02, 0).applyQuaternion(flat)), turn: flat };
   }
   // The eyes stay on the way down, so the neck bends back when the shoulders point to the ground.

@@ -39,3 +39,25 @@ export const numberSign = (n: number): THREE.Mesh | null => sign(0.62, 0.46, () 
   c.fillRect(5, 5, 118, 86);
   write(c, String(n), 64, 52, 78, 104, '#14161a', 'bold');
 }));
+
+const ROOM = { wide: 5.6, tall: 0.82 };
+/** Over the way to a lift. */
+export const entranceSign = (): THREE.Mesh | null => sign(ROOM.wide, ROOM.tall, () => paper('entrance', 1024, 150, c => {
+  write(c, 'LIFT ENTRANCE', 512, 80, 118, 700, '#ffffff', 'bold');
+  // An arrow down on each side: through here.
+  c.fillStyle = '#ffd23a';
+  for (const x of [90, 934]) {
+    c.beginPath();
+    for (const [dx, dy] of [[-18, 18], [18, 18], [18, 76], [50, 76], [0, 134], [-50, 76], [-18, 76]]) c.lineTo(x + dx, dy);
+    c.fill();
+  }
+}));
+/** Where nobody gets on: which way to go instead. */
+export const otherSideSign = (way: 'left' | 'right'): THREE.Mesh | null => sign(1.44, 0.4, () => paper(`other ${way}`, 360, 100, c => {
+  const left = way === 'left';
+  write(c, 'Get on over there', left ? 205 : 155, 52, 46, 250, '#ffffff', 'bold');
+  c.fillStyle = '#ffd23a';
+  c.beginPath();
+  for (const [x, y] of [[12, 50], [44, 22], [44, 40], [68, 40], [68, 60], [44, 60], [44, 78]]) c.lineTo(left ? x : 360 - x, y);
+  c.fill();
+}));

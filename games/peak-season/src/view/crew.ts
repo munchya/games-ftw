@@ -62,7 +62,7 @@ export abstract class CrewView {
   }
 
   /** On a lift, `done` meters from where they got on. Null inside a cabin on the map, or where there is no seat left. */
-  protected seated(lift: LiftState, done: number, down: boolean, lifts: LiftViews, taken: Map<string, number>): { root: THREE.Matrix4; sits: boolean; rest: Pick<Stance, 'sit' | 'lost'> } | null {
+  protected seated(lift: LiftState, done: number, down: boolean, lifts: LiftViews, taken: Map<string, number>): { root: THREE.Matrix4; sits: boolean; rest: Pick<Stance, 'sit' | 'lost' | 'rest'> } | null {
     const { close } = this;
     const model = lifts.models.get(lift.id);
     const clock = close ? glide(close, lift) : lift.clock;
@@ -72,8 +72,8 @@ export abstract class CrewView {
     if (!seat || (lift.type === 'gondola' && !close) || (close && seat.full)) return null;
     const at = { x: seat.at.x / SCALE, z: seat.at.z / SCALE };
     const root = close
-      ? aboard(seat, this.terrain.height(at.x, at.z), Math.atan2(lift.rise, lift.length))
+      ? aboard(seat, seat.floor ?? this.terrain.height(at.x, at.z) + 0.1, Math.atan2(lift.rise, lift.length))
       : new THREE.Matrix4().compose(seat.at, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, seat.turn, seat.sway, 'YXZ')), new THREE.Vector3().setScalar(MAP * Math.min(this.size, seat.sits ? seat.size : this.size)));
-    return { root, sits: seat.sits, rest: { sit: seat.sit ?? 0, ...(seat.inside ? { lost: [true, true] } : {}) } };
+    return { root, sits: seat.sits, rest: { sit: seat.sit ?? 0, rest: seat.rest, ...(seat.inside ? { lost: [true, true] } : {}) } };
   }
 }

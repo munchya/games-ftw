@@ -20,9 +20,9 @@ export const REAL_LIFTS: Record<LiftType, {
   slow: number;
 }> = {
   button: { half: 1.3, drop: 0, high: 3.9, tower: 9.5, gap: 16, seats: 1, wide: 0, slow: 1 },
-  chair: { half: 2.7, drop: 2.85, high: 3.35, tower: 14, gap: 22, seats: 3, wide: 0.68, slow: 1 },
-  fast: { half: 3.2, drop: 2.85, high: 3.35, tower: 14, gap: 27, seats: 4, wide: 0.68, slow: 0.35 },
-  gondola: { half: 3.1, drop: 3.25, high: 3.5, tower: 14, gap: 60, seats: 6, wide: 0.6, slow: 0.25 },
+  chair: { half: 2.7, drop: 2.85, high: 3.65, tower: 14, gap: 22, seats: 3, wide: 0.68, slow: 1 },
+  fast: { half: 3.2, drop: 2.85, high: 3.65, tower: 14, gap: 27, seats: 4, wide: 0.68, slow: 0.35 },
+  gondola: { half: 3.1, drop: 3.25, high: 3.62, tower: 14, gap: 60, seats: 6, wide: 0.6, slow: 0.25 },
 };
 /** Meters from the middle of a station: where people get on and off. Then where the cable leaves it, and where it has reached the height of the towers. */
 const LOAD = 3;
@@ -31,7 +31,7 @@ const leaves = (slow: number): { inside: number; risen: number } => (slow === 1 
 /** Meters in which chairs are slowed down. */
 const SLOWING = 40;
 /** Meters to the right of the cable, and along it, in which someone on skis gets on, and how fast they may be for that. */
-export const ENTRY = { right: 8, left: 1.3, behind: 7, ahead: 4.5, speed: 12 };
+export const ENTRY = { right: 9, left: 1.3, behind: 7.5, ahead: 7, speed: 13 };
 
 /** A place on the cable: where, which way it goes there as an angle, and how far it is from being in a station, 0 to 1. */
 export interface OnCable extends Point {
@@ -128,7 +128,8 @@ export class LiftLine {
     const part = (z - a.z) / (b.z - a.z || 1);
     // It hangs down a bit between two towers.
     const sag = i === 1 || i === knots.length - 1 ? 0 : Math.min(1.6, (b.z - a.z) * 0.012);
-    return a.y + (b.y - a.y) * part - sag * 4 * part * (1 - part);
+    // Where the hill rises faster than the cable, it is led over it.
+    return Math.max(a.y + (b.y - a.y) * part - sag * 4 * part * (1 - part), this.ground(spot) + high);
   }
 
   /** The cable after `done` meters from the bottom, or with `down` from the top. */
@@ -161,6 +162,16 @@ export class LiftLine {
   /** Where the way in begins, to the right of the lift. */
   get entry(): Point {
     return this.at(this.size.half + 3.4, -3);
+  }
+
+  /** The two ways in, marked on the snow: from the slope above, past the right side of the station, and from the other side around its back. Each ends where the chair comes. */
+  get lanes(): Point[][] {
+    const { half } = this.size;
+    const on = this.where(this.boarding).right;
+    return [
+      [[half + 11, 30], [half + 8.5, 20], [half + 6.5, 11], [half + 5.6, 4], [half + 4, -2.5], [on + 1, -5.2], [on, -3.4]],
+      [[-half - 9, -3], [-half - 6.5, -10.5], [-half, -14.5], [on - 2, -13.5], [on, -9], [on, -3.4]],
+    ].map(way => way.map(([right, up]) => this.at(right, up)));
   }
 
   /** Whether someone on skis who is here gets on: beside the cable or just behind it, on the right. */

@@ -6,6 +6,7 @@ import type { LiftState } from '../sim/resort';
 import type { Point, Terrain } from '../sim/terrain';
 import { isClose } from './closeup';
 import { BESIDE, CARRIERS, FAR_CARRIERS, GATES, HUT, REACH, SEAT, SEATS, SHARED, STATIONS, TOWERS, WHEEL } from './liftparts';
+import type { Snow } from './liftway';
 import { RealLift, realShapes, type Seat } from './reallift';
 import { mark } from './solids';
 import { bone, dispose, FAR, merged, SCALE, stillToy, toy } from './world';
@@ -218,6 +219,11 @@ export class LiftViews {
       this.models.set(lift.id, model);
       this.group.add(model.group);
     }
+  }
+
+  /** Marks the ways to all lifts on the snow as it lies now. */
+  lay(snow: Snow): void {
+    for (const { real } of this.models.values()) real?.lay(snow);
   }
 
   /** `clockOf` tells how far each lift has turned. */

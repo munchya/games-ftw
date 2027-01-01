@@ -82,11 +82,11 @@ const PUFF_LIFE = 0.55;
 
 /** Units to a meter for people close by, who are a little larger than in real life. */
 export const LIFE = SCALE * 1.18;
-/** Puts someone with joints onto a lift: on their seat, or standing in the snow on a tow lift, where `floor` is the height of the ground and `steep` how much it climbs. */
+/** Puts someone with joints onto a lift: on their seat, or standing in the snow on a tow lift, where `floor` is the height of the snow and `steep` how much it climbs. */
 export const aboard = (seat: { at: THREE.Vector3; turn: number; sway: number; sits: boolean; sit?: number }, floor: number, steep: number, sit = seat.sit ?? (seat.sits ? 1 : 0)): THREE.Matrix4 =>
   new THREE.Matrix4().compose(
     // Somebody who is just getting on is between the two.
-    seat.at.clone().setY((seat.at.y - 0.42 * LIFE) * sit + (floor + 0.1) * SCALE * (1 - sit)),
+    seat.at.clone().setY((seat.at.y - 0.42 * LIFE) * sit + floor * SCALE * (1 - sit)),
     new THREE.Quaternion().setFromEuler(new THREE.Euler(-steep * (1 - sit), seat.turn, seat.sway, 'YXZ')),
     new THREE.Vector3().setScalar(LIFE),
   );
@@ -288,9 +288,9 @@ export class SkierViews {
       if (close && (seat || guest.doing === 'queuing') && Math.hypot(position.x / SCALE - close.at.x, position.z / SCALE - close.at.z) < JOINTED) {
         // The same body and size as the player has.
         const place = seat ?? { at: position, turn: angle, sway: 0, sits: false };
-        const floor = terrain.height(position.x / SCALE, position.z / SCALE);
+        const floor = seat?.floor ?? (edge && edge.kind === 'ride' ? lifts.models.get(edge.lift.id)?.real?.floor({ x: position.x / SCALE, z: position.z / SCALE }) : null) ?? terrain.height(position.x / SCALE, position.z / SCALE) + ABOVE.close;
         const steep = seat && riding ? Math.atan2(riding.lift.rise, riding.lift.length) : 0;
-        close.riders.add(aboard(place, floor, steep), { gear: board ? 'board' : 'skis', low: 0.05, lean: 0, time: close.clock + guest.lane * 9, sit: seat?.sit ?? 0, ...(seat?.inside ? { lost: [true, true] } : {}) }, dress(guest));
+        close.riders.add(aboard(place, floor, steep), { gear: board ? 'board' : 'skis', low: 0.05, lean: 0, time: close.clock + guest.lane * 9, sit: seat?.sit ?? 0, rest: seat?.rest, ...(seat?.inside ? { lost: [true, true] } : {}) }, dress(guest));
         if (famous(guest)) this.fame.star(place.at, guest.id, (seat?.sits ? 1.7 : 2.5) * LIFE, 0.25 * LIFE);
         continue;
       }

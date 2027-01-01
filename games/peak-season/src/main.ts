@@ -68,12 +68,12 @@ import { dispose, nightGlow, SCALE } from './view/world';
 import { cap } from './view/grain';
 import { loadBranches } from './view/trees';
 import { Arena } from './sim/runout';
-import { finished, Ride, rideWorld, startOf } from './sim/ride';
+import { finished, type Input, Ride, rideWorld, startOf } from './sim/ride';
 import { LoadingScreen, Settling } from './ui/loading';
 import { slopePic } from './ui/pics';
 import { place, RidePanel } from './ui/ride';
 import { Roam } from './sim/roam';
-import { GlideIn, liftPace, pilot, wayIn, wayOut } from './sim/boarding';
+import { GlideIn, liftPace, pilot, wayIn, wayOut, wayText } from './sim/boarding';
 import type { LiftLine } from './sim/liftline';
 import { Swing } from './view/swing';
 import { CourseView } from './view/course';
@@ -111,6 +111,8 @@ const newSeed = () => Math.floor(Math.random() * 2 ** 32);
 
 /** Meters from the end of a slope to a lift that is worth taking, and from the top of a lift to a slope. */
 const NEAR_LIFT = 350;
+/** Meters to the entrance of a lift from which on the way there is told. */
+const SHOWN = 70;
 /** Seconds from the finish to the podium: at least, and at most if the skier is still moving. */
 const CEREMONY = { least: 5, most: 9 };
 /** Meters behind the finish of a trail where racers come to a stop, and how hard they brake for it, in meters per second squared. */
@@ -412,9 +414,10 @@ class Session {
     const arena = course?.runout ? new Arena(course.path, course.runout) : null;
     const fenced = arena?.into(plain) ?? plain;
     const world = hill ? { ...fenced, ramp: (p: Point) => Math.max(plain.ramp(p), hill(p)) } : fenced;
+    this.lifts.lay(p => snowAt(plain.surface(p)));
     const blocked = (p: Point) => plain.obstacle(p) !== null;
     const [from, toward, at] = course ? [...gridOf(course), course.start] as const : trail ? setOff(slope.path, blocked) : [...startOf(slope, blocked), 0] as const;
-    const ride = new Ride(world, from, toward, skis ?? (trail ? STRIDE.skis : { turn: 1, drag: 1, edging: 1, carves: gear !== 'sledge', relaxed: true }));
+    const ride = new Ride(world, from, toward, skis ?? (trail ? STRIDE.skis : { turn: 1, drag: 1, edging: 1, carves: gear !== 'sledge', relaxed: true, climbs: gear === 'skis' }));
     const strider = trail ? new Strider(ride, course?.path ?? slope.path, at) : null;
     view.strider = strider;
     let contest: Contest | null = null;
@@ -563,7 +566,7 @@ class Session {
 
   private rise(up: Up, seconds: number, dark: number): void {
     const { resort, loop, stage } = this;
-    const { ride, panel, view, close, gear, swing } = this.riding!;
+    const { panel, view, close, gear, swing } = this.riding!;
     const { terrain } = resort;
     const lift = resort.lifts.find(l => l.id === up.lift);
     const model = this.lifts.models.get(up.lift);
@@ -602,12 +605,11 @@ class Session {
     close.at = at;
     this.mountain.surround(at);
     const sit = seat.sit ?? 0;
-    // Groomed snow lies a bit higher than the ground.
-    const floor = terrain.height(at.x, at.z) + snowAt(ride.world.surface(at)) - 0.1;
+    const floor = real.floor(at);
     const [dx, dz] = [Math.sin(turn), Math.cos(turn)];
     const steep = Math.atan2(terrain.height(at.x + dx, at.z + dz) - terrain.height(at.x - dx, at.z - dz), 2);
     const cabin = lift.type === 'gondola';
-    const stance: Stance = { gear: gear === 'board' ? 'board' : 'skis', low: 0.05 + Math.sin(sit * Math.PI) * 0.4, lean: 0, time: close.clock, sit, ...(seat.inside && sit > 0.4 ? { lost: [true, true] } : {}) };
+    const stance: Stance = { gear: gear === 'board' ? 'board' : 'skis', low: 0.05 + Math.sin(sit * Math.PI) * 0.4, lean: 0, time: close.clock, sit, rest: seat.rest, ...(seat.inside && sit > 0.4 ? { lost: [true, true] } : {}) };
     const matrix = aboard({ ...seat, turn }, floor, steep);
     const middle = new Vector3().setFromMatrixPosition(matrix);
     middle.y += (1.1 - 0.5 * sit) * SCALE;
@@ -664,11 +666,11 @@ class Session {
   }
 
   /** What the skier does by itself while no key is pressed: to the lift after a run, and from the lift to the slope. */
-  private guide(input: { steer: number; tuck: boolean; brake: boolean; jump: boolean }, seconds: number): void {
+  private guide(input: Input, seconds: number): void {
     const riding = this.riding!;
     const { ride, panel, gear } = riding;
     riding.rest = Math.max(0, riding.rest - seconds);
-    const busy = input.steer !== 0 || input.brake || input.jump || (input.tuck && panel.hasKeys);
+    const busy = input.steer !== 0 || input.brake || input.jump || input.climb || (input.tuck && panel.hasKeys);
     riding.idle = busy ? 0 : riding.idle + seconds;
     const blocked = (p: Point) => ride.world.obstacle(p) !== null;
     const { away } = riding;
@@ -696,15 +698,22 @@ class Session {
       return;
     }
     const lifts = this.liftsFor(gear);
+    /** The closest lift, whose way in is shown. */
+    let close: { line: LiftLine; far: number } | null = null;
     for (const lift of lifts) {
       const line = this.lifts.models.get(lift.id)?.real?.line;
       if (!line) continue;
       const far = distance(line.entry, ride);
-      panel.tag(lift.name, 0x1f62c9, far < 90 || lift.id === riding.to ? this.stage.toScreen(this.world(line.entry, 3.4)) : null);
+      if (far < SHOWN && far < (close?.far ?? Infinity)) close = { line, far };
+      panel.tag(`${lift.name}: get on here`, 0x1f62c9, far < 90 || lift.id === riding.to ? this.stage.toScreen(this.world(line.entry, 5.4)) : null);
       if (riding.rest <= 0 && !ride.air && ride.fallen <= 0 && line.takes(ride)) return this.board(lift, true);
     }
     const line = lifts.some(l => l.id === riding.to) ? this.lifts.models.get(riding.to!)?.real?.line : null;
-    if (riding.to === null) return;
+    if (riding.to === null) {
+      // Whoever still has the speed of a run is not looking for a lift.
+      if (!panel.showsCard) panel.hint(panel.climbing(ride, close && ride.speed < 14 ? wayText(close.line, ride) : ''));
+      return;
+    }
     riding.stuck = ride.speed < 0.8 ? riding.stuck + seconds : 0;
     // Whoever stands still, or whose lift has stopped, reads how the run was and chooses.
     if (!line || riding.stuck > 2.5) {
@@ -716,8 +725,8 @@ class Session {
       if (slope) panel.offer(this.ways(slope));
       return;
     }
-    panel.hint(riding.idle > 0.6 ? 'On to the lift' : 'Ski to the right side of the lift');
-    if (riding.idle > 0.6) Object.assign(input, pilot(ride, wayIn(line, ride), 5, blocked), { tuck: false });
+    panel.hint(riding.idle > 0.6 ? 'On to the lift' : panel.climbing(ride, wayText(line, ride)));
+    if (riding.idle > 0.6) Object.assign(input, pilot(ride, wayIn(line, ride), 5, blocked), { tuck: false, climb: true });
   }
 
   /** The towers and stations of the lifts. */
@@ -789,6 +798,14 @@ class Session {
       const other = riding.roam.step(resort.slopes, riding.slope, ride, seconds);
       if (other) this.cross(other);
     }
+    // Whoever climbs back up after a run skis that slope once more.
+    const again = !contest && !strider && riding.done && ride.climbing ? resort.slopes.find(s => s.id === riding.slope) : null;
+    if (again && closest(again.path, ride).at < again.length - RIDE.finish - 60) {
+      this.cross(again);
+      ride.time = ride.top = ride.falls = riding.falls = 0;
+      Object.assign(riding, { to: null, stuck: 0 });
+    }
+    const stroke = ride.climbing?.count ?? 0;
     const slope = resort.runOf(riding.slope);
     const input = panel.input(seconds);
     if (!contest && !strider) {
@@ -874,6 +891,7 @@ class Session {
       contest?.race.step(ride, seconds / steps);
       if (contest && !contest.race.done) contest.film.note(ride, contest.race.time);
     }
+    if (ride.climbing && ride.climbing.count !== stroke) sound.cue('pole');
     if (contest && !waiting) contest.clock += seconds;
     if (strider && strider.bumps > riding.bumps) {
       riding.bumps = strider.bumps;

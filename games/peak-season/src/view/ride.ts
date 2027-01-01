@@ -143,6 +143,9 @@ export class RideView {
   /** How far the arms are in the pose for pushing, and how far back they are. */
   private poling = 0;
   private stroke = 0;
+  /** How much they skate up a hill, 0 to 1, and how wide the tips are apart there. */
+  private up = 0;
+  private tipsOut = 0;
   /** Where the pole tips stick in the snow, in body lengths ahead of the feet, and in which push. */
   private tips = 0;
   private planted = 0;
@@ -209,8 +212,10 @@ export class RideView {
     this.yaw += ((ride.braking && !nordic ? this.side * 1.05 : 0) - this.yaw) * near(9);
     this.low += ((nordic ? (ride.tucked ? 1 : ride.braking ? 0.2 : 0) : ride.tucked ? 1 : ride.braking ? 0.42 : 0.16 + Math.abs(ride.edge) * 0.2 + ride.ground.bumps * 0.15) - this.low) * near(7);
     this.air += ((ride.air && ride.y - terrain.height(x, z) - ride.ramp > 0.35 ? 1 : 0) - this.air) * near(8);
-    this.poling += ((ride.poles === null || ride.air || ride.fallen > 0 ? 0 : 1) - this.poling) * near(ride.poles?.count === 0 ? 60 : 9);
-    const { poles } = ride;
+    this.poling += (((ride.poles ?? ride.climbing) === null || ride.air || ride.fallen > 0 ? 0 : 1) - this.poling) * near(ride.poles?.count === 0 ? 60 : 9);
+    const poles = ride.poles ?? ride.climbing;
+    this.up += ((ride.climbing ? 1 : 0) - this.up) * near(6);
+    this.tipsOut += (Math.min(1, 0.3 + Math.max(0, ride.climb) * 1.9) - this.tipsOut) * near(5);
     const { phase } = poles ?? { phase: 2 };
     // A quick pull, and an even swing back to the front.
     this.stroke += ((phase < 1 ? 1 - (1 - phase) ** 1.7 : (1 + Math.cos(Math.min(1, phase - 1) * Math.PI)) / 2) - this.stroke) * near(40);
@@ -241,7 +246,7 @@ export class RideView {
     const sledge = this.gear === 'sledge';
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, sledge ? carve.lean * 0.4 : 0, 'YXZ'));
     const spot = new THREE.Vector3(x, y, z);
-    let stance: Stance = { gear: this.gear === 'board' ? 'board' : 'skis', low: this.low, lean: carve.lean, carve, bank: this.bank, air: this.air, time: ride.time, stroke: this.stroke, poling: this.poling < 0.02 ? 0 : this.poling, push: { phase, count: poles?.count ?? 0, wind: poles?.wind ?? 0, tips: this.tips } };
+    let stance: Stance = { gear: this.gear === 'board' ? 'board' : 'skis', low: this.low, lean: carve.lean, carve, bank: this.bank, air: this.air, time: ride.time, stroke: this.stroke, poling: this.poling < 0.02 ? 0 : this.poling, push: { phase, count: poles?.count ?? 0, wind: poles?.wind ?? 0, tips: this.tips }, ...(this.up > 0.02 ? { climb: { wide: this.up * this.tipsOut, steep: this.up * Math.max(0, -this.pitch) } } : {}) };
     if (nordic) stance = this.stride(ride, carve.lean, seconds, lift);
     if (ride.fallen > 0) {
       const { crash } = ride;

@@ -65,6 +65,8 @@ The game has its own guide for new players: **New here?** on the start screen, a
 - **Carving:** tap ← or → to slide the skis around, hold it on groomed snow to carve: the edges bite, you lean deep and
   gain speed, the more the deeper the turn. A bar above the speed shows the strain. When it turns red, let go or change sides, or the edges slip and you fall. In races it fills quickly; when you just ski, a normal turn never fills it.
 - **Uphill** you lose speed, the more the steeper it is. Pushing helps on gentle climbs only; from 15% on your speed carries you up, and when it is used up you turn back down.
+  On skis, hold ↑ to climb any slope with your poles, skating as in biathlon: about 10 km/h on a red slope, slower the steeper it is. Let go to rest. What is too steep to go straight up is climbed at an angle.
+- **Lifts** have a marked way in: blue arrows on the snow and a gate that says “Lift entrance”. Close by, an arrow at the bottom of the screen says which way to go.
 - A small map in the corner turns with you while you ski, so up is always down the slope. A yellow arrow shows the next turn and how far it is, two smaller ones what follows. In a race the map shows the
   line and the next gates; on a free run it is an overview of the slopes around, the lifts, the woods and the village. Leave the slope and the arrow points to the closest one below you. Once you ski on another slope, that is your run.
 - In **Ski & race** you choose your race suit, your helmet and your skis, and see your skier turn around in them.
