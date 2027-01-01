@@ -69,7 +69,7 @@ export interface Pair {
 /** Where a slope is closed on one side. */
 export type Closure = Pick<Accident, 'at' | 'side'>;
 /** The same for anything on a slope; at the `edge` it is hardly in the way. */
-export type Spot = Closure & { edge?: boolean };
+export type Spot = Closure & { edge?: boolean; /** How much others are out of its way, 0 to 1. All of it if missing. */ much?: number };
 /** A spot on a slope from which somebody skied on. */
 export type Left = Spot & { slope: number };
 
@@ -85,7 +85,7 @@ const near = (past: number): number => smooth((past + CLOSURE.before) / (CLOSURE
 /** Where someone skis who wanted to be `side` meters from the middle: everybody squeezes past on the open side, in the same order. */
 export function keepClear(closures: readonly Spot[], at: number, side: number, width: number): number {
   for (const c of closures) {
-    const much = near(at - c.at);
+    const much = near(at - c.at) * (c.much ?? 1);
     if (much === 0) continue;
     const half = Math.max(width / 2, Math.abs(side));
     // Seen so that the closed side is the positive one.

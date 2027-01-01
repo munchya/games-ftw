@@ -35,7 +35,8 @@ import { tonight } from './grooming';
 import { type Land, pointsOf, type Work, type Gone, type House } from './land';
 import { liftClash, type LiftPlan, planLift } from './lift';
 import { buildNetwork, closest, type Edge, type Lift, type Network, type Routes, routesWithout, type Slope } from './network';
-import { Patrol } from './patrol';
+import { Patrol, type Spot as Crossing } from './patrol';
+import { School } from './school';
 import { above, type PowderLine, powderLines, slideFrom } from './powder';
 import { lotsAlong, neededFor, type OwnStreet, streetAround, type StreetPlan, withStreets } from './lanes';
 import { goneFrom, type Layout, layoutOf, type Lot, standingOf } from './layout';
@@ -407,6 +408,7 @@ export class Resort {
   private nordicArriving = 0;
   readonly groups: Groups;
   readonly patrol: Patrol;
+  readonly school: School;
   /** How good the place of each building is, by its id. */
   private spots = new Map<number, Spot>();
   /** How many different places are on the street of each building. */
@@ -440,6 +442,7 @@ export class Resort {
     this.tracks = seeded(seed + 1709);
     this.groups = new Groups(this);
     this.patrol = new Patrol(this, seeded(seed + 2203), seeded(seed + 2609));
+    this.school = new School(this, seeded(seed + 3011));
     this.events = new Events(this);
     this.business = new Business(mode);
     this.business.wageLevel = this.mountain.costs;
@@ -1379,6 +1382,13 @@ export class Resort {
     return Math.max(0, this.demand + this.trails.length * TRAIL.parking - WAY_NAMES.reduce((sum, way) => sum + this.rooms[way], 0));
   }
 
+  /** Everything others ski around on a slope. */
+  spotsOn(slope: number): readonly Crossing[] {
+    const classes = this.school.spotsOn(slope);
+    const spots = this.patrol.spotsOn(slope);
+    return classes.length === 0 ? spots : [...spots, ...classes];
+  }
+
   /** How many of the slopes ski patrol can watch, 0 to 1. */
   get patrolled(): number {
     return Math.min(1, this.watchedSlopes / Math.max(1, this.slopes.length));
@@ -1467,6 +1477,7 @@ export class Resort {
     this.board();
     for (const guest of this.guests) this.move(guest);
     this.patrol.step(STEP);
+    this.school.step(STEP);
     this.guests = this.guests.filter(g => g.place >= 0);
     this.countGuests();
     if (++this.steps % BILL_EVERY === 0) this.bill(STEP * BILL_EVERY);
@@ -1474,7 +1485,7 @@ export class Resort {
 
   /** Chairs only move while the lift runs: always by day, and until its last guest is off in the evening. */
   private turnLifts(): void {
-    const busy = this.closing ? new Set(this.guests.flatMap(g => (g.edge && g.edge.kind !== 'ski' && g.doing !== 'walking' ? [g.edge.lift.id] : []))) : null;
+    const busy = this.closing ? new Set(this.guests.flatMap(g => (g.edge && g.edge.kind !== 'ski' && g.doing !== 'walking' ? [g.edge.lift.id] : [])).concat(this.school.lifts)) : null;
     for (const lift of this.lifts) if (!busy || busy.has(lift.id)) lift.broken === null && (lift.clock += STEP * (busy ? NIGHT.hurry.lift : 1));
   }
 
@@ -1518,6 +1529,7 @@ export class Resort {
     this.board();
     for (const guest of this.guests) this.move(guest);
     this.patrol.step(STEP);
+    this.school.step(STEP);
     this.guests = this.guests.filter(g => g.place >= 0);
     this.countGuests();
     return this.guests.length > 0;
@@ -1526,6 +1538,7 @@ export class Resort {
   /** Ski patrol brings down whoever is still up there. */
   fetchEveryone(): void {
     this.patrol.goIn();
+    this.school.goIn();
     for (const lift of this.lifts) lift.queue = [];
     for (const guest of this.guests) if (guest.stays || (!guest.exit && this.wantsMore(guest))) this.sleep(guest);
     this.guests = [];
@@ -2397,6 +2410,7 @@ export class Resort {
       }
     }
     this.patrol.reconnect();
+    this.school.reconnect();
     this.guests = this.guests.filter(g => g.place >= 0);
     this.reroute();
     this.countGuests();

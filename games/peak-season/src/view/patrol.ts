@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { boards, GUESTS } from '../data/guests';
 import { FAVORS } from '../data/patrol';
-import { closest } from '../sim/network';
 import { type Accident, asideOf, type Favor, keepClear, type Left, type Pair, type Spot } from '../sim/patrol';
 import type { Guest, LiftState, Resort, SlopeState } from '../sim/resort';
 import { along } from '../sim/slope';
@@ -11,10 +10,11 @@ import { SKINS } from '../people/looks';
 import { type Joints, onBack, reach, solve } from '../people/pose';
 import { fallPose } from './falls';
 import { dress, outfit } from './fame';
-import { Crowd, FIGURES, MAP, SEAT } from './figures';
+import { CrewView, JOINTED, smooth } from './crew';
+import { MAP, SEAT } from './figures';
 import type { LiftViews } from './lifts';
 import { clothesFor, type Look, type Stance } from './riders';
-import { aboard, type CloseUp, glide, LIFE } from './skiers';
+import { type CloseUp, LIFE } from './skiers';
 import { ABOVE } from './slopes';
 import { mark } from './solids';
 import { ball, bone, box, merged, painted, SCALE, SLOPE_COLORS, soft, toy } from './world';
@@ -23,8 +23,6 @@ const MOST = 80;
 const [RED, WHITE, DARK, YELLOW] = [0xd8202c, 0xf7f9fc, 0x1c2029, 0xf2c200];
 /** On the map trousers and helmet follow from a number. This one gives dark trousers and a white helmet. */
 const DRESS = 31;
-/** Meters within which patrollers have joints, next to the player. */
-const JOINTED = 170;
 /** Meters from side to side in their turns, and for a left and a right one together. */
 const TURN = { map: { wide: 7, long: 120 }, close: { wide: 4.5, long: 46 } };
 
@@ -72,11 +70,6 @@ const MARKERS = {
 /** Seconds of the game in which somebody slides to the edge. */
 const SLIDE = 0.7;
 
-const smooth = (v: number): number => {
-  const f = Math.min(1, Math.max(0, v));
-  return f * f * (3 - 2 * f);
-};
-
 /** From the spot where somebody stopped, back to where they like to ski. */
 export function back(left: Left | null | undefined, slope: { id: number; width: number }, at: number, side: number): number {
   if (!left || left.slope !== slope.id || at < left.at - 15) return side;
@@ -84,13 +77,7 @@ export function back(left: Left | null | undefined, slope: { id: number; width: 
 }
 
 /** Ski patrol on the slopes and lifts, and whoever they help. Drawn by `SkierViews`. */
-export class PatrolView {
-  readonly group = new THREE.Group();
-  /** Where the first of each pair was drawn, for clicking on them. */
-  readonly drawn = new Map<number, THREE.Vector3>();
-  private readonly skiing = new Crowd(FIGURES.ski, MOST);
-  private readonly standing = new Crowd(FIGURES.stand, MOST);
-  private readonly sitting = new Crowd(FIGURES.sit, MOST);
+export class PatrolView extends CrewView {
   private readonly packs = new THREE.InstancedMesh(backpack(), toy, MOST);
   private readonly skis = new THREE.InstancedMesh(crossedSkis(), toy, MOST);
   private readonly empty = new THREE.InstancedMesh(merged(...sled()), toy, MOST);
@@ -106,24 +93,15 @@ export class PatrolView {
   private readonly last = new Map<number, { x: number; z: number; turn: number }>();
   /** The same poses the figures on the map have. */
   private readonly poses = { ski: solve({ gear: 'skis', low: 0.3, lean: 0 }), stand: solve({ gear: 'skis', low: 0, lean: 0 }), sit: solve({ gear: 'skis', low: 0.16, lean: 0, sit: 1 }) };
-  private close: CloseUp | null = null;
-  private size = 1;
 
-  constructor(private readonly terrain: Terrain) {
+  constructor(terrain: Terrain) {
+    super(terrain, MOST);
     for (const mesh of this.things) {
       mesh.frustumCulled = false;
       mesh.count = 0;
     }
     mark(this.packs, 'soft');
-    this.group.add(...[this.skiing, this.standing, this.sitting].flatMap(c => c.meshes), ...this.things);
-  }
-
-  /** Units to a meter of a person, and how many meters of the mountain that is. */
-  private get unit(): number {
-    return this.close ? LIFE : MAP * this.size;
-  }
-  private get large(): number {
-    return this.unit / SCALE;
+    this.group.add(...this.things);
   }
 
   /** `taken` counts who sits on each chair. Whoever is hurt goes into `guests`, for clicking on them. */
@@ -139,7 +117,7 @@ export class PatrolView {
     }
     if (this.came.size > 50) this.came.clear();
     this.drawn.clear();
-    for (const crowd of [this.skiing, this.standing, this.sitting]) crowd.begin(size, close !== null);
+    for (const crowd of this.crowds) crowd.begin(size, close !== null);
     for (const mesh of this.things) mesh.count = 0;
     [this.sticks.geometry, this.tops.geometry] = MARKERS[close ? 'close' : 'map'];
     for (const pair of resort.patrol.pairs) if (pair.doing !== 'in' && !pair.car) this.pair(resort, pair, lifts, taken, guests);
@@ -156,7 +134,7 @@ export class PatrolView {
       const slope = resort.slopes.find(s => s.id === pole.slope);
       if (slope) this.marker(pole, slope, 0);
     }
-    for (const crowd of [this.skiing, this.standing, this.sitting]) crowd.end();
+    for (const crowd of this.crowds) crowd.end();
     for (const mesh of this.things) {
       mesh.visible = mesh.count > 0;
       mesh.instanceMatrix.needsUpdate = true;
@@ -166,24 +144,6 @@ export class PatrolView {
 
   private put(mesh: THREE.InstancedMesh, matrix: THREE.Matrix4): void {
     if (mesh.count < MOST) mesh.setMatrixAt(mesh.count++, matrix);
-  }
-
-  /** Nobody crosses a slope while there is a race on it. */
-  private away(x: number, z: number): boolean {
-    const { close } = this;
-    return close?.alone === true && close.slope !== null && closest(close.slope.path, { x, z }).away < close.slope.width / 2 + 5;
-  }
-
-  private ground(x: number, z: number): number {
-    return this.terrain.height(x, z) + (this.close ? ABOVE.close : 1.8);
-  }
-
-  /** Stands on the snow, facing `angle`, and tipped as the ground is. */
-  private stand(x: number, z: number, angle: number, roll = 0, tipped = true): THREE.Matrix4 {
-    const { terrain } = this;
-    const [dx, dz] = [Math.sin(angle) * 4, Math.cos(angle) * 4];
-    const pitch = tipped ? Math.atan2(terrain.height(x - dx, z - dz) - terrain.height(x + dx, z + dz), 8) : 0;
-    return new THREE.Matrix4().compose(new THREE.Vector3(x, this.ground(x, z), z).multiplyScalar(SCALE), new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, angle, roll, 'YXZ')), new THREE.Vector3().setScalar(this.unit));
   }
 
   private lookOf(id: number): Look {
@@ -238,17 +198,11 @@ export class PatrolView {
     if (favor && !favor.along) return show(this.stand(x, z, 0), 0);
     if (pair.doing === 'helping') return show(this.stand(x, z, 0), 0);
     if (pair.doing === 'riding' && edge && edge.kind !== 'ski') {
-      const { lift } = edge;
-      const model = lifts.models.get(lift.id);
       for (const i of [0, 1]) {
-        const seat = model?.seat(done, edge.kind === 'down', close ? glide(close, lift as LiftState) : (lift as LiftState).clock, taken);
-        if (!seat || lift.type === 'gondola' || (close && seat.full)) return;
-        const at = { x: seat.at.x / SCALE, z: seat.at.z / SCALE };
-        const root = close
-          ? aboard(seat, this.terrain.height(at.x, at.z), Math.atan2(lift.rise, lift.length))
-          : new THREE.Matrix4().compose(seat.at, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, seat.turn, seat.sway, 'YXZ')), new THREE.Vector3().setScalar(MAP * Math.min(this.size, seat.sits ? seat.size : this.size)));
-        this.person(root, pair.id * 2 + i, seat.sits ? 'sit' : 'stand', { gear: 'skis', low: 0.05, lean: 0, time, sit: seat.sits ? 1 : 0 });
-        show(root, i);
+        const seat = this.seated(edge.lift as LiftState, done, edge.kind === 'down', lifts, taken);
+        if (!seat) return;
+        this.person(seat.root, pair.id * 2 + i, seat.sits ? 'sit' : 'stand', { gear: 'skis', low: 0.05, lean: 0, time, sit: seat.sits ? 1 : 0 });
+        show(seat.root, i);
       }
       return;
     }
@@ -256,7 +210,7 @@ export class PatrolView {
       const slope = edge.slope as SlopeState;
       const { path, length, width } = slope;
       const { wide, long } = close ? TURN.close : TURN.map;
-      const closures = resort.patrol.spotsOn(slope.id);
+      const closures = resort.spotsOn(slope.id);
       const next = resort.patrol.nextFavor(pair);
       const room = Math.max(0, width / 2 - wide - 4);
       const own = (((pair.id * 0.61803) % 1) * 2 - 1) * room * 0.7;

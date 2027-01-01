@@ -23,6 +23,7 @@ import { fallPose, type FallKind, pickFall } from './falls';
 import { mark } from './solids';
 import { keepClear } from '../sim/patrol';
 import { back, PatrolView } from './patrol';
+import { SchoolView } from './school';
 
 /** How high a jump in the snow park is, and how long, in meters. */
 const JUMP = { high: 9, long: 34 };
@@ -59,6 +60,8 @@ export interface CloseUp {
 export interface Before {
   guests: Map<number, { done: number; edge: unknown; x: number; z: number }>;
   patrol: Map<number, { done: number; edge: unknown; x: number; z: number }>;
+  /** How far each class of a ski school has come. */
+  lessons: Map<number, number>;
   lifts: Map<number, number>;
   time: number;
 }
@@ -114,6 +117,7 @@ export class SkierViews {
   private readonly fame = new Fame();
   /** Ski patrol, and everybody they help. */
   readonly patrol: PatrolView;
+  readonly school: SchoolView;
   private resort: Resort | null = null;
   private readonly spray: Puff[] = [];
   private readonly last = new Map<number, { x: number; z: number; turn: number }>();
@@ -129,9 +133,10 @@ export class SkierViews {
   constructor(private readonly terrain: Terrain) {
     mark(this.group, 'moving');
     this.patrol = new PatrolView(terrain);
+    this.school = new SchoolView(terrain);
     this.puffs.frustumCulled = false;
     this.puffs.count = 0;
-    this.group.add(...this.crowds.flatMap(c => c.meshes), this.puffs, this.fame.group, this.patrol.group);
+    this.group.add(...this.crowds.flatMap(c => c.meshes), this.puffs, this.fame.group, this.patrol.group, this.school.group);
   }
 
   /** How steeply the ground falls in the direction someone faces, as an angle. */
@@ -291,6 +296,7 @@ export class SkierViews {
       for (const id of this.last.keys()) if (!here.has(id)) this.last.delete(id);
     }
     this.patrol.update(resort, lifts, size, close, taken, this.drawn, this.last);
+    this.school.update(resort, lifts, size, close, taken);
     for (const crowd of this.crowds) crowd.end();
     this.fame.end();
     this.updateSpray(elapsed, size);
@@ -299,7 +305,7 @@ export class SkierViews {
   /** Around anybody who stands or lies on a slope: how far to the side someone skis there, and how much that changes with each meter. */
   private past(slope: Slope, at: number, side: number, id: number): { side: number; drift: number } {
     const { patrol } = this.resort!;
-    const [spots, left, { width }] = [patrol.spotsOn(slope.id), patrol.gone.get(id), slope];
+    const [spots, left, { width }] = [this.resort!.spotsOn(slope.id), patrol.gone.get(id), slope];
     if (spots.length === 0 && !left) return { side, drift: 0 };
     const way = (meters: number) => back(left, slope, meters, keepClear(spots, meters, side, width));
     return { side: way(at), drift: (way(at + 2) - way(at - 2)) / 4 };

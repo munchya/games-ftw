@@ -124,6 +124,11 @@ export class LiftModel {
     return this.phase(time);
   }
 
+  /** Meters from one chair to the next. */
+  get spacing(): number {
+    return this.plan.length / this.perSide;
+  }
+
   /** Where a guest sits: on the nearest chair, and how large to draw them. `taken` counts who sits on each, and on a `full` one they share a place with somebody. `down` riders come back on the other side. */
   seat(done: number, down: boolean, time: number, taken: Map<string, number>): { at: THREE.Vector3; turn: number; size: number; sits: boolean; sway: number; full: boolean } {
     const { type, length } = this.plan;

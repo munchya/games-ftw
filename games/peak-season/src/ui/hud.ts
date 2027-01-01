@@ -3,6 +3,7 @@ import { BUILDINGS, type BuildingType } from '../data/buildings';
 import { boards, CROWD, GUESTS } from '../data/guests';
 import { LIFT_TYPES, LIFTS } from '../data/lifts';
 import { PATROL } from '../data/patrol';
+import { SCHOOL } from '../data/school';
 import { LIFT_COSTS, RESALE, WEEKS_IN_WINTER } from '../data/money';
 import { TRAIL_GRADES, type TrailColor } from '../data/trail';
 import { type BuiltUse, COLORS, USES, WIDTHS } from '../data/slopes';
@@ -45,9 +46,9 @@ import { STREET } from '../data/street';
 import { HEIGHT_COLORS } from '../view/world';
 import { fullness } from '../sim/crowding';
 import { UsagePanel } from './usage';
-import { crowd, doing, feel, onPatrol, percent, roomOn, shape } from './words';
+import { crowd, doing, feel, inClass, onPatrol, percent, roomOn, shape } from './words';
 
-export type Selected = { lift: number } | { slope: number } | { building: number } | { street: number } | { guest: number } | { patrol: number } | null;
+export type Selected = { lift: number } | { slope: number } | { building: number } | { street: number } | { guest: number } | { patrol: number } | { lesson: number } | null;
 
 type Menu = 'lifts' | 'buildings' | 'money' | 'resort' | 'travel' | 'usage' | 'goals' | 'groups' | 'snow' | 'event' | 'skiing' | 'challenge' | null;
 
@@ -494,7 +495,7 @@ export class Hud {
   }
 
   select(selected: Selected): void {
-    const same = selected && this.selected && 'guest' in selected && 'guest' in this.selected && selected.guest === this.selected.guest || selected && this.selected && 'patrol' in selected && 'patrol' in this.selected && selected.patrol === this.selected.patrol;
+    const same = selected && this.selected && 'guest' in selected && 'guest' in this.selected && selected.guest === this.selected.guest || selected && this.selected && 'patrol' in selected && 'patrol' in this.selected && selected.patrol === this.selected.patrol || selected && this.selected && 'lesson' in selected && 'lesson' in this.selected && selected.lesson === this.selected.lesson;
     this.selected = selected;
     if (!same) {
       this.following = false;
@@ -518,7 +519,7 @@ export class Hud {
 
   get selectedId(): number | null {
     const { selected } = this;
-    if (!selected || 'guest' in selected || 'patrol' in selected) return null;
+    if (!selected || 'guest' in selected || 'patrol' in selected || 'lesson' in selected) return null;
     return 'lift' in selected ? selected.lift : 'slope' in selected ? selected.slope : 'street' in selected ? selected.street : selected.building;
   }
 
@@ -821,6 +822,11 @@ export class Hud {
       if (room) heads.push([`of ${(room * CROWD.each).toLocaleString('en')} guests`, (building.guests * CROWD.each).toLocaleString('en')]);
       heads.push(['Staff', `${staff}`]);
       if (building.type === 'patrol') facts.push(['Pairs from here', `${PATROL.perStation}`], ['Free pairs', `${resort.patrol.free.length} of ${resort.patrol.size}`]);
+      if (building.type === 'school') {
+        const classes = resort.school.of(building.id);
+        facts.push(['Kids’ groups out now', `${classes.filter(l => l.kids && l.legs.length > 0).length} of ${SCHOOL.groups}`], ['Private lessons out now', `${classes.filter(l => !l.kids && l.legs.length > 0).length} of ${SCHOOL.alone}`]);
+        if (!resort.school.hasSlope && !resort.closing) note = 'Classes need a lift with a green or blue slope back to the village.';
+      }
       const wait = (building.opens ?? 0) - resort.business.weeks;
       if (wait > 0) facts.push(['Opens in', `${wait} ${wait === 1 ? 'week' : 'weeks'}`]);
       const spot = resort.spotOf(building.id);
@@ -859,6 +865,16 @@ export class Hud {
       if (!call && pair.doing === 'skiing' && pair.speed > 0) facts.push(['Speed', `${Math.round(pair.speed * 3.6)} km/h`]);
       note = call ? 'They close only the spot around the accident. Everyone else skis past it.' : 'They ski all day, and help wherever somebody gets hurt. Each station brings two more pairs.';
       this.followButton.hidden = false;
+    } else if (selected && 'lesson' in selected) {
+      const lesson = resort.school.lessons.find(l => l.id === selected.lesson);
+      const leg = lesson?.legs[lesson.legs.length - 1];
+      if (!lesson || !leg) return this.closePopup();
+      const on = leg.kind === 'walk' ? undefined : leg.kind === 'ski' ? resort.slopes.find(s => s.id === leg.slope.id) : resort.lifts.find(l => l.id === leg.lift.id);
+      title = lesson.kids ? 'Kids’ ski class' : 'Private ski lesson';
+      pic = 'school';
+      facts.push(['Now', inClass(lesson)], ...(on ? [['Where', on.name] as [string, string]] : []), lesson.kids ? ['Kids', `${lesson.pupils}`] : ['Pupil', nameOf(lesson.id * 37 + lesson.round * 101 + 7)], ['Instructors', lesson.kids ? 'one ahead, one behind' : '1']);
+      note = lesson.says && leg.kind === 'ski' ? `“${lesson.says}”` : 'They practice on your easy slopes, and stop at the edge when there is something to explain.';
+      this.followButton.hidden = false;
     } else if (selected) {
       const { farewell } = resort;
       const gone = farewell?.guest.id === selected.guest ? farewell : null;
@@ -882,7 +898,7 @@ export class Hud {
     const slope = selected && 'slope' in selected ? resort.runOf(selected.slope) : undefined;
     const isGuest = selected !== null && 'guest' in selected;
     this.diary.hidden = !isGuest;
-    const isPatrol = selected !== null && 'patrol' in selected;
+    const isPatrol = selected !== null && ('patrol' in selected || 'lesson' in selected);
     if (!isGuest && !isPatrol) this.followButton.hidden = true;
     this.followButton.setAttribute('aria-pressed', `${this.following}`);
     setText(this.followButton, this.following ? 'Following. Stop' : 'Follow');

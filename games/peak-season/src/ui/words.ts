@@ -1,6 +1,7 @@
 import { boards, CROWD } from '../data/guests';
 import { fits } from '../sim/crowding';
 import type { Accident, Favor, Pair } from '../sim/patrol';
+import type { Lesson } from '../sim/school';
 import type { Guest } from '../sim/resort';
 import type { Work } from '../sim/land';
 
@@ -52,6 +53,15 @@ export function onPatrol({ doing, rest }: Pair, call: Accident | undefined, favo
   if (favor) return favor.along ? 'skiing down with somebody tired' : { ski: 'bringing back a lost ski', binding: 'fixing a binding', tired: 'cheering up somebody tired', way: 'showing somebody the way', fast: 'talking to a fast skier', pole: 'putting up a loose marker' }[favor.kind];
   if (rest > 0) return 'looking around';
   return { in: 'inside', walking: 'on the way to the next lift or slope', riding: 'on the lift', skiing: 'on patrol', helping: 'helping somebody' }[doing];
+}
+
+/** What a class of the ski school does now. */
+export function inClass({ legs, stop }: Lesson): string {
+  const leg = legs[legs.length - 1];
+  if (!leg) return 'inside';
+  if (leg.kind === 'walk') return leg.home ? 'on the way back to the school' : 'on the way to the next lift or slope';
+  if (leg.kind !== 'ski') return 'on the lift';
+  return stop && stop.left > 0 && stop.left < stop.seconds ? 'listening to the instructor' : 'skiing behind the instructor';
 }
 
 /** A share in words, like +20% or −15%. */
