@@ -5,7 +5,8 @@ import { STUFF } from '../people/cloth';
 import { dress } from '../people/persons';
 import { type Joints, solve, type Stance } from '../people/pose';
 import { grained } from './grain';
-import { bone, FAR, merged, painted, soft } from './world';
+import { sight } from './sight';
+import { bone, FAR, merged, painted, SCALE, soft } from './world';
 
 type Geometry = THREE.BufferGeometry;
 interface Figure {
@@ -172,7 +173,8 @@ export class Crowd {
 
   /** `id` decides on trousers, helmet and skis or board, so everyone keeps theirs. */
   add(matrix: THREE.Matrix4, color: THREE.Color, id: number): void {
-    if (this.count >= this.most) return;
+    const { elements: e } = matrix;
+    if (this.count >= this.most || !sight.has(e[12] / SCALE, e[13] / SCALE, e[14] / SCALE)) return;
     const i = this.count++;
     this.meshes[0].setMatrixAt(i, matrix);
     this.meshes[0].setColorAt(i, color);

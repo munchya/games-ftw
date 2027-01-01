@@ -44,3 +44,11 @@ it('does not let snow that blows off the peaks shine at night', () => {
   expect(glow(1, true)).toBeLessThan(0.15);
   expect(glow(1, false)).toBeCloseTo(0.4);
 });
+
+it('on the map a slow computer gets fewer pixels, but never a coarse picture', () => {
+  const pace = new Pace(2, false, 1.5);
+  const said = Array.from({ length: 200 }, () => pace.step(33));
+  expect(said.filter(s => s === 'fewer pixels')).toHaveLength(2);
+  expect(said).not.toContain('simple');
+  expect(pace.sharp).toBe(1.5);
+});

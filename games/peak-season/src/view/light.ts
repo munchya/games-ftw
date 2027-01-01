@@ -13,8 +13,8 @@ export class Pace {
   private slow = 0;
   private simple = false;
 
-  /** `sharp` is how many pixels there are for a point of the screen. Only with `may` does it go to simple. */
-  constructor(public sharp: number, private readonly may: boolean) {}
+  /** `sharp` is how many pixels there are for a point of the screen. It never gets below `least`. Only with `may` does it go to simple. */
+  constructor(public sharp: number, private readonly may: boolean, private readonly least = 1) {}
 
   step(milliseconds: number): 'keep' | 'fewer pixels' | 'simple' {
     // Somebody looked at something else for a while.
@@ -22,8 +22,8 @@ export class Pace {
     this.slow = Math.max(0, this.slow + (milliseconds > SLOW.over ? 1 : -0.5));
     if (this.slow < SLOW.count) return 'keep';
     this.slow = 0;
-    if (this.sharp > 1) {
-      this.sharp = Math.max(1, this.sharp - 0.25);
+    if (this.sharp > this.least) {
+      this.sharp = Math.max(this.least, this.sharp - 0.25);
       return 'fewer pixels';
     }
     if (this.simple && this.sharp > LEAST) {

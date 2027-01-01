@@ -6,6 +6,7 @@ import type { Resort } from '../sim/resort';
 import { type Terrain } from '../sim/terrain';
 import { puffs } from './air';
 import { grained } from './grain';
+import { sight } from './sight';
 import { surfaced } from './surfaces';
 import { box, GLASS, merged, painted, SCALE, stillToy } from './world';
 
@@ -101,7 +102,10 @@ const balcony = (): Geometry =>
 export class TownView {
   readonly group = new THREE.Group();
   private readonly houses: House[];
-  private readonly parts: { mesh: THREE.InstancedMesh; which: number[]; matrices: THREE.Matrix4[] }[] = [];
+  private readonly parts: { mesh: THREE.InstancedMesh; which: number[]; matrices: THREE.Matrix4[]; colors: THREE.Color[] }[] = [];
+  /** How high each house stands, in meters, and whether it is drawn now. */
+  private readonly heights: number[];
+  private shown: boolean[] = [];
   /** The tops of the chimneys, by house, and whether that house is gone. */
   private readonly tops = new Map<number, THREE.Vector3>();
   private gone: boolean[] = [];
@@ -133,14 +137,15 @@ export class TownView {
         boards: random(), balcony: random(), smokes: random(),
       };
     });
+    this.heights = place.map(({ up }) => up);
     const all = this.houses.map((_, i) => i);
     const flat = (i: number) => !this.houses[i].church && this.houses[i].w * this.houses[i].d > LARGE;
-    const add = (geometry: Geometry, material: THREE.Material, which: number[], matrixOf: (i: number) => THREE.Matrix4) => {
+    const add = (geometry: Geometry, material: THREE.Material, which: number[], matrixOf: (i: number) => THREE.Matrix4, colorOf?: (i: number) => THREE.Color) => {
       const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, which.length));
       mesh.count = which.length;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false;
-      this.parts.push({ mesh, which, matrices: which.map(matrixOf) });
+      this.parts.push({ mesh, which, matrices: which.map(matrixOf), colors: colorOf ? which.map(colorOf) : [] });
       this.group.add(mesh);
       return mesh;
     };
@@ -155,13 +160,14 @@ export class TownView {
     };
     const wall = (name: string) => grained(surfaced(new THREE.MeshStandardMaterial({ roughness: 0.85 })), { name, look: 'thing', still: true });
     const paint = wall('walls');
-    const bodies = add(walls(), paint, all, i => pose(i, 0, place[i].long, place[i].tall, place[i].deep));
-    place.forEach(({ hue, wood, boards, h }, i) => bodies.setColorAt(i, new THREE.Color(h.church ? WHITE : boards > 0.86 && !flat(i) ? wood : hue)));
+    add(walls(), paint, all, i => pose(i, 0, place[i].long, place[i].tall, place[i].deep), i => {
+      const { hue, wood, boards, h } = place[i];
+      return new THREE.Color(h.church ? WHITE : boards > 0.86 && !flat(i) ? wood : hue);
+    });
     const upstairs = all.filter(i => !flat(i) && !this.houses[i].church && place[i].boards < 0.55);
     const half = new THREE.BoxGeometry(1, 0.5, 1).translate(0, 0.75, 0).toNonIndexed();
     half.deleteAttribute('uv');
-    const cladding = add(half, paint, upstairs, i => pose(i, 0, place[i].long + 0.14, place[i].tall, place[i].deep + 0.14));
-    upstairs.forEach((i, k) => cladding.setColorAt(k, new THREE.Color(place[i].wood)));
+    add(half, paint, upstairs, i => pose(i, 0, place[i].long + 0.14, place[i].tall, place[i].deep + 0.14), i => new THREE.Color(place[i].wood));
     SIZES.forEach((size, s) => {
       for (let look = 0; look < 4; look++) {
         const which = all.filter(i => place[i].size === s && place[i].look === look);
@@ -189,13 +195,34 @@ export class TownView {
 
   /** Hides houses where an older resort has built, and those on the village square and the road. */
   sync(resort: Resort): void {
-    const gone = (this.gone = this.houses.map(goneFrom(resort)));
-    const none = new THREE.Matrix4().makeScale(0, 0, 0);
-    for (const { mesh, which, matrices } of this.parts) {
-      which.forEach((i, k) => mesh.setMatrixAt(k, gone[i] ? none : matrices[k]));
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+    this.gone = this.houses.map(goneFrom(resort));
+    this.cull(true);
     this.looked = -Infinity;
+  }
+
+  /** Leaves out the houses outside the picture, or puts all of them back. */
+  cull(all = false): void {
+    let changed = false;
+    this.houses.forEach(({ x, z }, i) => {
+      const shows = !this.gone[i] && (all || sight.has(x, this.heights[i], z));
+      if (shows === this.shown[i]) return;
+      this.shown[i] = shows;
+      changed = true;
+    });
+    if (!changed) return;
+    for (const { mesh, which, matrices, colors } of this.parts) {
+      let count = 0;
+      which.forEach((i, k) => {
+        if (!this.shown[i]) return;
+        mesh.setMatrixAt(count, matrices[k]);
+        if (colors.length) mesh.setColorAt(count, colors[k]);
+        count++;
+      });
+      mesh.count = count;
+      mesh.visible = count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
   }
 
   /** Smoke from the chimneys around the middle of the view. */

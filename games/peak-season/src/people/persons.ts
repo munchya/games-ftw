@@ -102,6 +102,8 @@ interface Entry {
   /** Null for a ski that lies around by itself. */
   joints: Joints | null;
   look: Look;
+  /** Bones that are worked out already, instead of the joints. */
+  bones?: Float32Array;
   /** In meters of their own size, because people on the map are drawn larger. */
   away: number;
 }
@@ -159,10 +161,10 @@ export class Persons {
     this.eye.copy(eye);
     this.entries = [];
   }
-  /** `root` puts them into the world; it also turns meters into units. */
-  add(root: THREE.Matrix4, joints: Joints | null, look: Look): void {
+  /** `root` puts them into the world; it also turns meters into units. With `bones` the joints aren't needed. */
+  add(root: THREE.Matrix4, joints: Joints | null, look: Look, bones?: Float32Array): void {
     const { elements: e } = root;
-    this.entries.push({ root: root.clone(), joints, look, away: look.you ? 0 : Math.hypot(e[12] - this.eye.x, e[13] - this.eye.y, e[14] - this.eye.z) / Math.hypot(e[0], e[1], e[2]) });
+    this.entries.push({ root: root.clone(), joints, look, bones, away: look.you ? 0 : Math.hypot(e[12] - this.eye.x, e[13] - this.eye.y, e[14] - this.eye.z) / Math.hypot(e[0], e[1], e[2]) });
   }
 
   private part(body: BodyName, kit: Kit, detail: Detail): Part {
@@ -205,11 +207,11 @@ export class Persons {
     this.drawn.length = 0;
     const before = new Map(this.known);
     this.known.clear();
-    this.entries.forEach(({ root, joints, look, away }, row) => {
+    this.entries.forEach(({ root, joints, look, bones, away }, row) => {
       const detail = look.you ? (this.veil ? 'near' : 'you') : detailAt(away, before.get(look.id));
-      if (joints) this.drawn.push(look.id);
+      if (joints || bones) this.drawn.push(look.id);
       if (!look.you) this.known.set(look.id, detail);
-      this.write(row, root, joints, look);
+      this.write(row, root, joints, look, bones);
       const part = this.part(look.body, this.winter ? 'winter' : look.nordic ? 'nordic' : joints?.board ? 'board' : look.race ? 'race' : 'skis', detail);
       part.person.setX(part.count++, row);
     });
@@ -226,12 +228,13 @@ export class Persons {
     this.entries = [];
   }
 
-  private write(row: number, root: THREE.Matrix4, joints: Joints | null, look: Look): void {
+  private write(row: number, root: THREE.Matrix4, joints: Joints | null, look: Look, bones?: Float32Array): void {
     const { numbers } = this;
     const start = row * TEXELS * 4;
     const long = look.nordic ? (look.long ?? NORDIC) / NORDIC : (look.long ?? 1.72) / SKI;
     const { elements: r } = root;
-    if (joints) writeBones(joints, this.bodies.rest(look.body), numbers, start, long);
+    if (bones) numbers.set(bones, start);
+    else if (joints) writeBones(joints, this.bodies.rest(look.body), numbers, start, long);
     else {
       numbers.fill(0, start, start + LOOK_AT * 4);
       const o = start + ALL_BONES.indexOf('skiR') * 12;
@@ -241,7 +244,9 @@ export class Persons {
     const s = look.size;
     for (let o = start; o < start + LOOK_AT * 4; o += 12) {
       for (let c = 0; c < 4; c++) {
-        const [x, y, z] = [numbers[o + c] * s, numbers[o + 4 + c] * s, numbers[o + 8 + c] * s];
+        const x = numbers[o + c] * s;
+        const y = numbers[o + 4 + c] * s;
+        const z = numbers[o + 8 + c] * s;
         for (let k = 0; k < 3; k++) numbers[o + k * 4 + c] = r[k] * x + r[4 + k] * y + r[8 + k] * z + (c === 3 ? r[12 + k] : 0);
       }
     }

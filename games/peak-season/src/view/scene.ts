@@ -12,6 +12,7 @@ import { Picture } from './picture';
 import { Sifter } from './sift';
 import { type Daylight, mist } from './sky';
 import './twosuns';
+import { sight } from './sight';
 import { SCALE } from './world';
 
 const HOME_DISTANCE = 30;
@@ -114,6 +115,16 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
   let ready = false;
   let pace = new Pace(1, false);
   let drawn = 0;
+  /** The map has the full sharpness of the screen, and a little less where the computer is too slow for it. */
+  const mapPace = new Pace(sharpest, false, Math.min(sharpest, 1.5));
+  let mapDrawn = performance.now() + 4000;
+  const keepMapPace = () => {
+    const now = performance.now();
+    if (now < mapDrawn) return;
+    const next = graphics === 'auto' ? mapPace.step(now - mapDrawn) : 'keep';
+    mapDrawn = now;
+    if (next === 'fewer pixels') renderer.setPixelRatio(mapPace.sharp);
+  };
   /** From the start, with what the player chose. */
   const begin = () => {
     simple = graphics === 'simple' || (graphics === 'auto' && small);
@@ -278,6 +289,8 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
       shining.value.set(from.x, from.y, from.z, (1 - gray) * (1 - thick) * (1 - dark));
       near.value.w = riding ? 1 - dark * 0.35 : 0;
       cap.value.z = riding ? 1 : 0;
+      // Next to someone on skis the shadows are new in every picture.
+      sight.look(camera, riding !== null || renderer.shadowMap.needsUpdate);
       if (riding) {
         if (lit !== dark > 0.02) lamps((lit = dark > 0.02));
         fog.near = 40 + (0.6 - 40) * thick;
@@ -306,7 +319,8 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
         heaven.mesh.visible = false;
         near.value.w = cap.value.z = 0;
         lamps((lit = true));
-        renderer.setPixelRatio(sharpest);
+        renderer.setPixelRatio(mapPace.sharp);
+        mapDrawn = performance.now() + 1500;
         keen.visible = false;
         sun.shadow.autoUpdate = true;
         sifter.rest();
@@ -345,6 +359,7 @@ export function createStage(canvas: HTMLCanvasElement, first: Terrain, home: Poi
     },
     render() {
       if (!riding) {
+        keepMapPace();
         controls.update();
         keepOnMap();
       } else keepPace();

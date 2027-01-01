@@ -3,11 +3,13 @@ import type { Pose } from '../sim/nightlife';
 import type { Terrain } from '../sim/terrain';
 import { bodies } from '../people/bodies';
 import { type Look, wrapped } from '../people/looks';
+import { BONE_NUMBERS, writeBones } from '../people/bones';
 import { Persons } from '../people/persons';
 import { STRIDE, walk } from '../people/walking';
-import { grained, near } from './grain';
+import { grained } from './grain';
 import { isClose } from './closeup';
 import { ICE_LOW, iceHeight } from './nightlife';
+import { everyNth, sight } from './sight';
 import { box, merged, nightGlow, painted, SCALE } from './world';
 
 const DOGS = [0x8a5a34, 0x3a3230, 0xd9c3a0, 0xe9e4dc];
@@ -61,6 +63,8 @@ interface Way {
   speed: number;
   runs: boolean;
   seen: number;
+  /** Their bones from the last picture in which they moved. */
+  bones: Float32Array | null;
 }
 const looks = new Map<string, Look>();
 function lookOf(luck: number, child: boolean, color?: number | null): Look {
@@ -79,7 +83,6 @@ export class People {
   private readonly persons: Persons;
   private readonly dogs: THREE.InstancedMesh;
   private readonly ways = new Map<number, Way>();
-  private readonly eye = new THREE.Vector3();
   private readonly person = new THREE.Matrix4();
   private readonly position = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
@@ -101,8 +104,7 @@ export class People {
   begin(): void {
     this.count = this.dogs.count = 0;
     this.picture++;
-    // Where the camera was in the last picture.
-    this.persons.begin(this.eye.set(near.value.x, near.value.y, near.value.z));
+    this.persons.begin(sight.eye);
   }
 
   add(terrain: Terrain, pose: Pose, { luck, child, dog: withDog, color, cheer }: Looks, time: number, size: number): void {
@@ -115,10 +117,16 @@ export class People {
     const look = lookOf(luck, child, color);
     const way = this.follow(pose, luck, time, (METER * s * look.size) / SCALE);
     const doing = pose.doing === 'walking' && way.runs && isClose(size) ? 'running' : pose.doing;
-    const joints = walk(doing, beat, way.meters, luck, cheer);
-    if (child) joints.skull = CHILD;
+    // Most of the village is usually outside the picture, and bones take the most time of all.
+    if (!sight.has(pose.x, ground, pose.z)) return;
     position.set(pose.x * SCALE, ground * SCALE, pose.z * SCALE);
-    this.persons.add(person.compose(position, turn.setFromEuler(euler.set(0, pose.face, 0)), scale.setScalar(METER * s)), joints, look);
+    // Not all in the same picture.
+    if (!way.bones || (this.picture + look.id) % everyNth(position.distanceTo(sight.eye) / (METER * s)) === 0) {
+      const joints = walk(doing, beat, way.meters, luck, cheer);
+      if (child) joints.skull = CHILD;
+      writeBones(joints, bodies().rest(look.body), (way.bones ??= new Float32Array(BONE_NUMBERS)), 0);
+    }
+    this.persons.add(person.compose(position, turn.setFromEuler(euler.set(0, pose.face, 0)), scale.setScalar(METER * s)), null, look, way.bones);
     if (!withDog) return;
     // On their left, a step ahead.
     const trots = pose.doing === 'walking' || pose.doing === 'running' ? Math.abs(Math.cos(beat * 11)) * 0.0025 : 0;
@@ -132,7 +140,7 @@ export class People {
   /** How far someone has gone since the last picture. `meter` is how many meters of the world one of theirs is. */
   private follow({ x, z, doing }: Pose, luck: number, time: number, meter: number): Way {
     let way = this.ways.get(luck);
-    if (!way) this.ways.set(luck, (way = { x, z, time, meters: luck * 7, speed: 0, runs: false, seen: 0 }));
+    if (!way) this.ways.set(luck, (way = { x, z, time, meters: luck * 7, speed: 0, runs: false, seen: 0, bones: null }));
     const passed = time - way.time;
     if (passed > 0) {
       const speed = Math.hypot(x - way.x, z - way.z) / meter / passed;

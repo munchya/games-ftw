@@ -1095,6 +1095,7 @@ class Session {
     // Pink mornings and golden evenings would color the help colors, too.
     const day = daylight(heights && !riding ? NOON : dayPart(resort.business, night.hour));
     stage.setLight(day, { dark, gray: weather.gray, thick: Math.max(0, weather.falling - 0.15) * 0.9, fog: Math.min(0.88, weather.fog + day.dawn * 0.7), time: clock });
+    mountain.cull();
     const sunny = (1 - weather.gray * 0.8) * (1 - dark);
     root.style.setProperty('--dawn', (day.dawn * sunny).toFixed(3));
     root.style.setProperty('--dusk', (day.dusk * sunny).toFixed(3));

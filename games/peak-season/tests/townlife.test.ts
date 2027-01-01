@@ -76,3 +76,14 @@ test('places make room for new buildings', () => {
   expect(life.open.length).toBeGreaterThan(before.length - 6);
   expect(life.locals.some(l => l.place === place)).toBe(false);
 });
+
+test('not everybody looks for a way in the same picture', () => {
+  const { life } = start('arosa');
+  for (const local of life.locals) local.until = 0;
+  const walks = () => life.locals.filter(l => l.walk).length;
+  life.step(1 / 60, true);
+  expect(walks()).toBeLessThanOrEqual(2);
+  // A moment later they are all on their way.
+  for (let i = 0; i < 60 * 8; i++) life.step(1 / 60, true);
+  expect(walks()).toBeGreaterThan(100);
+});

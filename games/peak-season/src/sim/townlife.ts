@@ -31,6 +31,8 @@ const ON_FOOT = 260;
 /** Meters people walk to a place in a straight line, and to the ones around the square. */
 const REACH = { place: 330, square: 420 };
 const SPEED = 12;
+/** How many locals can set off in a second. Usually far fewer want to. */
+const LEAVING = 120;
 const LAMP_GAP = 65;
 const MOST_LAMPS = 420;
 const SMALL = { table: 7, chat: 4, snowman: 7, tag: 9 };
@@ -384,9 +386,11 @@ export class Townlife {
     this.time += seconds;
     const { time, random } = this;
     if (!square) this.sendHome(m => this.square.includes(m));
+    // Finding a way takes time, so if many want to leave at once, some wait for the next picture.
+    let leaving = Math.max(1, Math.round(seconds * LEAVING));
     for (const local of this.locals) {
       if (local.walk && time >= local.walk.until) local.walk = null;
-      if (local.walk || time < local.until) continue;
+      if (local.walk || time < local.until || leaving-- <= 0) continue;
       // Out to a place, over to someone's house, or home.
       const luck = random();
       if (local.place && luck < 0.4 && this.go(local, null, local.home)) continue;

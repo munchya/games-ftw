@@ -474,6 +474,8 @@ export class MountainView {
   resize(scale: number): void {
     if (scale === this.scale) return;
     this.scale = scale;
+    // Someone on skis can run into every house, also behind them.
+    this.town.cull(true);
     // The mountain itself would hide small shadows behind its own coarse ones.
     this.floor.castShadow = scale === 1;
     // For someone skiing the thicket and the groves take the place of the woods on the map.
@@ -527,6 +529,11 @@ export class MountainView {
   live(time: number, middle: THREE.Vector3, far: number, wind: number): void {
     this.town.update(time, middle, far, wind);
     breeze.value.set(time, 0.25 + Math.min(1, wind) * 0.75);
+  }
+
+  /** Leaves out what is outside the picture. Call it once the light is set, because new shadows need everything. */
+  cull(): void {
+    this.town.cull();
   }
 
   /** Detailed trees only where they can be seen as such. */
