@@ -5,7 +5,8 @@ import { along } from '../sim/slope';
 import { closest, type Slope } from '../sim/network';
 import type { Terrain } from '../sim/terrain';
 import { HALL } from '../sim/liftline';
-import { waitingAt } from '../sim/waiting';
+import { firstIn, waitingAt } from '../sim/waiting';
+import { GlideIn } from '../sim/boarding';
 import { walk } from '../people/walking';
 import { BOARDERS, Crowd, FIGURES, SLEDGER } from './figures';
 import { type Company, type OnTrail, TrailLanes } from '../sim/company';
@@ -13,6 +14,7 @@ import { beside, tight } from '../sim/stride';
 import { STRIDE, TRAIL } from '../data/trail';
 import { strideAt } from '../people/legs';
 import type { LiftViews } from './lifts';
+import type { RealLift } from './reallift';
 import { dress, Fame, famous, outfit } from './fame';
 import { goAround } from './closeup';
 import { chestOf, clothesFor, type Look, nordic, type Riders, type Stance } from './riders';
@@ -50,6 +52,8 @@ export interface CloseUp {
   /** The slope the player is on, and who else is there. */
   slope: SlopeState | null;
   company: Company;
+  /** The chair the player skis to right now, as far as it is at an even pace, and seconds until they stand where it comes. Whoever waits for the same one goes along. */
+  joins?: { lift: number; even: number; left: number } | null;
   /** Seats on lifts that the player has taken. */
   taken?: Map<string, number>;
   /** Whether the slope is closed for everyone else, for a race. */
@@ -94,6 +98,8 @@ export const aboard = (seat: { at: THREE.Vector3; turn: number; sway: number; si
     new THREE.Vector3().setScalar(LIFE),
   );
 /** People in front of lifts who are no guests of the simulation: meters from which they are seen, how many places a line has at most, how many chairs they ride on before nobody looks any more, and their numbers. */
+/** Seconds after the player at which the one from this lane is on the carpet, so that they don't get in each other's way in the curve. */
+export const later = (lane: number): number => 0.1 + lane * 0.3;
 const WAITING = { seen: 110, most: 7, rides: 5, ids: 600_000 };
 const HELPER = { ...clothesFor(64), jacket: new THREE.Color(0xc4161c), second: new THREE.Color(0xf2c200), trousers: new THREE.Color(0x1b1f27), style: 1, crew: true };
 const smoothstep = (v: number): number => {
@@ -107,6 +113,23 @@ export const glide = ({ before, part }: Pick<CloseUp, 'before' | 'part'>, { id, 
   const old = before.lifts.get(id) ?? clock;
   return old + (clock - old) * part;
 };
+
+/** Somebody on the last meters to a chair: how much they push with their poles, and how many pushes that were. */
+export interface Comer {
+  poling: number;
+  pushes: number;
+}
+/** How they hold themselves there: they lean into the curve, push when they are slow, and brake at the end. */
+export function arriving(who: Comer, glide: GlideIn | null, seconds: number, poles = true): Pick<Stance, 'lean' | 'wedge' | 'poling' | 'stroke' | 'push' | 'climb'> {
+  who.poling += ((glide?.pushing && poles ? 1 : 0) - who.poling) * (1 - Math.exp(-seconds * 6));
+  if (who.poling > 0.05) who.pushes += seconds / RIDE.climb.beat;
+  const beat = (who.pushes % 1) * 2;
+  return {
+    lean: -Math.atan(glide?.pull ?? 0) * 0.75,
+    wedge: glide && !glide.pushing ? Math.min(0.6, Math.max(0, 1 - glide.left / 1.4)) * Math.min(1, glide.speed / 1.5) : 0,
+    ...(who.poling > 0.02 ? { poling: who.poling, stroke: beat < 1 ? 1 - (1 - beat) ** 1.7 : (1 + Math.cos((beat - 1) * Math.PI)) / 2, push: { phase: beat, count: 2 + Math.floor(who.pushes), wind: 0, tips: 0.5 }, climb: { wide: 0.3, steep: 0 } } : {}),
+  };
+}
 
 export class SkierViews {
   readonly group = new THREE.Group();
@@ -134,6 +157,9 @@ export class SkierViews {
   private readonly fell = new Map<number, FallKind>();
   /** Who skis where on the trail the player is on. */
   private readonly lanes = new TrailLanes();
+  /** Who goes to a chair together with the player. */
+  private readonly mates = new Map<number, Comer & { glide: GlideIn; goes: boolean; back: number }>();
+  private matesAt = 0;
   /** What people in front of lifts wear. */
   private readonly dressed = new Map<number, Look>();
   /** Where each guest was drawn, for clicking on them. */
@@ -315,7 +341,11 @@ export class SkierViews {
       const here = new Set(guests.map(g => g.id));
       for (const id of this.last.keys()) if (!here.has(id)) this.last.delete(id);
     }
-    if (close) for (const lift of resort.lifts) this.boardingAt(lift, lifts, close, taken);
+    if (close) {
+      if (!close.joins) this.mates.clear();
+      for (const lift of resort.lifts) this.boardingAt(lift, lifts, close, taken);
+      this.matesAt = close.clock;
+    }
     this.patrol.update(resort, lifts, size, close, taken, this.drawn, this.last);
     this.school.update(resort, lifts, size, close, taken);
     for (const crowd of this.crowds) crowd.end();
@@ -335,7 +365,9 @@ export class SkierViews {
     const lanes = HALL.lanes[lift.type] - 1;
     const beside = Math.min(lanes, lift.type === 'button' ? 1 : 2);
     const many = Math.max(2, Math.min(WAITING.most - lift.queue.length, 2 + Math.ceil(busy / 5)));
+    const joins = close.joins?.lift === lift.id ? close.joins : null;
     for (const { even, chairs, id } of real.coming(clock, many, WAITING.rides)) {
+      const together = joins !== null && Math.abs(even - joins.even) < real.spacing / 2;
       for (let k = 0; k < beside; k++) {
         const who = WAITING.ids + lift.id * 1000 + ((((id * 2 + k) % 500) + 500) % 500);
         // Not every seat is taken.
@@ -345,7 +377,11 @@ export class SkierViews {
         const spot = { x: seat.at.x / SCALE, z: seat.at.z / SCALE };
         let look = this.dressed.get(who);
         if (!look) this.dressed.set(who, (look = clothesFor(who)));
-        const waits = chairs > 0 ? waitingAt(line, 1 + k, chairs, many, spot) : null;
+        if (together && chairs > 0) {
+          this.along(who, real, 1 + k, spot, joins.left, close, look);
+          continue;
+        }
+        const waits = chairs > 0 ? waitingAt(line, 1 + k, chairs, many, spot, real.go) : null;
         if (waits) {
           const [dx, dz] = [Math.sin(waits.turn), Math.cos(waits.turn)];
           const steep = Math.atan2(real.floor({ x: waits.x + dx, z: waits.z + dz }) - real.floor({ x: waits.x - dx, z: waits.z - dz }), 2);
@@ -354,6 +390,21 @@ export class SkierViews {
         } else close.riders.add(aboard(seat, seat.floor ?? real.floor(spot), 0), { gear: 'skis', low: 0.05, lean: 0, time: close.clock + who, sit: seat.sit ?? 0, rest: seat.rest, ...(seat.inside ? { lost: [true, true] } : {}) }, look);
       }
     }
+  }
+
+  /** Somebody who waits for the same chair as the player: they leave the front of their lane so that they arrive together, side by side. */
+  private along(who: number, real: RealLift, lane: number, spot: { x: number; z: number }, left: number, close: CloseUp, look: Look): void {
+    let mate = this.mates.get(who);
+    if (!mate) this.mates.set(who, (mate = { glide: new GlideIn(firstIn(real.line, lane), spot, real.line.angle), goes: false, poling: 0, pushes: 0, back: 0 }));
+    const { glide } = mate;
+    const seconds = Math.min(0.1, Math.max(0, close.clock - this.matesAt));
+    mate.goes ||= left <= glide.seconds - later(lane);
+    const { x, z } = glide.step(mate.goes ? seconds : 0);
+    mate.back += ((mate.goes && glide.left < 0.9 ? 1 : 0) - mate.back) * (1 - Math.exp(-seconds * 5));
+    const [dx, dz] = [Math.sin(glide.turn), Math.cos(glide.turn)];
+    const steep = Math.atan2(real.floor({ x: x + dx, z: z + dz }) - real.floor({ x: x - dx, z: z - dz }), 2);
+    const at = new THREE.Vector3(x, 0, z).multiplyScalar(SCALE);
+    close.riders.add(aboard({ at, turn: glide.turn, sway: 0, sits: false }, real.floor({ x, z }), steep), { gear: 'skis', low: 0.05 + Math.min(1, Math.abs(glide.pull) * 2) * 0.14, time: close.clock + who, glance: mate.back, ...arriving(mate, mate.goes ? glide : null, seconds) }, look);
   }
 
   /** Around anybody who stands or lies on a slope: how far to the side someone skis there, and how much that changes with each meter. */

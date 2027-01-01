@@ -54,7 +54,7 @@ import { PowderView } from './view/powder';
 import { createStage, type Stage } from './view/scene';
 import { NightlifeView } from './view/nightlife';
 import { TownlifeView } from './view/townlife';
-import { aboard, type Before, type CloseUp, glide, SkierViews } from './view/skiers';
+import { aboard, arriving, type Before, type CloseUp, glide, SkierViews } from './view/skiers';
 import { dayPart, daylight, smooth } from './view/sky';
 import { SlopeViews } from './view/slopes';
 import { TravelView } from './view/travel';
@@ -180,6 +180,8 @@ interface Up {
   face: number | null;
   /** Pushes with the poles on the way to the chair, and how much they are in that pose, lean, and look back for the chair, 0 to 1. */
   pushes: number;
+  /** Meters per second at which the lift runs. */
+  pace: number;
   /** Which way the camera behind them looks, and whether it still follows them. */
   way: number;
   follows: boolean;
@@ -589,14 +591,14 @@ class Session {
     if (this.events.skier) this.events.skier = { ...this.events.skier, racing: false };
     Object.assign(close, { slope: null, alone: false, taken: new Map() });
     const clock = glide(close, lift);
-    const from = real.next(clock);
+    const from = glides ? real.pick(clock) : real.next(clock);
     const spot = this.lifts.models.get(lift.id)!.seat(from, false, clock, new Map()).at;
     const to = { x: spot.x / SCALE, z: spot.z / SCALE };
     real.enters = glides;
     if (glides) swing.begin(1, this.world(ride, 1.1));
     // Race skis and sledges are changed at the top.
     // From their side nothing hides them when the chair comes. Later they are seen from the front.
-    riding.up = { lift: lift.id, clock, from, look: glides ? 1.6 : 2.35, face: glides ? 2.35 : null, pushes: 0, poling: 0, back: 0, way: ride.heading, follows: false, stood: 0, last: -Infinity, since: 0, there: false, free: !raced && gear !== 'sledge' && this.downFrom(lift, gear).length > 0, glide: glides ? new GlideIn(ride, to, real.line.angle, real.line.outside(ride) ? real.line.gate : null) : null, sat: false };
+    riding.up = { lift: lift.id, clock, from, look: glides ? 1.6 : 2.35, face: glides ? 2.35 : null, pushes: 0, poling: 0, back: 0, pace: LIFTS[lift.type].speed, way: ride.heading, follows: false, stood: 0, last: -Infinity, since: 0, there: false, free: !raced && gear !== 'sledge' && this.downFrom(lift, gear).length > 0, glide: glides ? new GlideIn(ride, to, real.line.angle, real.line.outside(ride) ? real.line.gate : null) : null, sat: false };
     Object.assign(riding, { to: null, away: null });
     if (glides) this.sound.cue('glide');
     loop.paused = false;
@@ -621,8 +623,10 @@ class Session {
     const even = up.there ? lift.length : up.from + (clock - up.clock) * speed * CROWD.timeScale;
     const { toLoad, toEnd } = real.place(even);
     if (toLoad <= 0) up.since += seconds;
-    const pace = liftPace(lift.type, lift.length, speed, { toLoad, toEnd, wait: up.glide && up.glide.left > 0 ? up.glide.left + 1.4 : 0, since: up.since }, input.tuck && panel.hasKeys ? 2 : 1);
-    loop.speed = up.there ? 1 / CROWD.timeScale : pace / (speed * CROWD.timeScale);
+    const pace = liftPace(lift.type, lift.length, speed, { toLoad, toEnd, wait: up.glide?.left ?? 0, since: up.since }, input.tuck && panel.hasKeys ? 2 : 1);
+    // Nothing that heavy stops or starts at once.
+    up.pace += (pace - up.pace) * (toLoad > 0 ? 1 - Math.exp(-seconds * 6) : 1);
+    loop.speed = up.there ? 1 / CROWD.timeScale : up.pace / (speed * CROWD.timeScale);
     up.stood = even > up.last + 0.0005 ? 0 : up.stood + seconds;
     up.last = even;
     close.taken = new Map();
@@ -643,6 +647,7 @@ class Session {
       panel.reveal(true);
       panel.offer([{ text: 'Close', go: () => panel.hold(), main: true }]);
     }
+    close.joins = up.glide && toLoad > 0 ? { lift: lift.id, even, left: up.glide.left } : null;
     close.at = at;
     this.mountain.surround(at);
     const sit = seat.sit ?? 0;
@@ -654,15 +659,12 @@ class Session {
     const skis = toLoad > 0 && up.glide ? up.glide : null;
     const soon = toLoad > 0 && !cabin ? 1 - smooth(0, 4, toLoad) : 0;
     const ease = (now: number, to: number, rate: number) => now + (to - now) * (1 - Math.exp(-seconds * rate));
-    up.poling = ease(up.poling, skis?.pushing && gear === 'skis' ? 1 : 0, 6);
-    if (up.poling > 0.05) up.pushes += seconds / RIDE.climb.beat;
     up.back = ease(up.back, toLoad > 0 && (skis?.left ?? 0) < 1.1 && sit === 0 ? 1 : 0, 5);
-    const beat = (up.pushes % 1) * 2;
     const pull = skis?.pull ?? 0;
     const stance: Stance = {
-      gear: gear === 'board' ? 'board' : 'skis', low: 0.05 + Math.min(1, Math.abs(pull) * 2) * 0.14 + soon * 0.3 * (1 - sit) + Math.sin(sit * Math.PI) * 0.4, lean: -Math.atan(pull) * 0.75,
-      wedge: skis && !skis.pushing ? Math.min(0.6, Math.max(0, 1 - skis.left / 1.4)) * Math.min(1, skis.speed / 1.5) : 0, glance: up.back * (cabin ? 0.9 : 1.15),
-      ...(up.poling > 0.02 ? { poling: up.poling, stroke: beat < 1 ? 1 - (1 - beat) ** 1.7 : (1 + Math.cos((beat - 1) * Math.PI)) / 2, push: { phase: beat, count: 2 + Math.floor(up.pushes), wind: 0, tips: 0.5 }, climb: { wide: 0.3, steep: 0 } } : {}),  time: close.clock, sit, rest: seat.rest, ...(seat.inside && sit > 0.4 ? { lost: [true, true] } : {}),
+      gear: gear === 'board' ? 'board' : 'skis', low: 0.05 + Math.min(1, Math.abs(pull) * 2) * 0.14 + soon * 0.3 * (1 - sit) + Math.sin(sit * Math.PI) * 0.4, ...arriving(up, skis, seconds, gear === 'skis'),
+      glance: up.back * (cabin ? 0.9 : 1.15),
+      time: close.clock, sit, rest: seat.rest, ...(seat.inside && sit > 0.4 ? { lost: [true, true] } : {}),
     };
     const matrix = aboard({ ...seat, turn }, floor, steep);
     const middle = new Vector3().setFromMatrixPosition(matrix);
@@ -721,9 +723,12 @@ class Session {
     const { line } = this.lifts.models.get(lift.id)!.real!;
     // Whoever skips the ride is at the top at once.
     const skipped = (riding.up!.last ?? 0) < lift.length - 60;
-    riding.up = null;
+    // Right from the seat they had.
+    const { x, z } = riding.close.at;
+    const spot = { x, z };
+    riding.up = riding.close.joins = null;
     this.loop.speed = 1 / CROWD.timeScale;
-    ride.from(line.leaving, line.angle, 3);
+    ride.from(skipped ? line.leaving : spot, line.angle, 3);
     view.anew();
     if (!skipped) swing.begin(2.4, this.world(ride, 1.1));
     this.cross(slopes[0]);

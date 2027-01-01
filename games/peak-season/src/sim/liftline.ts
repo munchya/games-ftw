@@ -18,11 +18,13 @@ export const REAL_LIFTS: Record<LiftType, {
   wide: number;
   /** How much slower than on the line they pass a station. Only lifts that let go of the cable can do that. */
   slow: number;
+  /** Meters that people stand ahead of their seat, so that its front edge touches their legs when it comes. */
+  front: number;
 }> = {
-  button: { half: 1.3, drop: 0, high: 3.9, tower: 9.5, gap: 16, seats: 1, wide: 0, slow: 1 },
-  chair: { half: 2.7, drop: 2.85, high: 3.65, tower: 14, gap: 22, seats: 3, wide: 0.68, slow: 1 },
-  fast: { half: 3.2, drop: 2.85, high: 3.65, tower: 14, gap: 27, seats: 4, wide: 0.68, slow: 0.35 },
-  gondola: { half: 3.1, drop: 3.25, high: 3.62, tower: 14, gap: 60, seats: 6, wide: 0.6, slow: 0.25 },
+  button: { half: 1.3, drop: 0, high: 3.9, tower: 9.5, gap: 16, seats: 1, wide: 0, slow: 1, front: 0 },
+  chair: { half: 2.7, drop: 2.85, high: 3.65, tower: 14, gap: 22, seats: 3, wide: 0.68, slow: 1, front: 0.46 },
+  fast: { half: 3.2, drop: 2.85, high: 3.65, tower: 14, gap: 27, seats: 4, wide: 0.68, slow: 0.35, front: 0.58 },
+  gondola: { half: 3.1, drop: 3.25, high: 3.62, tower: 14, gap: 60, seats: 6, wide: 0.6, slow: 0.25, front: 0 },
 };
 /** Meters from the middle of a station: where people get on and off. Then where the cable leaves it, and where it has reached the height of the towers. */
 const LOAD = 3;
@@ -156,10 +158,10 @@ export class LiftLine {
 
   /** Where people wait for their chair, with the floor of a cabin next to them, and where they ski off at the top. */
   get boarding(): Point {
-    return this.at(this.size.half + (this.plan.type === 'gondola' ? 1.5 : 0), LOAD);
+    return this.at(this.size.half + (this.plan.type === 'gondola' ? 1.5 : 0), LOAD + this.size.front);
   }
   get leaving(): Point {
-    return this.at(this.size.half + (this.plan.type === 'gondola' ? 1.5 : 0), this.plan.length - LOAD - 1);
+    return this.at(this.size.half + (this.plan.type === 'gondola' ? 1.5 : 0), this.plan.length - LOAD - 1 + this.size.front);
   }
   /** Where the way in begins, to the right of the lift. */
   get entry(): Point {

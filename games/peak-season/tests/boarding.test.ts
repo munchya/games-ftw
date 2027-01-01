@@ -6,11 +6,11 @@ import { planLift } from '../src/sim/lift';
 import { LiftLine } from '../src/sim/liftline';
 import { Ride, type RideWorld } from '../src/sim/ride';
 import { distance, type Point } from '../src/sim/terrain';
-import { waitingAt } from '../src/sim/waiting';
+import { firstIn, waitingAt } from '../src/sim/waiting';
 import { cabin, chair, farCarrier, farStation, farTower, station, tower } from '../src/view/liftshapes';
 import { solve } from '../src/people/pose';
 import { RealLift } from '../src/view/reallift';
-import { aboard } from '../src/view/skiers';
+import { aboard, later } from '../src/view/skiers';
 import { Swing } from '../src/view/swing';
 import { SCALE } from '../src/view/world';
 import { kopaonik, ramp } from './helpers';
@@ -88,7 +88,7 @@ test.each(TYPES)('the seat of a %s is where the player waits, and lets them off 
   expect(real.place(even).toLoad).toBeGreaterThan(0);
   let last = real.seat(even, false, 50, new Map(), still);
   expect(last.sit).toBe(0);
-  expect(distance({ x: last.at.x / SCALE, z: last.at.z / SCALE }, line.boarding)).toBeLessThan(0.5);
+  expect(distance({ x: last.at.x / SCALE, z: last.at.z / SCALE }, line.boarding)).toBeLessThan(1.1);
   const { speed } = LIFTS[type];
   let sat = 0;
   for (let t = 50; ; t += 0.002) {
@@ -102,7 +102,7 @@ test.each(TYPES)('the seat of a %s is where the player waits, and lets them off 
   }
   expect(sat).toBe(type === 'button' ? 0 : 1);
   expect(last.sit).toBeLessThan(0.1);
-  expect(distance({ x: last.at.x / SCALE, z: last.at.z / SCALE }, line.leaving)).toBeLessThan(0.8);
+  expect(distance({ x: last.at.x / SCALE, z: last.at.z / SCALE }, line.leaving)).toBeLessThan(1.3);
 });
 
 test('the glide to the chair ends on the spot and looks up the lift, wherever it began', () => {
@@ -166,8 +166,11 @@ test('the last meters to a chair are skied in a clean curve, never sideways, on 
 
 test('the lift hurries for the player, but not before they are there, and is gentle at both ends', () => {
   const pace = (toLoad: number, toEnd: number, wait = 0, since = 0) => liftPace('chair', 1200, 2.5, { toLoad, toEnd, wait, since });
-  expect(pace(20, 1200, 2)).toBeLessThanOrEqual(10);
-  expect(pace(2, 1200, 2)).toBeLessThanOrEqual(1);
+  expect(pace(20, 1200, 2)).toBeLessThanOrEqual(14);
+  // It waits behind the wheel until they are past it.
+  expect(pace(8.5, 1200, 2)).toBeLessThan(0.1);
+  expect(pace(6, 1200, 2)).toBeLessThan(0.1);
+  expect(pace(8.5, 1200, 0)).toBeLessThan(4);
   expect(pace(0.5, 1200)).toBeLessThan(3);
   expect(pace(0, 1200, 0, 1)).toBeCloseTo(2.5);
   expect(pace(-400, 700, 0, 30)).toBeGreaterThan(30);
@@ -337,7 +340,7 @@ test.each(TYPES)('the line in front of a %s moves up smoothly, and each of them 
         continue;
       }
       const seat = real.seat(even, false, t, new Map(), () => 0);
-      const now = waitingAt(line, 1, chairs, 5, { x: seat.at.x / SCALE, z: seat.at.z / SCALE });
+      const now = waitingAt(line, 1, chairs, 5, { x: seat.at.x / SCALE, z: seat.at.z / SCALE }, real.go);
       const was = before.get(id);
       if (was) expect(distance(was, now)).toBeLessThan(0.75);
       before.set(id, now);
@@ -365,4 +368,62 @@ test.each([[-6, -32, 0.1], [2, -30, 0], [-20, 30, Math.PI], [20, 30, Math.PI], [
   }
   expect(t).toBeLessThan(35);
   expect(line.outside(ride)).toBe(true);
+});
+
+/** How deep somebody who stands at a spot is in a chair, in meters. Chairs reach from behind their back to the front edge of the seat. */
+const inChair = (real: RealLift, done: number, p: Point): number => {
+  const { type } = real.plan;
+  const [wide, front] = type === 'fast' ? [1.47, 0.35] : [1.12, 0.22];
+  const on = real.line.spot(done);
+  const [dx, dz] = [p.x - on.x, p.z - on.z];
+  const ahead = dx * Math.sin(on.turn) + dz * Math.cos(on.turn);
+  const aside = Math.abs(dx * Math.cos(on.turn) - dz * Math.sin(on.turn));
+  // Their legs are this thick.
+  return Math.min(wide + 0.13 - aside, front + 0.17 - ahead, ahead + 0.41 + 0.17);
+};
+
+test.each((['chair', 'fast'] as const).flatMap(type => [[13, 3.5, Math.PI, 10], [16, 0, Math.PI - 0.4, 8], [17, -6, Math.PI / 2, 6], [15, -12, 0.3, 4]].flatMap(([right, up, turn, speed]) => [0, 0.27, 0.55, 0.8].map(when => [type, right, up, turn, speed, when] as const))))('no chair of a %s goes through the player or those who come along, from %d/%d, %d, %d m/s, %d', (type, right, up, turn, speed, when) => {
+  const real = new RealLift(land, planLift(land, type, low, high), 1);
+  const { line } = real;
+  const own = LIFTS[type].speed;
+  let clock = 50 + (when * real.spacing) / (own * 7);
+  const begun = clock;
+  const from = real.pick(clock);
+  const seats = [0, 1, 2].map((_, i, all) => {
+    const taken = new Map<string, number>();
+    let seat = real.seat(from, false, clock, taken, () => 0);
+    for (let k = 0; k < i; k++) seat = real.seat(from, false, clock, taken, () => 0);
+    return { x: seat.at.x / SCALE, z: seat.at.z / SCALE, all };
+  });
+  const me = new GlideIn({ ...line.at(line.size.half + right, up), heading: line.angle + turn, speed }, seats[0], line.angle, line.gate);
+  const mates = [1, 2].map(k => ({ glide: new GlideIn(firstIn(line, k), seats[k], line.angle), goes: false }));
+  let pace: number = own;
+  let t = 0;
+  let stood = 0;
+  const ends: number[] = [];
+  for (; t < 40; t += 1 / 60) {
+    const even = from + (clock - begun) * own * 7;
+    const { toLoad, toEnd } = real.place(even);
+    if (toLoad <= 0) break;
+    pace += (liftPace(type, 1000, own, { toLoad, toEnd, wait: me.left, since: 0 }) - pace) * (1 - Math.exp(-6 / 60));
+    clock += pace / (own * 7) / 60;
+    const people = [me.step(1 / 60), ...mates.map((mate, i) => {
+      mate.goes ||= me.left <= mate.glide.seconds - later(i + 1);
+      return mate.glide.step(mate.goes ? 1 / 60 : 0);
+    })];
+    if (me.left === 0) stood += 1 / 60;
+    mates.forEach((mate, i) => { if (mate.glide.left === 0) ends[i] ??= t; });
+    const now = from + (clock - begun) * own * 7;
+    for (let k = -2; k <= 2; k++) {
+      const { done } = real.place(now + k * real.spacing);
+      if (done > -line.quarter) for (const p of people) expect(inChair(real, done, p)).toBeLessThan(0.04);
+    }
+    // They don't run into each other either.
+    for (const [i, a] of people.entries()) for (const b of people.slice(i + 1)) expect(distance(a, b)).toBeGreaterThan(0.45);
+  }
+  // Nobody waits for long, and the others are there at about the same time.
+  expect(stood).toBeGreaterThan(0.3);
+  expect(stood).toBeLessThan(5);
+  for (const end of ends) expect(Math.abs(end - (t - stood))).toBeLessThan(1);
+  expect(ends).toHaveLength(2);
 });

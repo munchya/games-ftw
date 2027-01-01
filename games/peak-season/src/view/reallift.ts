@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LIFTS, type LiftType } from '../data/lifts';
 import { CROWD } from '../data/guests';
 import type { LiftPlan } from '../sim/lift';
+import { HOLD } from '../sim/boarding';
 import { LiftLine } from '../sim/liftline';
 import { distance, type Point, type Terrain } from '../sim/terrain';
 import { near } from './grain';
@@ -113,7 +114,7 @@ export class RealLift {
   private snow: Snow = () => ABOVE.close;
   private readonly pairs: { fine: THREE.Mesh; plain: THREE.Mesh; reach: number }[] = [];
 
-  constructor(private readonly terrain: Terrain, private readonly plan: LiftPlan, private readonly id: number) {
+  constructor(private readonly terrain: Terrain, readonly plan: LiftPlan, private readonly id: number) {
     const { type, length } = plan;
     const line = (this.line = new LiftLine(terrain, plan));
     const { size } = line;
@@ -192,6 +193,10 @@ export class RealLift {
       this.group.add(mark(rope, 'soft'));
     }
     this.perSide = Math.max(1, Math.floor(length / size.gap));
+    this.start = this.evenAt(line.load);
+    const room = Math.min(16, this.spacing * size.slow + 2);
+    const before = (back: number) => (this.start - this.evenAt(line.load - back)) / this.spacing;
+    this.go = { from: before(room), to: before(Math.min(6.8, room - 4)) };
     const many = (shape: Geometry, material: THREE.Material = sleek): THREE.InstancedMesh => {
       const mesh = new THREE.InstancedMesh(shape, material, this.perSide * 2);
       mesh.frustumCulled = false;
@@ -226,6 +231,9 @@ export class RealLift {
     const most = (end: Point) => Math.max(0, ...[[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]].map(([x, z]) => snow({ x: end.x + x, z: end.z + z })));
     const [low, high] = [most(line.boarding), most(line.leaving)];
     this.snow = p => (distance(p, bottom) < distance(p, top) ? this.carpet(p, low, snow) : Math.max(snow(p), distance(p, line.leaving) < 6 ? high : 0));
+    // Everybody uses the same track on a tow lift, so nobody sinks in there.
+    const soft = this.snow;
+    if (type === 'button') this.snow = p => Math.max(0.03, soft(p));
     this.on.position.y = (terrain.height(bottom.x, bottom.z) + low) * SCALE;
     this.hall?.group.removeFromParent();
     this.hall?.group.traverse(part => part instanceof THREE.Mesh && part.geometry !== SHEET && (part.geometry as Geometry).dispose());
@@ -282,17 +290,32 @@ export class RealLift {
     while (line.pass(at) > line.load - 1.5) at -= spacing;
     return at;
   }
+  /** The other way around from `pass`: meters at an even pace until a chair is this far on the cable. */
+  private evenAt(cable: number): number {
+    const { line } = this;
+    if (cable <= 0) return cable / line.size.slow;
+    let [low, high] = [0, this.plan.length];
+    for (let i = 0; i < 40; i++) line.pass((low + high) / 2) < cable ? (low = (low + high) / 2) : (high = (low + high) / 2);
+    return low;
+  }
+  /** When people go onto the carpet, in chairs before theirs comes: after the last one has left, and before their own is around the wheel. */
+  readonly go: { from: number; to: number };
+  /** Where a chair is at an even pace when people get on. */
+  private readonly start: number;
   /** The chairs that are about to come and those that have just left: where they are at an even pace, how many chairs it takes until each is where people get on, and a number that stays with it. */
   coming(time: number, before: number, after: number): { even: number; chairs: number; id: number }[] {
-    const { line, spacing } = this;
+    const { spacing, start } = this;
     const gone = time * LIFTS[this.plan.type].speed * CROWD.timeScale;
     const phase = gone % spacing;
     const first = Math.round(gone / spacing - phase / spacing);
-    // At an even pace, too: the place where the cable is as far as where they get on.
-    let [low, high] = [0, this.plan.length / 2];
-    for (let i = 0; i < 30; i++) line.pass((low + high) / 2) < line.load ? (low = (low + high) / 2) : (high = (low + high) / 2);
-    const top = Math.floor((low - phase) / spacing) + 1;
-    return Array.from({ length: before + after + 1 }, (_, i) => top + after - 1 - i).map(k => ({ even: k * spacing + phase, chairs: (low - k * spacing - phase) / spacing, id: k - first }));
+    const top = Math.floor((start - phase) / spacing) + 1;
+    return Array.from({ length: before + after + 1 }, (_, i) => top + after - 1 - i).map(k => ({ even: k * spacing + phase, chairs: (start - k * spacing - phase) / spacing, id: k - first }));
+  }
+  /** The chair for somebody who skis here: the first one that is still far enough away to wait for them. */
+  pick(time: number): number {
+    let even = this.next(time);
+    while (this.place(even).toLoad < HOLD[this.plan.type].back + 1) even -= this.spacing;
+    return even;
   }
   /** Where a chair that is `even` meters up at an even pace really is, and how far it is from there to where people get on and off. */
   place(even: number): { done: number; toLoad: number; toEnd: number } {
@@ -314,10 +337,10 @@ export class RealLift {
     const place = before % size.seats;
     const on = line.spot(done, down);
     const cabin = type === 'gondola';
-    // Seats fill from the middle outward, and benches of a cabin one after the other.
+    // Seats fill from the right, where the player comes first and nobody hides them, and benches of a cabin from the middle, one after the other.
     const row = cabin ? 3 : size.seats;
     const k = cabin ? place % 3 : place;
-    const aside = (row % 2 ? Math.ceil(k / 2) : Math.floor(k / 2) + 0.5) * (k % 2 ? -1 : 1) * size.wide;
+    const aside = (cabin ? Math.ceil(k / 2) * (k % 2 ? -1 : 1) : k - (row - 1) / 2) * size.wide;
     const turn = on.turn;
     const spot = (x: number, y: number, z: number, lean = 0) => {
       const [x2, y2] = [x * Math.cos(lean) - y * Math.sin(lean), x * Math.sin(lean) + y * Math.cos(lean)];
@@ -336,7 +359,9 @@ export class RealLift {
     const up = done < line.unload - 5 ? line.where(line.boarding).up + Math.max(0, done - line.load) : line.where(line.leaving).up + done - line.unload;
     const snow = line.at(type === 'button' ? size.half : cabin ? size.half + 1.5 + Math.floor(place / 3) * 0.8 : size.half - aside, up);
     const foot = new THREE.Vector3(snow.x * SCALE, seat.at.y, snow.z * SCALE);
-    return { ...seat, floor: this.floor(snow), at: seat.at.lerp(foot, 1 - sit), turn: line.angle + (back ? Math.PI * sit : 0), sway: seat.sway * sit, sit: seat.sits ? sit : 0, sits: sit > 0 && seat.sits };
+    const at = seat.at.clone().lerp(foot, 1 - sit ** 1.5);
+    if (seat.rest) seat.rest = this.rest(at, line.angle);
+    return { ...seat, floor: this.floor(snow), at, turn: line.angle + (back ? Math.PI * sit : 0), sway: seat.sway * sit, sit: seat.sits ? sit : 0, sits: sit > 0 && seat.sits };
   }
 
   update(time: number, sway: (chair: number, side: number) => number): void {
@@ -347,9 +372,9 @@ export class RealLift {
       plain.visible = !fine.visible;
     }
     const phase = this.phase(time);
-    // The gates in front of the carpet let the next ones through as soon as a chair has passed.
-    const coming = (((line.load - phase) % spacing) + spacing) % spacing;
-    const goal = this.enters || (coming > 2.5 && coming < spacing * 0.45) ? 1 : 0;
+    // The gates in front of the carpet let the next ones through as soon as a chair has left.
+    const coming = this.coming(time, 2, 0).some(({ chairs }) => chairs < this.go.from + 0.03 && chairs > this.go.to);
+    const goal = this.enters || coming ? 1 : 0;
     const now = performance.now() / 1000;
     this.open += (goal - this.open) * (1 - Math.exp(-Math.min(0.1, now - this.last) * 7));
     this.last = now;

@@ -186,11 +186,19 @@ export class GlideIn {
   }
 }
 
+/** Meters from where people get on at which their chair waits, still behind the big wheel, while they ski past it, and how many seconds before they stand there it may come on. The one before it is far enough ahead by then. */
+export const HOLD: Record<LiftType, { back: number; clear: number }> = { button: { back: 5, clear: 1.2 }, chair: { back: 8.5, clear: 1.2 }, fast: { back: 8.5, clear: 1.2 }, gondola: { back: 8.5, clear: 1.5 } };
+/** Meters per second at which a chair comes around the wheel to somebody who stands there. */
+const COMES = 3.4;
+
 /** Meters per second at which the lift runs for the player. `toLoad` and `toEnd` are meters to where they get on and off, `wait` seconds until they stand there. */
 export function liftPace(type: LiftType, length: number, own: number, { toLoad, toEnd, wait, since }: { toLoad: number; toEnd: number; wait: number; since: number }, hurry = 1): number {
   const { slow } = REAL_LIFTS[type];
-  // The next chair doesn't take long, but it is not there before they are, and comes in slowly.
-  if (toLoad > 0) return Math.min(PACE.nextChair / slow, Math.max(own, toLoad * 1.1 / slow), wait > 0 ? Math.max(0.2, toLoad / slow / wait) : Infinity);
+  const { back, clear } = HOLD[type];
+  // It never comes close while they are still on their way.
+  if (toLoad > 0 && wait > clear) return Math.max(0.02, Math.min((PACE.nextChair * 1.5) / slow, (toLoad - back) / slow / (wait - clear)));
+  // Then it doesn't take long, and comes in slowly.
+  if (toLoad > 0) return Math.min((toLoad > back + 1 ? PACE.nextChair : COMES) / slow, Math.max(Math.min(own, COMES / slow), toLoad * 1.1 / slow), wait > 0 ? toLoad / slow / (wait + 0.35) : Infinity);
   const most = Math.min(PACE.fastest, Math.max(PACE.slowest, length / PACE.seconds)) * hurry;
   return Math.max(own, Math.min(most, own + Math.max(0, since - PACE.calm) * PACE.more, own + Math.max(0, toEnd - 14) * PACE.gentle));
 }
